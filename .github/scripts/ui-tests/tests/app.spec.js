@@ -12909,6 +12909,11 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
     await page.keyboard.press('Shift');
     await tile.focus();
     await expect(page.locator('#layersTip'), 'focus shows the card').toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#layersTip'), 'Escape hides a keyboard-shown card').toBeHidden();
+    await page.locator('#layersHover').focus();
+    await tile.focus();
+    await expect(page.locator('#layersTip'), 'the next keyboard focus shows it again').toBeVisible();
     await page.locator('#layersHover').focus();
     await expect(page.locator('#layersTip')).toBeHidden();
     await page.locator('#layersHover').click();

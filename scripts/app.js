@@ -11904,6 +11904,7 @@ function wireLayers() {
     if (ev.key !== 'Escape') return;
     const open = sec.querySelector('.ly-note > button[aria-expanded="true"]');
     if (open) { open.setAttribute('aria-expanded', 'false'); open.focus(); return; }
+    lyHideTip();
     lyCloseCard();
   });
   const hov = document.getElementById('layersHover');
