@@ -2256,7 +2256,10 @@ test('S26: tiles drag to arrange; sort snaps to Manual; a drop writes once, Esca
   await expect(page.locator('#wlTrayAdd'), 'no + in demo').toBeHidden();
 
   const errs = [];
-  page.on('pageerror', e => errs.push(e.message));
+  /* the shared CORS rule (S14's note): this scenario forces LIVE with no network stub, so a poll that ticks during it (the
+     Economy futures' six quote-proxy requests) is refused by the live function for the runner's origin, and WebKit raises
+     that as a pageerror where Chromium only logs it — [tablet] failed twice on PR #387 for exactly that, nothing of the drag's */
+  page.on('pageerror', e => { if (!benignPageError(e.message)) errs.push(e.message); });
   await page.evaluate(() => { DESK.mode = 'live'; DESK.authed = false; renderWatchlist(); });
   /* Every drop below is a real write through wlMutate — see installFakeRoster
      for why it must not reach the actual backend, and for what it lets us read. */
