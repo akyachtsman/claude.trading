@@ -13,7 +13,7 @@ pointer leaves the panel or Escape is pressed, and is `pointer-events: none` so 
 - A letter cell (G to K): the letter's readings with their points, as before, plus its picture(s).
 - A Sector cell or Tiles heading: E and F's readings plus the driver's series where the sector has one and the sector
   fund against the S&P 500 (last 21 sessions, the five the rule scores shaded).
-- A ledger box A to D: the readings plus the series (oil and the dollar rebased; world stocks with their 50 and 200-day;
+- A ledger box A to D: the readings plus the series (oil and the dollar each rebased on its OWN 21 sessions back by position, as the rule reads them — a series whose calendar differs keeps the baseline the rule scored against and has a gap on a date it had no session; the K and F pictures do the same, Codex P2; world stocks with their 50 and 200-day;
   the 10-year yield; the VIX with the rule's 17 / 22 / 25 lines and Fear & Greed with its 25 / 45 lines). Labels: the
   S&P 500 with its averages.
 - A Trading signals row: the rule in words, the close that day and now, the 13-week %K then and now, today's verdict if

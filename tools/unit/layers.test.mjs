@@ -570,7 +570,7 @@ test('pictures, J: the 13-week strip with the 30 and 80 lines and the daily %K w
   assert.equal(dl.series[1].v[59], st.dl.d[299], '%D is the daily signal line');
 });
 
-test('pictures, K: the stock, its sector fund and SPY rebased to the same first day over 63 sessions, aligned by date', () => {
+test('pictures, K: the stock, its sector fund and SPY each rebased on its own 63 sessions back, drawn on the union of their dates', () => {
   const d = load();
   const { st, t } = picStock(d);
   const input = picMarket(t);
@@ -582,11 +582,19 @@ test('pictures, K: the stock, its sector fund and SPY rebased to the same first 
   assert.equal(p.series[0].v[0], 0, 'the first point is the base');
   assert.ok(Math.abs(p.series[0].v[63] - (st.bars.c[299] / st.bars.c[236] - 1) * 100) < 1e-9);
   assert.equal(p.from, 63 - 5);
-  /* a fund missing one date leaves a gap on that date, never a shifted line */
+  /* a fund missing one date: its own 64 positions reach one session further back (the baseline layersLetterK reads,
+     Codex P2 PR #387), so the axis gains that date, the fund has a gap on the missing date, and the stock a gap on the
+     extra one; the fund's last point is the rule's own 63-session change */
   const gap = picMarket(t); gap.funds.XLE.t.splice(290, 1); gap.funds.XLE.c.splice(290, 1);
   const q = J_(d.layersPicLetter(st, 'K', gap))[0];
-  assert.equal(q.series[1].v[290 - 236], null);
-  assert.ok(q.series[1].v.filter(x => x === null).length === 1);
+  assert.equal(q.t.length, 65);
+  assert.equal(q.t[0], t[235]);
+  assert.equal(q.series[1].v[q.t.indexOf(t[290])], null, 'the fund has no session on that date');
+  assert.equal(q.series[1].v.filter(x => x === null).length, 1);
+  assert.equal(q.series[0].v[0], null, 'the stock had no position that far back');
+  const xc = gap.funds.XLE.c;
+  assert.ok(Math.abs(q.series[1].v[64] - (xc[xc.length - 1] / xc[xc.length - 64] - 1) * 100) < 1e-9, 'the fund\'s own 63-back baseline');
+  assert.equal(q.from, 64 - 5, 'the last 5 sessions counted on the stock\'s dates');
   /* no fund and no SPY: the stock alone */
   assert.deepEqual(J_(d.layersPicLetter(st, 'K', {}))[0].series.map(s => s.key), ['px']);
 });
@@ -598,6 +606,17 @@ test('pictures, A to D and Labels: 22 points for the 21-session rules, 60 with a
   assert.equal(A.t.length, 22); assert.equal(A.pct, true);
   assert.deepEqual(A.series.map(s => s.key), ['s1', 's2']);
   assert.equal(A.series[0].v[0], 0);
+  /* Brent with one session the dollar lacks (Codex P2, PR #387): the dollar keeps ITS OWN 21-back baseline, the one
+     layersOuter scored, so its last point is the change the A reading names, not a change from Brent's calendar */
+  const cal = picMarket(t); cal.market.dxy.t.splice(295, 1); cal.market.dxy.c.splice(295, 1);
+  const A2 = J_(d.layersPicOuter('A', cal))[0], dc = cal.market.dxy.c, dl = dc.length - 1;
+  assert.equal(A2.t.length, 23);
+  assert.equal(A2.series[1].v[A2.t.indexOf(t[295])], null);
+  assert.ok(Math.abs(A2.series[1].v[22] - (dc[dl] / dc[dl - 21] - 1) * 100) < 1e-9);
+  assert.equal(A2.series[1].v[0], 0, 'its own first position, one date before Brent\'s, is the base');
+  assert.equal(A2.series[0].v[0], null, 'Brent had no position that far back');
+  const out = d.layersOuter(cal, { above50: 0, above200: 0, n: 0 });
+  assert.match(out.A.comps[1][1], new RegExp(((dc[dl] / dc[dl - 21] - 1) * 100).toFixed(2).replace('-', '[−-]')), 'the reading and the picture agree');
   const B = J_(d.layersPicOuter('B', input))[0];
   assert.equal(B.t.length, 60); assert.deepEqual(B.series.map(s => s.key), ['px', 'ma50', 'ma200']);
   const C = J_(d.layersPicOuter('C', input))[0];

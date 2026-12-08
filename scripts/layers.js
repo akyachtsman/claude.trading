@@ -517,6 +517,21 @@ function lyPicOn(src, dates, adj) {
   src.t.forEach((d, i) => by.set(d, lyPicN(vals[i])));
   return dates.map(d => (by.has(d) ? by.get(d) : null));
 }
+/* several series drawn together, each rebased on ITS OWN last `n` values by POSITION, the way lyBack reads them in the
+   rules (A, F and K compare two series by position, never by date): a series whose calendar differs keeps the baseline
+   the rule scored against, the axis is the union of their dates, and a series has a gap on a date it had no session
+   (Codex P2, PR #387: aligned to one series' dates first, the other's baseline moved and the picture could contradict
+   the points). `own` keeps each series' own dates so a caller can place a `from` index on the axis. */
+function lyPicTogether(list, n) {
+  const own = list.filter(s => s.src && Array.isArray(s.src.t) && s.src.t.length).map(s => {
+    const vals = (s.adj && s.src.a) || s.src.c, m = Math.min(n, s.src.t.length);
+    const t = lyPicDates(s.src.t, m), v = lyPicRebase(lyPicTail(vals, m)), by = new Map();
+    t.forEach((d, i) => by.set(d, v[i]));
+    return { key: s.key, label: s.label, by, t };
+  });
+  const t = [...new Set(own.flatMap(s => s.t))].sort();
+  return { t, series: own.map(s => ({ key: s.key, label: s.label, v: t.map(d => (s.by.has(d) ? s.by.get(d) : null)) })), own: own.map(s => s.t) };
+}
 function lyPic(kind, label, t, series, extra) {
   return Object.assign({ kind, label, t, series, levels: [], marks: [], from: null, fromLabel: '', pct: false }, extra || {});
 }
@@ -557,12 +572,12 @@ function layersPicLetter(st, k, input, R = LAYERS_RULES) {
     ];
   }
   if (k === 'K') {
-    const n = Math.min(64, n0), a = b.a || c, t = lyPicDates(b.t, n);   /* 63 sessions back and today */
+    const n = Math.min(64, n0);   /* 63 sessions back and today, each series on its own positions as layersLetterK reads them */
     const sec = LAYERS_SECTORS[st.sec] || [], fund = (inp.funds || {})[sec[1]], spy = (inp.market || {}).spy;
-    const ser = [{ key: 'px', label: st.sym, v: lyPicRebase(lyPicTail(a, n)) }];
-    if (fund) ser.push({ key: 's1', label: sec[1] + ' (its sector)', v: lyPicRebase(lyPicOn(fund, t, true)) });
-    if (spy) ser.push({ key: 's2', label: 'SPY (the S&P 500)', v: lyPicRebase(lyPicOn(spy, t, true)) });
-    return [lyPic('lines', 'Change since ' + (n - 1) + ' sessions ago, in percent', t, ser, { pct: true, from: n - 1 - 5, fromLabel: 'the last 5 sessions' })];
+    const g = lyPicTogether([{ key: 'px', label: st.sym, src: b, adj: true }, { key: 's1', label: sec[1] + ' (its sector)', src: fund, adj: true },
+      { key: 's2', label: 'SPY (the S&P 500)', src: spy, adj: true }], n);
+    const mine = g.own[0], from = g.t.indexOf(mine[Math.max(0, mine.length - 1 - 5)]);
+    return [lyPic('lines', 'Change since ' + (n - 1) + ' sessions ago, in percent', g.t, g.series, { pct: true, from, fromLabel: 'the last 5 sessions' })];
   }
   return [];
 }
@@ -571,12 +586,9 @@ function layersPicOuter(k, input, R = LAYERS_RULES) {
   const m = (input || {}).market || {}, n = R.lookback + 1;
   const dates = (src, len) => (src && Array.isArray(src.t) && src.t.length ? lyPicDates(src.t, Math.min(len, src.t.length)) : null);
   if (k === 'A') {
-    const t = dates(m.brent, n) || dates(m.dxy, n);
-    if (!t) return [];
-    const ser = [];
-    if (m.brent) ser.push({ key: 's1', label: 'Brent oil', v: lyPicRebase(lyPicOn(m.brent, t)) });
-    if (m.dxy) ser.push({ key: 's2', label: 'Dollar index', v: lyPicRebase(lyPicOn(m.dxy, t)) });
-    return [lyPic('lines', 'Brent oil and the dollar index, change over ' + R.lookback + ' sessions in percent', t, ser, { pct: true })];
+    const g = lyPicTogether([{ key: 's1', label: 'Brent oil', src: m.brent }, { key: 's2', label: 'Dollar index', src: m.dxy }], n);
+    if (!g.t.length) return [];
+    return [lyPic('lines', 'Brent oil and the dollar index, change over ' + R.lookback + ' sessions in percent', g.t, g.series, { pct: true })];
   }
   if (k === 'B' || k === 'labels') {
     const src = k === 'B' ? m.acwx : m.gspc, t = dates(src, 60);
@@ -613,7 +625,8 @@ function layersPicSector(sec, input, R = LAYERS_RULES) {
     const key = drv[1];
     if (key === 'credit') {
       if (m.hyg && m.ief && Array.isArray(m.hyg.t)) {
-        const t = lyPicDates(m.hyg.t, Math.min(n, m.hyg.t.length)), hy = lyPicOn(m.hyg, t, true), ie = lyPicOn(m.ief, t, true);
+        /* paired by position, as the rule pairs them (lyBack on each), on HYG's dates */
+        const n1 = Math.min(n, m.hyg.t.length), t = lyPicDates(m.hyg.t, n1), hy = lyPicTail(m.hyg.a || m.hyg.c, n1), ie = lyPicTail(m.ief.a || m.ief.c, n1);
         out.push(lyPic('lines', 'Junk bonds against Treasuries (HYG over IEF), last ' + R.lookback + ' sessions', t,
           [{ key: 's1', label: 'HYG / IEF', v: hy.map((h, i) => (h == null || ie[i] == null || ie[i] === 0 ? null : h / ie[i])) }]));
       }
@@ -626,11 +639,10 @@ function layersPicSector(sec, input, R = LAYERS_RULES) {
     }
   }
   if (fund && Array.isArray(fund.t) && fund.t.length) {
-    const n1 = Math.min(n, fund.t.length), t = lyPicDates(fund.t, n1);
-    const ser = [{ key: 's1', label: sec.fund + ' (the sector fund)', v: lyPicRebase(lyPicOn(fund, t, true)) }];
-    if (spy) ser.push({ key: 's2', label: 'SPY (the S&P 500)', v: lyPicRebase(lyPicOn(spy, t, true)) });
-    out.push(lyPic('lines', sec.fund + ' against the S&P 500, change over ' + R.lookback + ' sessions in percent', t, ser,
-      { pct: true, from: n1 - 1 - R.F.rsSessions, fromLabel: 'the ' + R.F.rsSessions + ' sessions the rule scores' }));
+    const g = lyPicTogether([{ key: 's1', label: sec.fund + ' (the sector fund)', src: fund, adj: true }, { key: 's2', label: 'SPY (the S&P 500)', src: spy, adj: true }], n);
+    const mine = g.own[0], from = g.t.indexOf(mine[Math.max(0, mine.length - 1 - R.F.rsSessions)]);
+    out.push(lyPic('lines', sec.fund + ' against the S&P 500, change over ' + R.lookback + ' sessions in percent', g.t, g.series,
+      { pct: true, from, fromLabel: 'the ' + R.F.rsSessions + ' sessions the rule scores' }));
   }
   return out;
 }
