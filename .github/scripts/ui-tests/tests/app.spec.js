@@ -12884,7 +12884,25 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
     await tile.hover();
     await expect(page.locator('#layersTip')).toBeVisible();
     await expect(page.locator('#layersTip')).toContainText(sym);
+    // since 2026-12-08 (owner: the readings "as a hover over to support the rating in each of the pertinent display
+    // boxes"): each stock letter in words with its points, and the 13-week strip the rule 3 line is read on
+    await expect(page.locator('#layersTip')).toContainText('Moving averages');
+    await expect(page.locator('#layersTip')).toContainText('Stochastic');
+    await expect(page.locator('#layersTip svg.ly-pic'), 'the tile card carries the 13-week strip').toHaveCount(1);
+    const tipBox = await page.locator('#layersTip').boundingBox(), vp = page.viewportSize();
+    expect(tipBox.x >= 0 && tipBox.y >= 0 && tipBox.x + tipBox.width <= vp.width + 1 && tipBox.y + tipBox.height <= vp.height + 1, 'the card fits the screen').toBe(true);
     await page.mouse.move(1, 1);
+    await expect(page.locator('#layersTip')).toBeHidden();
+    // a ledger box: its readings and the series the rule read (D: the VIX with the rule's lines, Fear & Greed)
+    await page.locator('#layersLedger [data-out="D"]').hover();
+    await expect(page.locator('#layersTip')).toContainText('Fear gauge');
+    await expect(page.locator('#layersTip svg.ly-pic'), 'VIX and Fear & Greed drawn').toHaveCount(2);
+    await page.mouse.move(1, 1);
+    await expect(page.locator('#layersTip')).toBeHidden();
+    // keyboard: focus on a tile shows its card; leaving hides it (ruling 15: hover paired with focus)
+    await tile.focus();
+    await expect(page.locator('#layersTip'), 'focus shows the card').toBeVisible();
+    await page.locator('#layersHover').focus();
     await expect(page.locator('#layersTip')).toBeHidden();
     await page.locator('#layersHover').click();
     await expect(page.locator('#layersHover')).toHaveAttribute('aria-pressed', 'false');
@@ -12958,7 +12976,19 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
   if (!testInfo.project.use.hasTouch) {
     await page.locator('#layersGrid tbody td[data-k="sec"]').first().hover();
     await expect(page.locator('#layersTip')).toContainText('Sector trend');
+    await expect(page.locator('#layersTip svg.ly-pic').first(), 'the sector fund against the S&P 500 drawn').toBeVisible();
+    // a letter cell (2026-12-08): the readings with their points and the pictures the rule read — J is two strips,
+    // the 13-week %K with the 30 and 80 lines and the daily %K with its %D
+    await page.locator('#layersGrid tbody td[data-k="J"]').first().hover();
+    await expect(page.locator('#layersTip')).toContainText('13-week stochastic');
+    await expect(page.locator('#layersTip svg.ly-pic')).toHaveCount(2);
+    await expect(page.locator('#layersTip svg.ly-pic path.ly-wk')).toHaveCount(1);
+    await expect(page.locator('#layersTip svg.ly-pic path.ly-dd'), 'the daily %D is drawn').toHaveCount(1);
+    expect(await page.locator('#layersTip svg.ly-pic').first().locator('text').allTextContents(), 'the 30 and 80 lines are labelled').toEqual(expect.arrayContaining(['30', '80']));
+    await page.locator('#layersGrid tbody td[data-k="G"]').first().hover();
+    await expect(page.locator('#layersTip svg.ly-pic path.ly-ma200'), 'the 200-day average drawn').toHaveCount(1);
     await page.mouse.move(1, 1);
+    await expect(page.locator('#layersTip')).toBeHidden();
   }
   await noSideways('table');
 
@@ -13281,6 +13311,27 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   await expect(page.locator('#simStamp')).toContainText(/started/);
   await expect(page.locator('#deskLockBtn'), 'demo has no desk lock').toBeHidden();
 
+  // The hover card (owner 2026-12-08): the readings when the trade opened against today's, each letter in words, and the
+  // closes and the 13-week %K since it opened, the opening day marked. It follows the Strategies Chart's Hover switch.
+  if (!testInfo.project.use.hasTouch) {
+    const row = page.locator('#simList .sim-row').first(), tip = page.locator('#layersTip');
+    await row.hover();
+    await expect(tip).toBeVisible();
+    await expect(tip).toContainText('Then → now');
+    await expect(tip).toContainText('BUY score');
+    await expect(tip).toContainText('Stochastic');
+    await expect(tip.locator('svg.ly-pic'), 'the closes and the %K since the trade opened').toHaveCount(2);
+    await expect(tip.locator('svg.ly-pic .ly-mark'), 'the opening day marked on both').toHaveCount(2);
+    await page.mouse.move(1, 1);
+    await expect(tip).toBeHidden();
+    await page.locator('#layersHover').click();
+    await row.hover();
+    await page.waitForTimeout(200);
+    await expect(tip, 'Hover off: no card on a trade row either').toBeHidden();
+    await page.locator('#layersHover').click();
+    await page.mouse.move(1, 1);
+  }
+
   // the whole simulation: ONE period at a time, picked from a selector (owner 2026-11-16: "a selector of day, week,
   // year, month", not all five at once) — the line shows that period's $ and %, and each open trade's second figure follows it
   const pick = page.locator('#simPeriod [data-period]');
@@ -13512,7 +13563,7 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
 // with its LONG and SHORT lists; the rows are exactly layersSignalHistory() over the demo input (the rules themselves are
 // tools/unit/layers.test.mjs); "Jump to week" scrolls the list to that week and follows a scroll; the side and rule
 // filters narrow it; a ticker charts the stock; nothing scrolls sideways. Live it rides on the Strategies Chart's feed (S83).
-test('S86: the Trading signals panel lists a year of rule signals, newest week first, with jump, filters and charting', async ({ page, renderWitness }) => {
+test('S86: the Trading signals panel lists a year of rule signals, newest week first, with jump, filters and charting', async ({ page, renderWitness }, testInfo) => {
   renderWitness();
   test.setTimeout(90_000);
   const errs = [];
@@ -13550,6 +13601,26 @@ test('S86: the Trading signals panel lists a year of rule signals, newest week f
   const first = page.locator('#sigList .sig-row').first();
   await expect(first).toHaveText(/^[A-Z.\-]+ · \$[\d,]+\.\d{2} · rule [123] · (Mon|Tue|Wed|Thu|Fri) \d{1,2}\/\d{1,2} · %K \d{1,3}$/);
   await expect(page.locator('#sigCount')).toHaveText(want.rows.length + ' signals in ' + want.weeks.length + ' weeks');
+
+  // 2b. The hover card (owner 2026-12-08): the rule in words, the close and the 13-week %K that day, today's verdict, and
+  //     two pictures around the signal (the %K strip with the 30 and 80 lines, the closes), the signal day marked. Focus on
+  //     the ticker shows the same card; Escape hides it; a touch screen has none.
+  if (!testInfo.project.use.hasTouch) {
+    const tip = page.locator('#layersTip');
+    await first.hover();
+    await expect(tip).toBeVisible();
+    await expect(tip).toContainText(await first.getAttribute('data-sym'));
+    await expect(tip).toContainText('Rule ' + (await first.getAttribute('data-rule')));
+    await expect(tip).toContainText('13-week %K');
+    await expect(tip.locator('svg.ly-pic'), 'the %K strip and the closes around the signal').toHaveCount(2);
+    await expect(tip.locator('svg.ly-pic .ly-mark'), 'the signal day marked on both').toHaveCount(2);
+    await page.mouse.move(1, 1);
+    await expect(tip).toBeHidden();
+    await first.locator('.sig-tk').focus();
+    await expect(tip, 'focus on the ticker shows the card').toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(tip).toBeHidden();
+  }
 
   // 3. Jump to week: the picker lists every week; choosing one brings its heading to the top of the list, and a scroll
   //    moves the picker with it. The page itself does not move.

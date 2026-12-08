@@ -167,6 +167,16 @@ its topic file** — the reasoning behind each rule is there, not here.
   holds until the next session's sweep, so the full year and the ETFs first show after the 2026-11-18 close.
   Guarded by `tools/unit/layers.test.mjs` (the history equals `layersRuleAt` everywhere and the week's dots), `desk-layers.test.mjs` (the
   `etfs` list) and S86 (S83 for its live feed).
+- **Evidence cards on hover (owner 2026-12-08: the readings behind a rating "as a hover over to support the rating in each of the
+  pertinent display boxes" → "proceed")** — the ONE card `#layersTip` (now in its own `.ly-scope` wrapper after `.ly-row`, outside the
+  Strategies Chart's section, which stays hidden in live until its feed answers) serves the Strategies Chart (tiles, cells, ledger boxes,
+  Tiles headings), the Trading signals rows and the Simulated trade rows: the readings with their points, each stock letter in words,
+  and a small SVG picture of the series the rule read (`layersPic*` in `scripts/layers.js` = pure data over the rule's own window with
+  its levels and marks, unit-tested; `lyPicSvg` in `scripts/app.js` draws it; `lyHoverOn` gives the other two panels the Strategies
+  Chart's hover rules — the Hover switch, never a touch pointer, Escape; focus on a tile, a signal ticker or a trade row shows it too).
+  Nothing in a card is a second computation and no rule or number changed (INVEST's rules stay the master). Green and red in a picture
+  are BUY and SELL only (ruling A): the volume bars wear them because letter H scores up-day volume to BUY and down-day volume to SELL.
+  → details: `specs/strategies-evidence-card/`, `specs/layers-heat-map/LAYERS_HEAT_MAP.md` (sections 6, 12, 13)
 - **Simulated trades** (owner 2026-11-15: "a non-funded testing of our strategies, both options and stock purchases"; `scripts/sim.js`, the PURE
   helpers, + the `.sim-*` block in `scripts/app.js` and `styles/layout.css`; `#simPanel`, in `.ly-row` to the RIGHT of the Strategies Chart from
   1120px up, filling its height, below it on a narrower screen) — made-up BUY/SELL trades in a stock or an OCC option (one contract = 100
