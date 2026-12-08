@@ -11571,6 +11571,14 @@ function renderLayersNotYet() {
 /* ── the hover readings (Hover switch; never on touch, which opens the write-up instead) ── */
 function lyTipEl() { return document.getElementById('layersTip'); }
 function lyHideTip() { const t = lyTipEl(); if (t) t.hidden = true; }
+/* Focus shows a card only when the focus came from the KEYBOARD (Codex P2, PR #387): a tap focuses a row too, and
+   closeModal() hands focus back to the row that opened a write-up, so a card drawn on every focusin would appear on a
+   touch screen with nothing to dismiss it. The last input is remembered page-wide: a key arms it, a pointer disarms it
+   (a touch is a pointer too). */
+let lyKeyInput = false;
+document.addEventListener('keydown', () => { lyKeyInput = true; }, true);
+document.addEventListener('pointerdown', () => { lyKeyInput = false; }, true);
+const lyFocusShows = () => lyKeyInput && lyState.hover;
 function lyTipRow(tip, a, b, v) {
   const d = el('div', 'ly-tr'), s = el('span');
   s.appendChild(el('span', null, a));
@@ -11635,11 +11643,22 @@ function lyTipSector(i) {
 function lyPlaceTip(x, y) {
   const tip = lyTipEl();
   tip.hidden = false;
+  lyFitTip(tip);
   const r = tip.getBoundingClientRect(), W = document.documentElement.clientWidth, H = window.innerHeight;
   let L = x + 14, T = y + 16;
   if (L + r.width > W - 8) L = Math.max(8, x - r.width - 14);
   if (T + r.height > H - 8) T = Math.max(8, y - r.height - 14);
   tip.style.left = L + 'px'; tip.style.top = T + 'px';
+}
+/* A card never clips in silence (Codex P2, PR #387): it is capped at the window's height, and when a short window cannot
+   hold the readings AND the pictures, the pictures go, last first, and a line says so. The readings always stay; the
+   cap's `overflow: hidden` is the last resort behind that, for a window too short even for them. */
+function lyFitTip(tip) {
+  if (tip.scrollHeight <= tip.clientHeight) return;
+  const pics = tip.querySelectorAll('.ly-tip-pic');
+  if (!pics.length) return;
+  tip.insertBefore(el('div', 'ly-tip-f ly-tip-cut', 'Pictures left out: the window is too short for them.'), tip.querySelector('.ly-tip-f'));
+  for (let i = pics.length - 1; i >= 0 && tip.scrollHeight > tip.clientHeight; i--) pics[i].remove();
 }
 const lyStock = sym => lyData && lyData.stocks.find(s => s.sym === sym);
 
@@ -11768,11 +11787,11 @@ function lyTipSim(t) {
   const p = simParsed(t), s = t.snap, st = lyData ? lyStock(p.under) : null, now = st ? simSnapshot(p.under) : null;
   const h = el('div', 'ly-tip-h');
   h.append(el('span', null, p.under + (p.kind === 'option' ? ' ' + simContractLabel(p) : '') + ' · ' + (t.side === 'sell' ? 'SELL ' : 'BUY ') + t.qty),
-    el('span', 'ly-tp', 'opened ' + (s ? lyDay(s.asOf) : (askWhen(t.openedAt) || {}).t || '—')));
+    el('span', 'ly-tp', 'opened ' + ((askWhen(t.openedAt) || {}).t || '—')));
   tip.appendChild(h);
   if (!s && !now) { tip.appendChild(el('div', 'ly-tip-f', p.under + ' is not on the Strategies Chart, so no readings were recorded.')); return; }
   const g = (x, f) => (x ? f(x) : '—'), both = (f) => g(s, f) + ' → ' + g(now, f);
-  lyTipRow(tip, 'Then → now', 'opened → ' + (now ? lyDay(now.asOf) : '—'));
+  lyTipRow(tip, 'Then → now', 'close of ' + (s ? lyDay(s.asOf) : '—') + ' → ' + (now ? lyDay(now.asOf) : '—'));
   lyTipRow(tip, 'Verdict', both(x => lyVerdictWords(x.verdict) + (x.held ? ' (held)' : '')));
   lyTipRow(tip, 'BUY score', both(x => String(x.buy)));
   lyTipRow(tip, 'SELL score', both(x => String(x.sell)));
@@ -11787,8 +11806,8 @@ function lyTipSim(t) {
   tip.appendChild(el('div', 'ly-tip-f', (s ? 'Then = the chart as of the close of ' + lyDay(s.asOf) + '. ' : '') + (now ? 'Now = the close of ' + lyDay(now.asOf) + '.' : 'Not on the chart today.')));
 }
 /* The same hover rules for another panel of the ly-scope: a pointer that hovers (never a touch), the Strategies Chart's
-   Hover switch, the card hidden when the pointer leaves or Escape is pressed; keyboard focus on `focusSel` shows the
-   card under the element. `resolve(node)` draws the card for a node and says whether it did. */
+   Hover switch, the card hidden when the pointer leaves or Escape is pressed; KEYBOARD focus on `focusSel` shows the
+   card under the element (`lyFocusShows`: a tap's focus, or focus handed back by a dialog after one, draws nothing). `resolve(node)` draws the card for a node and says whether it did. */
 function lyHoverOn(sec, resolve, focusSel) {
   if (!sec || sec.dataset.lyHover) return;
   sec.dataset.lyHover = '1';
@@ -11802,7 +11821,7 @@ function lyHoverOn(sec, resolve, focusSel) {
   if (focusSel) {
     sec.addEventListener('focusin', ev => {
       const f = ev.target.closest && ev.target.closest(focusSel);
-      if (!f || !lyState.hover) return;
+      if (!f || !lyFocusShows()) return;
       if (resolve(f)) lyPlaceTipAt(f);
     });
     sec.addEventListener('focusout', lyHideTip);
@@ -11832,10 +11851,11 @@ function wireLayers() {
     lyHideTip();
   });
   sec.addEventListener('pointerleave', lyHideTip);
-  /* keyboard: focus on a tile shows its card under it (ruling 15: hover paired with focus; touch still opens the write-up) */
+  /* keyboard: focus on a tile shows its card under it (ruling 15: hover paired with focus; touch still opens the write-up);
+     only a focus the keyboard brought (`lyFocusShows`), never a tap's or a dialog handing focus back after one */
   sec.addEventListener('focusin', ev => {
     const tile = ev.target.closest && ev.target.closest('.ly-tile');
-    if (!tile || !lyState.hover || !lyData) return;
+    if (!tile || !lyFocusShows() || !lyData) return;
     const st = lyStock(tile.dataset.sym);
     if (st) { lyTipStock(st, 'tile'); lyPlaceTipAt(tile); }
   });

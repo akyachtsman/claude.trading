@@ -12899,7 +12899,14 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
     await expect(page.locator('#layersTip svg.ly-pic'), 'VIX and Fear & Greed drawn').toHaveCount(2);
     await page.mouse.move(1, 1);
     await expect(page.locator('#layersTip')).toBeHidden();
-    // keyboard: focus on a tile shows its card; leaving hides it (ruling 15: hover paired with focus)
+    // keyboard: focus on a tile shows its card; leaving hides it (ruling 15: hover paired with focus). Only a KEYBOARD focus:
+    // after a pointer press a programmatic focus (a tap, or a dialog handing focus back) draws nothing (Codex P2, PR #387)
+    await page.mouse.click(1, 1);
+    await tile.focus();
+    await page.waitForTimeout(100);
+    await expect(page.locator('#layersTip'), 'focus after a pointer press shows no card').toBeHidden();
+    await page.locator('#layersHover').focus();
+    await page.keyboard.press('Shift');
     await tile.focus();
     await expect(page.locator('#layersTip'), 'focus shows the card').toBeVisible();
     await page.locator('#layersHover').focus();
@@ -13330,6 +13337,41 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
     await expect(tip, 'Hover off: no card on a trade row either').toBeHidden();
     await page.locator('#layersHover').click();
     await page.mouse.move(1, 1);
+    // the card's header says when the trade was OPENED (its own time), not the snapshot's session (Codex P2, PR #387)
+    const opened = await row.evaluate(r => (simTrades.find(t => t.id === r.dataset.id) || {}).openedAt);
+    await row.hover();
+    await expect(tip).toContainText('opened ' + new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric' }).format(new Date(opened)));
+    await expect(tip).toContainText('close of ');
+    await page.mouse.move(1, 1);
+    // a write-up closed by a pointer hands focus back to the row; that focus draws no card (Codex P2, PR #387), a keyboard focus does
+    await row.click();
+    await expect(page.locator('#simDetailBackdrop')).toBeVisible();
+    await page.locator('#simDetailClose').click();
+    await expect(page.locator('#simDetailBackdrop')).toBeHidden();
+    await expect(row).toBeFocused();
+    await page.waitForTimeout(100);
+    await expect(tip, 'focus handed back after a click: no card').toBeHidden();
+    await page.locator('#layersHover').focus();
+    await page.keyboard.press('Shift');
+    await row.focus();
+    await expect(tip, 'keyboard focus on a trade row shows its card').toBeVisible();
+    await expect(tip).toContainText('Then → now');
+    await page.keyboard.press('Escape');
+    await expect(tip).toBeHidden();
+    // a short window: the card never clips in silence — the pictures go and a line says so, the readings stay (Codex P2, PR #387)
+    const vp0 = page.viewportSize();
+    await page.setViewportSize({ width: vp0.width, height: 420 });
+    await row.scrollIntoViewIfNeeded();
+    await row.hover();
+    await expect(tip).toBeVisible();
+    await expect(tip).toContainText('BUY score');
+    await expect(tip).toContainText('Pictures left out');
+    expect(await tip.locator('svg.ly-pic').count(), 'at least one picture dropped').toBeLessThan(2);
+    expect(await tip.evaluate(t => t.scrollHeight <= t.clientHeight + 1), 'nothing in the card is cut off').toBe(true);
+    const sb = await tip.boundingBox();
+    expect(sb.y).toBeGreaterThanOrEqual(0); expect(sb.y + sb.height).toBeLessThanOrEqual(420 + 1);
+    await page.mouse.move(1, 1);
+    await page.setViewportSize(vp0);
   }
 
   // the whole simulation: ONE period at a time, picked from a selector (owner 2026-11-16: "a selector of day, week,
@@ -13616,8 +13658,14 @@ test('S86: the Trading signals panel lists a year of rule signals, newest week f
     await expect(tip.locator('svg.ly-pic .ly-mark'), 'the signal day marked on both').toHaveCount(2);
     await page.mouse.move(1, 1);
     await expect(tip).toBeHidden();
+    await page.mouse.click(1, 1);
     await first.locator('.sig-tk').focus();
-    await expect(tip, 'focus on the ticker shows the card').toBeVisible();
+    await page.waitForTimeout(100);
+    await expect(tip, 'a focus after a pointer press (a tap) shows no card').toBeHidden();
+    await page.locator('#layersHover').focus();
+    await page.keyboard.press('Shift');
+    await first.locator('.sig-tk').focus();
+    await expect(tip, 'keyboard focus on the ticker shows the card').toBeVisible();
     await page.keyboard.press('Escape');
     await expect(tip).toBeHidden();
   }

@@ -33,7 +33,14 @@ volume to SELL.
 
 ## FR4 — keyboard
 Focus on a tile, a signal ticker or a trade row shows its card under the element while the Hover switch is on; leaving
-hides it. Touch is unchanged (ruling 15).
+hides it. Only a focus the KEYBOARD brought: a tap focuses a row too, and a dialog hands focus back to the row that
+opened it, so the page remembers its last input (a key arms, a pointer disarms) and a focus after a pointer press draws
+nothing. Touch is unchanged (ruling 15).
+
+## FR5 — a card never clips in silence
+The card is capped at the window's height. In a window too short for the readings and the pictures, the pictures are
+left out, last first, and a line in the card says so; the readings always stay. (Codex P2 on PR #387: the cap's
+`overflow: hidden` alone cut the lower evidence off with no way to reach it.)
 
 ## Non-goals
 No change to `LAYERS_RULES`, the scorer, the feed, the write-up or the detail window. No new network request.

@@ -173,7 +173,7 @@ its topic file** — the reasoning behind each rule is there, not here.
   Tiles headings), the Trading signals rows and the Simulated trade rows: the readings with their points, each stock letter in words,
   and a small SVG picture of the series the rule read (`layersPic*` in `scripts/layers.js` = pure data over the rule's own window with
   its levels and marks, unit-tested; `lyPicSvg` in `scripts/app.js` draws it; `lyHoverOn` gives the other two panels the Strategies
-  Chart's hover rules — the Hover switch, never a touch pointer, Escape; focus on a tile, a signal ticker or a trade row shows it too).
+  Chart's hover rules — the Hover switch, never a touch pointer, Escape; KEYBOARD focus on a tile, a signal ticker or a trade row shows it too, never a tap's focus or focus a dialog hands back after one — `lyKeyInput`, Codex P2). The card is capped at the window's height and never clips in silence: in a window too short for the readings and the pictures, the pictures go, last first, and a line says so (`lyFitTip`, Codex P2); a Simulated trade's card is headed by the trade's own opening time, the snapshot's session named in its footer (Codex P2).
   Nothing in a card is a second computation and no rule or number changed (INVEST's rules stay the master). Green and red in a picture
   are BUY and SELL only (ruling A): the volume bars wear them because letter H scores up-day volume to BUY and down-day volume to SELL.
   → details: `specs/strategies-evidence-card/`, `specs/layers-heat-map/LAYERS_HEAT_MAP.md` (sections 6, 12, 13)
