@@ -102,7 +102,7 @@ const test = base.extend({
      run against the deployed site in qa-live. S82 and S83 open their own pages (a new context) with their own stubs. */
   layersFeedStub: [async ({ context }, use, testInfo) => {
     if (!/live only/i.test(testInfo.title)) {
-      for (const fn of ['desk-layers', 'desk-options']) {   /* desk-options (step 2b) ships switched OFF; the route is a backstop */
+      for (const fn of ['desk-layers', 'desk-options']) {   /* both switches ship ON (desk-options since 2026-12-09): a live boot asks both */
         await context.route(`${LIVE_BACKEND}/functions/v1/${fn}`, (route) => route.fulfill({
           status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
           body: JSON.stringify({ ok: true, ready: false, target: '', done: 0, total: 0 }),
@@ -13215,12 +13215,19 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   });
   const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-layers-asof, x-layers-target, x-layers-done, x-layers-total, x-layers-failed' };
   const answers = [];
-  const calls = [], optCalls = [];
+  const OCORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-options-asof, x-options-target, x-options-done, x-options-total, x-options-failed' };
+  const calls = [], optCalls = [], optAnswers = [];
   const open = async (switchOn) => {
     const live = await browser.newPage();
     await live.route(`${LIVE_BACKEND}/**`, r => r.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' }));
     await liveUnlockedStub(live);
-    await live.route(`${LIVE_BACKEND}/functions/v1/desk-options`, r => { optCalls.push(Date.now()); return r.fulfill({ status: 503, headers: CORS, contentType: 'application/json', body: '{}' }); });
+    await live.route(`${LIVE_BACKEND}/functions/v1/desk-options`, r => {
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: { ...OCORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' } });
+      optCalls.push(Date.now());
+      const a = optAnswers.shift();
+      if (!a) return r.fulfill({ status: 503, headers: OCORS, contentType: 'application/json', body: '{}' });
+      return r.fulfill({ status: 200, headers: { ...OCORS, 'x-options-asof': a.asOf, 'x-options-target': a.asOf, 'x-options-done': String(a.n), 'x-options-total': String(a.n) }, contentType: 'application/octet-stream', body: gzipSync(JSON.stringify(a)) });
+    });
     await live.route(`${LIVE_BACKEND}/functions/v1/desk-layers`, r => {
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: { ...CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' } });
       calls.push(Date.now());
@@ -13234,8 +13241,8 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
       const res = await r.fetch();
       const shipped = await res.text();
       expect(shipped, 'the switch is in config.js, on as shipped').toContain('const DESK_LAYERS_LIVE = true;');
-      expect(shipped, 'the options feed\'s switch ships OFF (step 2b: not deployed yet)').toContain('const DESK_OPTIONS_LIVE = false;');
-      await r.fulfill({ response: res, body: switchOn ? shipped : shipped.replace('const DESK_LAYERS_LIVE = true;', 'const DESK_LAYERS_LIVE = false;') });
+      expect(shipped, 'the options feed\'s switch ships ON (deployed 2026-12-09)').toContain('const DESK_OPTIONS_LIVE = true;');
+      await r.fulfill({ response: res, body: switchOn ? shipped : shipped.replace('const DESK_LAYERS_LIVE = true;', 'const DESK_LAYERS_LIVE = false;').replace('const DESK_OPTIONS_LIVE = true;', 'const DESK_OPTIONS_LIVE = false;') });
     });
     await live.goto(new URL('./', page.url()).href);
     await live.waitForFunction(() => typeof DESK !== 'undefined' && DESK.mode !== 'demo', null, { timeout: 20000 });
@@ -13246,6 +13253,7 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   let live = await open(false);
   await live.waitForTimeout(1500);
   expect(calls.length, 'switched off: desk-layers is never called').toBe(0);
+  expect(optCalls.length, 'switched off: desk-options is never called either').toBe(0);
   await expect(live.locator('#layersPanel')).toBeHidden();
   await expect(live.locator('#sigPanel'), 'switched off: the Trading signals panel stays hidden too').toBeHidden();
   await live.close();
@@ -13254,6 +13262,7 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   answers.push({ target: demo.asOf, done: 40, total: 590 });
   live = await open(true);
   await expect.poll(() => calls.length, { timeout: 15000 }).toBe(1);
+  await expect.poll(() => optCalls.length, { timeout: 15000 }, 'switched on: the options feed is asked at boot, on its own clock').toBe(1);
   await live.waitForTimeout(500);
   expect(await live.evaluate(() => [document.getElementById('layersPanel').hidden, lyData === null])).toEqual([true, true]);
   expect(await live.evaluate(() => [document.getElementById('sigPanel').hidden, sgHist === null]), 'no payload: no signals panel').toEqual([true, true]);
@@ -13272,13 +13281,40 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   expect(await live.evaluate(() => lyData.source)).toBe('live');
   const notYet = live.locator('#layersNotYet');
   await expect(notYet).toContainText('QQQ (a fund)');
-  // The options feed ships switched OFF: never asked, and the write-up and the not-yet list say the feed is not connected (no made-up reading in live).
-  expect(optCalls.length, 'desk-options is never called while its switch is off').toBe(0);
-  await expect(notYet).toContainText('No readings: its feed (desk-options) is not connected yet.');
+  // The options feed (on since 2026-12-09) answered 503 at boot (deskGzFeed throws on a non-2xx, so nothing was answered): the not-yet list and the write-up say so, and no made-up reading reaches live.
+  expect(optCalls.length, 'the options feed was asked once').toBe(1);
+  await expect(notYet).toContainText('No readings: its feed has not answered yet.');
   await live.locator('#layersGrid .ly-tile').first().click();
-  await expect(live.locator('#layersDetailBody .ly-options .ly-optstate')).toHaveText('No options readings: its feed (desk-options) is not connected yet.');
+  await expect(live.locator('#layersDetailBody .ly-options .ly-optstate')).toHaveText('No options readings: its feed has not answered yet.');
   await expect(live.locator('#layersDetailBody .ly-options .ly-optrow')).toHaveCount(0);
   expect(await live.evaluate(() => lyOpt)).toBeNull();
+  await live.keyboard.press('Escape');
+  await expect(live.locator('#layersDetailBackdrop')).toBeHidden();
+  // 3b. The options feed serves a body (the wire shape desk-options writes): read in place — the not-yet line counts it, a read stock's
+  // write-up prints the block's rows and its unusual strike, a MISSED stock's says so. Nothing is scored by it (readings only, ruling L).
+  const [sA, sB] = await live.evaluate(() => lyData.stocks.slice(0, 2).map(s => s.sym));
+  const exp = await live.evaluate(a => lyAddDays(a, 9), demo.asOf);
+  optAnswers.push({ ok: true, v: 1, asOf: demo.asOf, built: 'x', n: 1, missed: 1, stocks: [
+    { s: sA, spot: 100, read: { cv: 1200, pv: 600, co: 5000, po: 4000, cp: 250000, pp: 90000, iv: 0.35, ivM: 0.32, skew: 4.2, move: 5.1, moveExp: exp, moveDays: 9, n: 80, exps: [exp],
+      un: [{ t: 'C', k: 105, e: exp, d: 9, v: 3000, oi: 400, pm: 450000, ask: true }] }, hist: [] },
+    { s: sB, missed: true, hist: [] },
+  ], idx: { '^VIX9D': [[demo.asOf, 15.2]], '^VVIX': [[demo.asOf, 95.1]], '^SKEW': [[demo.asOf, 140.3]] } });
+  await live.evaluate(() => lyOptPoll());
+  await expect.poll(() => optCalls.length).toBe(2);
+  await expect(notYet).toContainText('Readings for 1 stocks at the close of ' + day + ' (1 missed)');
+  expect(await live.evaluate(() => [lyOpt.asOf, lyOpt.stocks.size, lyOpt.n, lyOpt.missed])).toEqual([demo.asOf, 2, 1, 1]);
+  await live.evaluate(sym => openLayersDetail(lyData.stocks.find(s => s.sym === sym)), sA);
+  const optA = live.locator('#layersDetailBody .ly-options');
+  await expect(optA.locator('.ly-optstate')).toHaveCount(0);
+  await expect(optA.locator('.ly-optrow')).toHaveCount(7);
+  await expect(optA.locator('.ly-optrow').first().locator('.ly-num')).toHaveText('0.50');
+  await expect(optA.locator('.ly-optrow .ly-unusual li')).toHaveCount(1);
+  await expect(optA.locator('.ly-optrow .ly-unusual li').first()).toContainText('CALL 105');
+  await live.keyboard.press('Escape');
+  await expect(live.locator('#layersDetailBackdrop')).toBeHidden();
+  await live.evaluate(sym => openLayersDetail(lyData.stocks.find(s => s.sym === sym)), sB);
+  await expect(live.locator('#layersDetailBody .ly-options .ly-optstate')).toContainText('Missed: ' + sB);
+  await expect(live.locator('#layersDetailBody .ly-options .ly-optrow')).toHaveCount(0);
   await live.keyboard.press('Escape');
   await expect(live.locator('#layersDetailBackdrop')).toBeHidden();
   await expect(notYet).not.toContainText('this is the demo');
