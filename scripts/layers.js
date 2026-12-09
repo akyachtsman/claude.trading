@@ -816,18 +816,22 @@ function layersOptionsDecode(p) {
   return { asOf: p.asOf, source: 'live', built: p.built || null, n: lyFin(p.n) || 0, missed: lyFin(p.missed) || 0, stocks, idx };
 }
 /* Today's readings against the stock's own past: the put/call and the volume against the average of its last ten
-   sessions (at least five), the ATM IV's percentile over its ring (at least twenty). Pure; null for anything unknown. */
+   sessions — of the sessions in that window that HAVE the reading (a session with no call volume stores no ratio), at
+   least five of them, and `pcN` / `volN` say how many the average is of — the ATM IV's percentile over its ring (at
+   least twenty). Pure; null for anything unknown. */
 function layersOptionsRead(row, asOf) {
   if (!row || row.missed || !row.read) return null;
   const r = row.read, past = (row.hist || []).filter(h => h.d < asOf), last10 = past.slice(-10);
-  const avg = (arr, k) => { const xs = arr.map(h => h[k]).filter(Number.isFinite); return xs.length ? xs.reduce((s, v) => s + v, 0) / xs.length : null; };
+  const have = k => last10.map(h => h[k]).filter(Number.isFinite);
+  const avg = xs => xs.length >= 5 ? xs.reduce((s, v) => s + v, 0) / xs.length : null;
   const r2 = x => Math.round(x * 100) / 100;
-  const pc = r.cv > 0 ? r2(r.pv / r.cv) : null, pc10 = last10.length >= 5 ? avg(last10, 'pc') : null;
-  const vol = r.cv + r.pv, vol10 = last10.length >= 5 ? avg(last10, 'vol') : null;
+  const pcs = have('pc'), vols = have('vol');
+  const pc = r.cv > 0 ? r2(r.pv / r.cv) : null, pc10 = avg(pcs);
+  const vol = r.cv + r.pv, vol10 = avg(vols);
   const ivs = past.map(h => h.iv).filter(Number.isFinite);
   const ivPct = r.iv != null && ivs.length >= 20 ? Math.round(ivs.filter(v => v <= r.iv).length / ivs.length * 100) : null;
-  return { pc, pc10: pc10 == null ? null : r2(pc10), pcX: pc != null && pc10 ? r2(pc / pc10) : null, vol, vol10: vol10 == null ? null : Math.round(vol10),
-    volX: vol10 ? r2(vol / vol10) : null, iv: r.iv, ivPct, ivM: r.ivM, skew: r.skew, move: r.move, moveExp: r.moveExp, moveDays: r.moveDays,
+  return { pc, pc10: pc10 == null ? null : r2(pc10), pcN: pcs.length, pcX: pc != null && pc10 ? r2(pc / pc10) : null, vol, vol10: vol10 == null ? null : Math.round(vol10),
+    volN: vols.length, volX: vol10 ? r2(vol / vol10) : null, iv: r.iv, ivPct, ivM: r.ivM, skew: r.skew, move: r.move, moveExp: r.moveExp, moveDays: r.moveDays,
     cp: r.cp, pp: r.pp, un: r.un, exps: r.exps, n: r.n, days: past.length };
 }
 const lyAddDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);

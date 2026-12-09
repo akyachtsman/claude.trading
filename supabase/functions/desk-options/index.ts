@@ -196,6 +196,18 @@ function nearestStrike(list: Contract[], want: number, side: 'le' | 'ge' | 'any'
   }
   return best;
 }
+/* The call and the put at the SAME strike nearest the spot, or null when the expiry has no strike with both legs.
+   Picking each leg on its own could pair a 95 call with a 100 put and call their cost the ATM straddle. */
+export function atmPair(ch: Chain, spot: number): { c: Contract; p: Contract } | null {
+  const puts = new Map<number, Contract>();
+  for (const p of ch.puts) puts.set(p.k, p);
+  let best: { c: Contract; p: Contract } | null = null;
+  for (const c of ch.calls) {
+    const p = puts.get(c.k);
+    if (p && (!best || Math.abs(c.k - spot) < Math.abs(best.c.k - spot))) best = { c, p };
+  }
+  return best;
+}
 const meanIv = (a: Contract | null, b: Contract | null) => {
   const xs = [a, b].map((c) => (c ? c.iv : NaN)).filter((v) => Number.isFinite(v));
   return xs.length ? xs.reduce((s, v) => s + v, 0) / xs.length : null;
@@ -228,14 +240,18 @@ export function readings(chains: Chain[], spot: number): Read {
     return best;
   };
   const near = byWant(EXPIRY.near) || chains[0], month = byWant(EXPIRY.month, EXPIRY.monthMin);
-  const ac = nearestStrike(near.calls, spot, 'any'), ap = nearestStrike(near.puts, spot, 'any');
-  const iv = meanIv(ac, ap);
+  const atm = atmPair(near, spot);
+  const iv = atm ? meanIv(atm.c, atm.p) : meanIv(nearestStrike(near.calls, spot, 'any'), nearestStrike(near.puts, spot, 'any'));
   out.iv = iv === null ? null : r4(iv);
-  if (ac && ap && near.days >= 1) {
-    const straddle = mid(ac) + mid(ap);
+  if (atm && near.days >= 1) {   // a straddle is one strike: no matching pair, no reading (Codex P2, PR #391)
+    const straddle = mid(atm.c) + mid(atm.p);
     if (straddle > 0) { out.move = r2(straddle / spot * 100); out.moveExp = near.exp; out.moveDays = near.days; }
   }
-  if (month && month !== near) { const m = meanIv(nearestStrike(month.calls, spot, 'any'), nearestStrike(month.puts, spot, 'any')); out.ivM = m === null ? null : r4(m); }
+  if (month && month !== near) {
+    const pair = atmPair(month, spot);
+    const m = pair ? meanIv(pair.c, pair.p) : meanIv(nearestStrike(month.calls, spot, 'any'), nearestStrike(month.puts, spot, 'any'));
+    out.ivM = m === null ? null : r4(m);
+  }
   const p95 = nearestStrike(near.puts, spot * 0.95, 'le'), c105 = nearestStrike(near.calls, spot * 1.05, 'ge');
   if (p95 && c105 && Number.isFinite(p95.iv) && Number.isFinite(c105.iv)) out.skew = r2((p95.iv - c105.iv) * 100);
   return out;
@@ -252,6 +268,11 @@ export function rowFor(target: string, parsed: Parsed, chains: Chain[], prev: an
   const vol = read.cv + read.pv;
   hist.push([target, read.cv > 0 ? r4(read.pv / read.cv) : null, read.iv, vol]);
   return { last: target, spot: parsed.spot, at: parsed.at, read, hist };
+}
+/* Only the sessions up to `target`: a chart asked for during the next session carries that session's partial bar, and the
+   body says its readings are the close of `target` (Codex P2, PR #391). */
+export function upTo(series: unknown, target: string): [string, number][] {
+  return (Array.isArray(series) ? series : []).filter((r): r is [string, number] => Array.isArray(r) && ISO_RE.test(String(r[0])) && String(r[0]) <= target && Number.isFinite(Number(r[1])));
 }
 /* Yahoo's chart body → [date, close] pairs, newest INDEX_KEEP. */
 export function parseIndex(json: unknown): [string, number][] {
@@ -415,18 +436,20 @@ async function sweepStep(target: string, syms: string[], progress: Progress): Pr
   const deadline = Date.now() + STEP_BUDGET_MS;
   let crumb: Promise<Auth | null> | null = null;
   const auth = () => (crumb ??= getCrumb().catch((e) => { console.warn('desk-options: crumb', (e as Error)?.message); return null; }));
-  /* the previous rows (their rings) for what this step will fetch, read once */
-  const prevRows = await readRows(todo.slice(0, LANES * 12).map((s) => ROW_PREFIX + s)).catch(() => new Map<string, unknown>());
+  /* The step works ONLY on the stocks whose previous rows (their rings) it has read, and a read that fails fails the
+     step: a row written without its ring would wipe the stock's history (Codex P2 ×2, PR #391). The rest wait a request. */
+  const batch = todo.slice(0, LANES * 12);
+  const prevRows = await readRows(batch.map((s) => ROW_PREFIX + s));
   const out: { key: string; payload: unknown }[] = [];
   let next = 0;
   const lane = async () => {
-    while (next < todo.length && Date.now() < deadline) {
-      const sym = todo[next++];
+    while (next < batch.length && Date.now() < deadline) {
+      const sym = batch[next++];
       const row = await fetchOne(sym, target, auth, prevRows.get(ROW_PREFIX + sym)).catch(() => null);
       if (row) out.push(row);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(LANES, todo.length) }, lane));
+  await Promise.all(Array.from({ length: Math.min(LANES, batch.length) }, lane));
   if (!(await writeRows(out))) return 0;
   for (const r of out) {
     // deno-lint-ignore no-explicit-any
@@ -444,8 +467,8 @@ async function indexesFor(target: string): Promise<Record<string, [string, numbe
   const series: Record<string, [string, number][]> = {};
   for (const sym of INDEXES) {
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=3mo&interval=1d`;
-    const got = await fetch(url, { headers: UA, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }).then((r) => (r.ok ? r.json() : null)).then((j) => (j ? parseIndex(j) : [])).catch(() => []);
-    series[sym] = got.length ? got : (Array.isArray(cur?.series?.[sym]) ? cur.series[sym] : []);
+    const got = await fetch(url, { headers: UA, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }).then((r) => (r.ok ? r.json() : null)).then((j) => (j ? upTo(parseIndex(j), target) : [])).catch(() => []);
+    series[sym] = got.length ? got : upTo(cur?.series?.[sym], target);
   }
   await writeRows([{ key: IDX_KEY, payload: { for: target, series } }]);
   return series;

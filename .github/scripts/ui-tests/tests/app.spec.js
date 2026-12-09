@@ -13050,7 +13050,7 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
     const labels = await optRows.locator('> span:first-child').allTextContents();
     expect(labels).toEqual(['Put/call', 'Volume', 'Expected move', 'Implied volatility', 'Skew', 'Premium traded', 'Unusual strikes']);
     await expect(optRows.nth(0).locator('.ly-num')).toHaveText(/^\d\.\d\d$/);
-    await expect(optRows.nth(0).locator('.ly-optnote')).toContainText(/\d\.\d× the \d\.\d\d average of its last 10 sessions/);
+    await expect(optRows.nth(0).locator('.ly-optnote')).toContainText(/\d\.\d× the \d\.\d\d average of 10 of its last 10 sessions/);
     await expect(optRows.nth(1).locator('.ly-num')).toHaveText(/^[\d,]+ contracts$/);
     await expect(optRows.nth(2).locator('.ly-num')).toHaveText(/^±\d+\.\d%$/);
     await expect(optRows.nth(2).locator('.ly-optnote')).toContainText(/^by [A-Z][a-z]{2} \d+, \d{4} \(10 days\)/);

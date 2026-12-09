@@ -885,6 +885,15 @@ test('layersOptionsRead reads today against the stock\'s own ring with its floor
   assert.equal(d.layersOptionsRead({ ...row, hist: hist.slice(0, 4) }, T).pc10, null);
   assert.equal(d.layersOptionsRead({ ...row, hist: hist.slice(0, 19) }, T).ivPct, null);
   assert.equal(d.layersOptionsRead({ ...row, hist: hist.slice(0, 19) }, T).pc10, 1);
+  // the floor counts the sessions that HAVE the reading (Codex P2, PR #391): ten past sessions with one ratio give no average;
+  // five ratios among ten average those five and say so
+  const gappy = hist.slice(0, 10).map((h, i) => ({ ...h, pc: i === 9 ? 2 : null }));
+  const g1 = d.layersOptionsRead({ ...row, hist: gappy }, T);
+  assert.equal(g1.pc10, null); assert.equal(g1.pcN, 1); assert.equal(g1.pcX, null); assert.equal(g1.days, 10);
+  assert.equal(g1.vol10, 10000); assert.equal(g1.volN, 10);
+  const g5 = d.layersOptionsRead({ ...row, hist: hist.slice(0, 10).map((h, i) => ({ ...h, pc: i % 2 ? 2 : null })) }, T);
+  assert.equal(g5.pc10, 2); assert.equal(g5.pcN, 5); assert.equal(g5.pcX, 0.38);
+  assert.equal(r.pcN, 10); assert.equal(r.volN, 10);
   assert.equal(d.layersOptionsRead({ sym: 'B', missed: true, hist: [] }, T), null);
   assert.equal(d.layersOptionsRead(null, T), null);
   // the demo

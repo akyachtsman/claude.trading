@@ -14,7 +14,7 @@ import { gunzipSync } from 'node:zlib';
 import { loadEdge, loadData } from './lib.mjs';
 
 const NAMES = ['targetSession', 'settleMs', 'isTradingDay', 'daysBetween', 'expiryDate', 'parseChain', 'pickExpiries', 'readings', 'rowFor',
-  'parseIndex', 'rosterFrom', 'buildPayload', 'isIn', 'EXPIRY', 'UNUSUAL', 'EXTRA_SYMS', 'INDEXES', 'yahooTicker'];
+  'parseIndex', 'upTo', 'atmPair', 'rosterFrom', 'buildPayload', 'isIn', 'EXPIRY', 'UNUSUAL', 'EXTRA_SYMS', 'INDEXES', 'yahooTicker'];
 const edge = (opts = {}) => loadEdge('desk-options', NAMES, opts);
 const page = () => loadData({ now: Date.parse('2026-12-09T02:00:00Z'), also: ['scripts/layers.js'] });
 const J_ = (x) => JSON.parse(JSON.stringify(x));
@@ -133,6 +133,19 @@ test('readings: volumes, premium, ATM IV on the ~14-day expiry, the month IV, sk
   // no spot: totals only
   const z = e.readings([e.parseChain(body('AAA', 100, CLOSE, [], first), T).chain], NaN);
   assert.equal(z.iv, null); assert.equal(z.move, null); assert.deepEqual(J_(z.un), []); assert.equal(z.cv, 1300);
+  // the straddle is ONE strike (Codex P2, PR #391): calls at 95/105 and puts at 100/105 pair at 105, never a 95 call with a 100 put
+  const legs = (ks, side) => ks.map((k) => ({ contractSymbol: side, strike: k, lastPrice: 4, bid: 3.9, ask: 4.1, volume: 10, openInterest: 10, impliedVolatility: side === 'C' ? 0.3 : 0.5, inTheMoney: false }));
+  const odd = e.parseChain(body('AAA', 100, CLOSE, [], { expirationDate: epoch('2026-12-19'), calls: legs([95, 105], 'C'), puts: legs([100, 105], 'P') }), T).chain;
+  assert.deepEqual(e.atmPair(odd, 100).c.k, 105);
+  const o = e.readings([odd], 100);
+  assert.equal(o.move, 8);          // (4 + 4) / 100 at the matched 105 strike, not 95 call + 100 put
+  assert.equal(o.iv, 0.4);          // the ATM IV reads the same pair
+  const none = e.parseChain(body('AAA', 100, CLOSE, [], { expirationDate: epoch('2026-12-19'), calls: legs([95, 105], 'C'), puts: legs([100, 110], 'P') }), T).chain;
+  assert.equal(e.atmPair(none, 100), null);
+  const q = e.readings([none], 100);
+  assert.equal(q.move, null);       // no matching pair: no straddle to read
+  assert.equal(q.moveExp, null);
+  assert.equal(q.iv, 0.4);          // the IV still reads the nearest legs on their own
 });
 
 test('rowFor keeps a 60-session ring, replaces the session\'s own entry, and marks a rolled-over chain MISSED', () => {
@@ -182,6 +195,10 @@ test('the roster is desk-layers\' own EQUITY-in-dollars rows plus SPY and QQQ; p
     indicators: { quote: [{ close: [15.123, null, 3, 16.5] }] } }] } });
   assert.deepEqual(J_(idx), [['2026-12-07', 15.12], ['2026-12-09', 16.5]]);
   assert.deepEqual(J_(e.parseIndex(null)), []);
+  // the body says "the close of target": a bar from the next session (today's partial one) is left out (Codex P2, PR #391)
+  assert.deepEqual(J_(e.upTo([['2026-12-05', 14], ['2026-12-08', 15], ['2026-12-09', 16.5]], '2026-12-08')), [['2026-12-05', 14], ['2026-12-08', 15]]);
+  assert.deepEqual(J_(e.upTo([['2026-12-08', 'x'], ['junk', 1], null], '2026-12-08')), []);
+  assert.deepEqual(J_(e.upTo(undefined, '2026-12-08')), []);
 });
 
 test('buildPayload carries only rows for the session: readings, MISSED stocks and their rings, and the indexes', () => {
@@ -282,6 +299,84 @@ test('a request sweeps the roster, stores rows, assembles a gzip body the page d
   const again = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
   assert.equal(again.headers.get('x-options-asof'), T);
   assert.ok(!calls.slice(n0).some((c) => c.includes('yahoo')));
+});
+
+/* A stubbed Yahoo + store for `n` single stocks whose previous rows hold one past session each; `onRows` sees every store
+   GET of previous rows (the `in.(` reads) and may answer for it. */
+function bigStore(n, onRows = () => null) {
+  const store = new Map();
+  const syms = Array.from({ length: n }, (_, i) => 'S' + String(i).padStart(3, '0'));
+  const layersRows = syms.map((s) => ({ key: 'layers:y:' + s, type: 'EQUITY', cur: 'USD' }));
+  for (const s of syms) store.set('options:y:' + s, { at: '2026-12-06T00:00:00Z', payload: { last: '2026-12-05', spot: 10, at: '2026-12-05', read: {}, hist: [['2026-12-05', 1.1, 0.3, 500]] } });
+  const json = (b, status = 200) => new Response(JSON.stringify(b), { status, headers: { 'content-type': 'application/json' } });
+  const posts = [];
+  const fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.startsWith('https://fc.yahoo.com/')) return new Response('', { status: 302, headers: { 'set-cookie': 'A3=abc; Path=/' } });
+    if (u.includes('/v1/test/getcrumb')) return new Response('crumb123');
+    if (u.includes('/v7/finance/options/')) {
+      const sym = decodeURIComponent(u.split('/v7/finance/options/')[1].split('?')[0]);
+      // one expiry only: a single chain call a stock, the fast case Codex named
+      return json(body(sym, 10, CLOSE, ['2026-12-11'], chain('2026-12-11', 10)));
+    }
+    if (u.includes('/v8/finance/chart/')) return json({ chart: { result: [{ timestamp: [Date.parse('2026-12-08T14:30:00Z') / 1000, Date.parse('2026-12-09T14:30:00Z') / 1000], indicators: { quote: [{ close: [14.5, 99] }] } }] } });
+    if (u.includes('/rest/v1/desk_feed_cache')) {
+      if (init.method === 'POST') {
+        for (const r of JSON.parse(init.body)) { posts.push(r.key); store.set(r.key, { at: r.at, payload: r.payload }); }
+        return new Response(null, { status: 201 });
+      }
+      const like = new URL(u).searchParams.get('key') || '';
+      if (like.startsWith('like.')) {
+        const prefix = like.slice(5).replace(/\*$/, '');
+        if (prefix === 'layers:y:') return json(layersRows);
+        return json([...store.entries()].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => ({ key: k, at: v.at, last: v.payload.last ?? null })));
+      }
+      if (like.startsWith('in.(')) {
+        const keys = like.slice(4, -1).split(',').map((x) => x.replace(/"/g, ''));
+        const forced = onRows(keys);
+        if (forced) return forced;
+        return json(keys.filter((k) => store.has(k)).map((k) => ({ key: k, payload: store.get(k).payload })));
+      }
+    }
+    throw new Error('unexpected fetch ' + u);
+  };
+  return { store, syms, posts, fetch };
+}
+
+test('a step writes only the stocks whose rings it read: 80 stocks keep every past session over two requests (Codex P2, PR #391)', async () => {
+  const st = bigStore(80);
+  const e = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st.fetch });
+  const r1 = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get('x-options-total'), '82');          // 80 + SPY + QQQ
+  assert.equal(r1.headers.get('x-options-done'), '72');           // LANES × 12: the batch whose rings were read, no more
+  assert.equal((await r1.json()).ready, false);
+  const r2 = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  assert.equal(r2.headers.get('x-options-done'), '82');
+  assert.equal(r2.headers.get('x-options-asof'), T);
+  for (const s of st.syms) {
+    const row = st.store.get('options:y:' + s).payload;
+    assert.equal(row.last, T, s);
+    assert.deepEqual(row.hist.map((h) => h[0]), ['2026-12-05', T], s + ' keeps its past session');
+  }
+  // the indexes carry nothing past the session (the 12-09 bar is dropped)
+  const payload = JSON.parse(gunzipSync(Buffer.from(await r2.arrayBuffer())).toString('utf8'));
+  assert.deepEqual(payload.idx['^VIX9D'], [['2026-12-08', 14.5]]);
+});
+
+test('a failed read of the previous rows fails the step and writes nothing (Codex P2, PR #391)', async () => {
+  let fails = 1;
+  const st = bigStore(3, (keys) => (keys.some((k) => k.startsWith('options:y:')) && fails-- > 0 ? new Response('down', { status: 500 }) : null));
+  const e = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st.fetch });
+  const r1 = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  assert.equal(r1.status, 503);
+  assert.equal(r1.headers.get('x-options-failed'), '1');
+  assert.deepEqual(st.posts, []);                                   // no row was rewritten from an empty ring
+  for (const s of st.syms) assert.deepEqual(st.store.get('options:y:' + s).payload.hist, [['2026-12-05', 1.1, 0.3, 500]]);
+  // the next request, the store answering, sweeps and keeps the rings
+  const r2 = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  assert.equal(r2.status, 200);
+  for (const s of st.syms) assert.deepEqual(st.store.get('options:y:' + s).payload.hist.map((h) => h[0]), ['2026-12-05', T]);
 });
 
 test('a store that cannot be read answers 503 with the failed flag and no invented body', async () => {
