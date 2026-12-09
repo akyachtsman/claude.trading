@@ -11120,7 +11120,11 @@ function lySetInput(input) { lyInput = input || null; lySgCache.clear(); }
    (about 12 s in Node for the live feed at every 5th session; the demo's few dozen stocks take about a second). A LIVE
    result is kept in localStorage under its session and rules version, so a reload or a second tab measures nothing
    again; the demo keeps nothing. A browser without workers, or a worker that fails, leaves the tiers as ranks and the
-   write-up says so — never an invented rate. A new payload ends a run still going (its reply is ignored by id). */
+   write-up says so — never an invented rate. A new payload ends a run still going (its reply is ignored by id).
+   THE DEMO MEASURES LAZILY — on the first write-up opened (lyMeasureWanted), not at page load: its numbers are made up, so
+   a measurement of them at every load bought nothing and cost every demo page a CPU thread for seconds (on WebKit the
+   worker ran ~20 s a load, and with ~300 demo loads in the UI suite the slower iPhone scenarios tipped over their budgets:
+   DISMISS and S69, PR #390). Live keeps measuring as soon as a payload is scored, once a day, cached. */
 const LY_MEASURE_KEY = 'ly_measure_v1';
 let lyMeasure = null, lyMeasureState = 'idle', lyMeasureWhy = '', lyMeasureWorker = null, lyMeasureId = 0, lyDetailSt = null;
 /* The page's shared cache-bust token, read off its own layers.js tag so the worker loads the same files. */
@@ -11164,6 +11168,8 @@ function lyMeasureFor(input) {
   w.onerror = ev => { if (ev && ev.preventDefault) ev.preventDefault(); settle('failed', (ev && ev.message) || 'the worker failed'); };
   w.postMessage({ id, input, stride: LAYERS_RULES.horizons.measure.stride });
 }
+/* The demo's measurement starts here, when a write-up first asks for a record; live has measured at payload time. */
+function lyMeasureWanted() { if (lyMeasureState === 'idle' && lyInput && lyInput.source !== 'live') lyMeasureFor(lyInput); }
 /* A measurement landing repaints what shows it: the not-yet list and an open write-up's Horizons block, in place. */
 function lyMeasurePaint() {
   renderLayersNotYet();
@@ -11629,7 +11635,7 @@ function renderLayersNotYet() {
   add('Earnings dates (flag L): the earnings calendar is not connected yet.');
   add('Economic release dates (flag N) and a sector leader\'s report date (flag O): no confirmed source yet.');
   add('The Fed and AAII labels: each needs a real source first. The Labels box shows the S&P 500 level only.');
-  if (lyMeasureState !== 'done') add('The measured hit rate of each horizon tier: ' + (lyMeasureState === 'running' ? 'being measured in this browser now (a background worker over the feed\'s own past sessions).' : lyMeasureState === 'failed' ? 'not measured (' + lyMeasureWhy + '), so a tier is a rank only.' : 'not measured yet.'));
+  if (lyMeasureState !== 'done') add('The measured hit rate of each horizon tier: ' + (lyMeasureState === 'running' ? 'being measured in this browser now (a background worker over the feed\'s own past sessions).' : lyMeasureState === 'failed' ? 'not measured (' + lyMeasureWhy + '), so a tier is a rank only.' : DESK.mode === 'demo' ? 'the demo measures its made-up numbers when a stock\'s write-up is first opened.' : 'not measured yet.'));
   else {
     const M = LAYERS_RULES.horizons, m = lyMeasure;
     const thin = M.order.reduce((k, h) => k + [-2, -1, 1, 2].filter(t => !m.per[h][t] || m.per[h][t].n < M.measure.minCases).length, 0);
@@ -12019,8 +12025,7 @@ function startLayers() {
   setTimeout(() => {
     const input = buildDemoLayersInput(new Date());
     lyData = layersScore(input);
-    lySetInput(input);
-    lyMeasureFor(input);   /* the tier hit rates, in a worker (ruling K) */
+    lySetInput(input);   /* the tier hit rates are measured when a write-up first opens (lyMeasureWanted) */
     const lamp = document.getElementById('layersLamp'), stamp = document.getElementById('layersStamp');
     if (lamp) { lamp.className = 'lamp lamp--demo'; lamp.textContent = 'Demo'; }
     if (stamp) stamp.textContent = 'Demo data · close of ' + lyDay(lyData.asOf);
@@ -12322,6 +12327,7 @@ function openLayersDetail(st, opener) {
   const back = document.getElementById('layersDetailBackdrop'), body = document.getElementById('layersDetailBody');
   if (!st || !back || !body) return;
   lyDetailSt = st;   /* a measurement landing while the write-up is open repaints its Horizons block */
+  lyMeasureWanted();
   const sec = lyData.sectors[st.sec], on = lyOnLists(st, lyLists());
   document.getElementById('layersDetailTitle').textContent = st.sym;
   document.getElementById('layersDetailName').textContent = st.name;
