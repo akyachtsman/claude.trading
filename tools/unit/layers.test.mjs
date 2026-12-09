@@ -1,6 +1,7 @@
 /* Unit tests for the Layers Heat Map scorer (scripts/layers.js): one worked example per letter A to K,
-   the verdict lines and the hold-back, the three rule signals (rule 3 is the PLAIN %K cross, INVEST
-   2026-11-13 9:10 AM PT), the exclusions, the demo's coverage and the panel's own colour pairs.
+   the verdict lines, the horizon scores and tiers (v21, owner rulings I to L, 2026-12-09: no hold-back),
+   the three rule signals (rule 3 is the PLAIN %K cross, INVEST 2026-11-13 9:10 AM PT), the exclusions,
+   the demo's coverage and the panel's own colour pairs.
    Run: `node --test tools/unit/`.
 
    The rules are specs/layers-heat-map/LAYERS_HEAT_MAP.md; every expected number here is worked out
@@ -22,7 +23,7 @@ const J_ = (x) => JSON.parse(JSON.stringify(x));   /* arrays made inside the pag
 test('the letter maxima add up to 100 a side, and the table is frozen', () => {
   const d = load();
   const R = d.LAYERS_RULES;
-  assert.equal(R.version, 'v20');
+  assert.equal(R.version, 'v21');
   assert.equal(Object.values(R.max).reduce((a, b) => a + b, 0), 100);
   assert.ok(Object.isFrozen(R));
   assert.deepEqual([...d.LAYERS_LETTERS].join(''), 'ABCDEFGHIJK');
@@ -38,14 +39,159 @@ test('verdict lines: 25 Strong, 10 Mild, inside ±10 no edge', () => {
   assert.deepEqual([25, 24, 10, 9, -9, -10, -24, -25].map(x => d.layersBand(x)), [2, 1, 1, 0, 0, -1, -1, -2]);
 });
 
-test('hold-back: a daily peak caps a Strong BUY at Mild, a trough a Strong SELL; the lean never changes otherwise', () => {
+test('no hold-back (ruling I, 2026-12-09): the verdict is the lean itself whatever the daily stochastic reads', () => {
   const d = load();
-  assert.equal(d.layersHeld(40, 'peak'), 24);
-  assert.equal(d.layersHeld(20, 'peak'), 20, 'a Mild BUY is not touched');
-  assert.equal(d.layersHeld(-40, 'peak'), -40, 'a peak never holds back a SELL');
-  assert.equal(d.layersHeld(-40, 'trough'), -24);
-  assert.equal(d.layersHeld(40, 'trough'), 40);
-  assert.equal(d.layersHeld(40, null), 40);
+  assert.equal(typeof d.layersHeld, 'undefined', 'the hold-back function is gone');
+  const out = d.layersScore(d.buildDemoLayersInput(new d.Date()));
+  assert.ok(out.stocks.some(s => s.tm === 'peak' && s.lean >= 25), 'the demo still has a Strong BUY at a daily peak to prove it on');
+  for (const st of out.stocks) { assert.equal(st.eff, st.lean, st.sym); assert.equal(st.held, false, st.sym); }
+});
+
+// ── horizon scores and tiers (rulings J and K) ───────────────────────────────
+test('horizon rules: the letter split sums to 100 per horizon, G/H/K are zero at 1W and 1M, the layer weights sum to 100', () => {
+  const d = load();
+  const H = d.LAYERS_RULES.horizons;
+  assert.equal(d.LAYERS_RULES.version, 'v21');
+  assert.deepEqual(J_(H.order), ['w1', 'm1', 'm3', 'm6']);
+  assert.deepEqual(J_(H.sessions), { w1: 5, m1: 21, m3: 63, m6: 126 });
+  for (const h of H.order) {
+    const sw = H.stock[h], lw = H.layers[h];
+    assert.equal(['G', 'H', 'I', 'J', 'K', 'signal'].reduce((s, k) => s + sw[k], 0), 100, h + ' letter split');
+    assert.equal(lw.stock + lw.options + lw.sector + lw.macro, 100, h + ' layer weights');
+  }
+  for (const h of ['w1', 'm1']) assert.deepEqual([H.stock[h].G, H.stock[h].H, H.stock[h].K], [0, 0, 0], h + ': G, H and K are zero');
+  for (const h of ['m3', 'm6']) assert.ok(H.stock[h].G > 0 && H.stock[h].H > 0 && H.stock[h].K > 0, h + ': G, H and K count');
+  assert.deepEqual(J_(H.layers.w1), { stock: 45, options: 30, sector: 20, macro: 5 });
+  assert.deepEqual(J_(H.layers.m6), { stock: 40, options: 5, sector: 35, macro: 20 });
+});
+
+test('lyHzWeights: without the options feed its share is spread over the other three in proportion', () => {
+  const d = load();
+  const w = d.lyHzWeights('w1');                        // 45/30/20/5 → options out, 70 left
+  assert.equal(w.options, 0);
+  assert.ok(Math.abs(w.stock - 45 * 100 / 70) < 1e-9 && Math.abs(w.sector - 20 * 100 / 70) < 1e-9 && Math.abs(w.macro - 5 * 100 / 70) < 1e-9);
+  assert.ok(Math.abs(w.stock + w.sector + w.macro - 100) < 1e-9);
+  assert.deepEqual(J_(d.lyHzWeights('w1', d.LAYERS_RULES, true)), { stock: 45, options: 30, sector: 20, macro: 5 });
+});
+
+/* A hand-built scored result: three stocks in one sector, every letter set by hand, so each horizon score is worked out
+   from the rules file by hand below. */
+function hzFixture(d) {
+  const L = (l, s) => ({ L: l, S: s, comps: [] });
+  const outer = { A: L(5, 0), B: L(5, 0), C: L(8, 0), D: L(7, 0) };       // macro lean = 25/25 = +1
+  const sector = { name: 'Information Technology', fund: 'XLK', E: L(0, 5), F: L(0, 10) };   // sector lean = −15/15 = −1
+  const stock = (sym, g, sig) => ({ sym, sec: 0, g, sig });
+  const stocks = [
+    stock('AAA', { G: L(20, 0), H: L(10, 0), I: L(10, 0), J: L(10, 0), K: L(10, 0) }, [['Rule 3 BUY', '2026-11-10']]),   // every stock lean +1
+    stock('BBB', { G: L(0, 20), H: L(0, 10), I: L(0, 10), J: L(0, 10), K: L(0, 10) }, [['Rule 3 SELL', '2026-11-10']]),  // every stock lean −1
+    stock('CCC', { G: L(20, 0), H: L(10, 0), I: L(0, 0), J: L(0, 0), K: L(10, 0) }, []),                                 // only G, H, K
+  ];
+  return d.layersHorizons({ outer, sectors: [sector], stocks }, d.LAYERS_RULES);
+}
+test('layersHorizons: the score is the weighted sum of the three leans, worked by hand', () => {
+  const d = load();
+  const out = hzFixture(d), [aaa, bbb, ccc] = out.stocks;
+  // 1W without options: stock 45/70, sector 20/70, macro 5/70 (×100). AAA: +1 −1 +1 → (45 − 20 + 5) / 70 × 100 = +42.857 → 42.9
+  assert.equal(aaa.hz.w1.score, 42.9);
+  // BBB: stock −1, sector −1, macro +1 → (−45 − 20 + 5) / 70 × 100 = −85.714 → −85.7
+  assert.equal(bbb.hz.w1.score, -85.7);
+  // CCC at 1W: G, H, K are zero and no signal → stock lean 0 → (0 − 20 + 5) / 70 × 100 = −21.4
+  assert.equal(ccc.hz.w1.score, -21.4);
+  // CCC at 3M: stock lean = (17 + 8 + 8) / 100 = 0.33; weights 45/90, 30/90, 15/90 → (45 × 0.33 − 30 + 15) / 90 × 100 = −0.1666… → −0.2
+  assert.equal(ccc.hz.m3.score, -0.2);
+  // 6M: options 5 → 95 left. AAA: (40 − 35 + 20) / 95 × 100 = 26.3
+  assert.equal(aaa.hz.m6.score, 26.3);
+  assert.equal(bbb.hz.m6.score, Math.round((-40 - 35 + 20) / 95 * 1000) / 10);
+  assert.deepEqual(J_(out.horizons.order), ['w1', 'm1', 'm3', 'm6']);
+  assert.equal(out.horizons.n, 3);
+  assert.equal(aaa.hz.w1.layers.options, null, 'the options layer is reserved, not scored');
+});
+
+test('layersHorizons: tiers are ranks on the score\'s own side of zero', () => {
+  const d = load();
+  const out = hzFixture(d), [aaa, bbb, ccc] = out.stocks;
+  // 3 stocks: likely = ceil(0.06) = 1, lean = ceil(0.15) = 1
+  assert.equal(out.horizons.likely, 1); assert.equal(out.horizons.lean, 1);
+  assert.equal(aaa.hz.w1.tier, 2, 'the top score, positive → Likely up');
+  assert.equal(bbb.hz.w1.tier, -2, 'the bottom score, negative → Likely down');
+  assert.equal(ccc.hz.w1.tier, -1, 'the next from the bottom, negative → Lean down; never Lean up though it is second from the top');
+  assert.equal(d.LAYERS_TIER_WORDS[2], 'Likely up'); assert.equal(d.LAYERS_TIER_WORDS[-1], 'Lean down'); assert.equal(d.LAYERS_TIER_WORDS[0], 'Toss-up');
+  // a universe of one: a positive score is Likely up, a negative Likely down, zero a toss-up
+  const one = s => d.layersHorizons({ outer: { A: { L: 0, S: 0 }, B: { L: 0, S: 0 }, C: { L: 0, S: 0 }, D: { L: 0, S: 0 } }, sectors: [{ E: { L: 0, S: 0 }, F: { L: 0, S: 0 } }],
+    stocks: [{ sym: 'X', sec: 0, g: { G: { L: 0, S: 0 }, H: { L: 0, S: 0 }, I: { L: 0, S: 0 }, J: { L: s > 0 ? 10 : 0, S: s < 0 ? 10 : 0 }, K: { L: 0, S: 0 } }, sig: [] }] }).stocks[0].hz.w1.tier;
+  assert.deepEqual([one(1), one(-1), one(0)], [2, -2, 0]);
+});
+
+test('the demo\'s horizons: every stock carries four scores in −100…+100, the tier counts follow the rank rule, the signal counts as rule 3 only', () => {
+  const d = load();
+  const out = d.layersScore(d.buildDemoLayersInput(new d.Date()));
+  const H = d.LAYERS_RULES.horizons, n = out.stocks.length;
+  assert.equal(out.horizons.likely, Math.ceil(n * 0.02)); assert.equal(out.horizons.lean, Math.ceil(n * 0.05));
+  for (const h of H.order) {
+    const c = { 2: 0, 1: 0, 0: 0, '-1': 0, '-2': 0 };
+    for (const st of out.stocks) {
+      const x = st.hz[h];
+      assert.ok(Number.isFinite(x.score) && x.score >= -100 && x.score <= 100, st.sym + ' ' + h);
+      assert.equal(x.score, Math.round(x.score * 10) / 10, 'one decimal');
+      assert.ok((x.tier > 0 && x.score > 0) || (x.tier < 0 && x.score < 0) || x.tier === 0, st.sym + ' ' + h + ' tier on its own side');
+      c[x.tier]++;
+    }
+    assert.ok(c[2] <= out.horizons.likely && c[-2] <= out.horizons.likely && c[1] <= out.horizons.lean && c[-1] <= out.horizons.lean, h + ' ' + JSON.stringify(c));
+    assert.ok(c[2] > 0 && c[-2] > 0, h + ': the demo has a Likely up and a Likely down');
+    // ranks: no Toss-up or Lean scores above a Likely up, none below a Likely down
+    const up = Math.min(...out.stocks.filter(s => s.hz[h].tier === 2).map(s => s.hz[h].score));
+    assert.ok(out.stocks.filter(s => s.hz[h].tier < 2).every(s => s.hz[h].score <= up), h + ' Likely up are the top scores');
+  }
+  assert.deepEqual([d.lyHzSignal([['Rule 3 BUY', 'x']]), d.lyHzSignal([['Rule 3 SELL', 'x']]), d.lyHzSignal([['Rule 1 BUY', 'x']]), d.lyHzSignal([['Rule 3 BUY', 'x'], ['Rule 3 SELL', 'y']]), d.lyHzSignal([])], [1, -1, 0, 0, 0]);
+});
+
+test('layersInputAt cuts every series to the session asked for, and the cut day scores like a day', () => {
+  const d = load();
+  const inp = d.buildDemoLayersInput(new d.Date());
+  const cut = d.layersInputAt(inp, '2026-09-30');
+  assert.equal(cut.asOf, '2026-09-30');
+  assert.equal(cut.market.spy.t.at(-1), '2026-09-30');
+  assert.equal(cut.market.spy.c.length, cut.market.spy.t.length);
+  assert.equal(cut.funds.XLK.t.at(-1), '2026-09-30');
+  for (const s of cut.stocks) { assert.ok(s.bars.t.at(-1) <= '2026-09-30', s.sym); assert.equal(s.bars.v.length, s.bars.t.length, s.sym); }
+  assert.ok(cut.fearGreed.every(r => r.d <= '2026-09-30') && cut.fearGreed.length < inp.fearGreed.length);
+  assert.ok(cut.fred.core.every(r => r.d <= '2026-09-30') && cut.fred.core.length <= inp.fred.core.length);
+  const june = d.layersInputAt(inp, '2026-06-30');
+  assert.ok(june.fred.core.length < inp.fred.core.length && june.fred.core.at(-1).d === '2026-06-01', 'a monthly row is kept by the month it describes (the stated look-ahead)');
+  assert.equal(inp.market.spy.t.at(-1), '2026-11-13', 'the original is untouched');
+  const out = d.layersScore(cut);
+  assert.equal(out.asOf, '2026-09-30');
+  assert.ok(out.stocks.length >= 40 && out.stocks.every(s => s.hz && s.hz.m6));
+  assert.deepEqual(J_(d.lyCutSeries({ t: ['a', 'b', 'c'], c: [1, 2, 3], note: 'x', other: [1] }, 'b')), { t: ['a', 'b'], c: [1, 2], note: 'x', other: [1] });
+});
+
+test('layersTierMeasure counts cases, hits and excess over SPY per horizon and tier; layersTierWord keeps the honesty floors', () => {
+  const d = load();
+  const inp = d.buildDemoLayersInput(new d.Date());
+  const m = d.layersTierMeasure(inp, d.LAYERS_RULES, { stride: 60 });
+  assert.equal(m.version, 'v21'); assert.equal(m.stride, 60);
+  assert.ok(m.cuts >= 3 && m.from === inp.market.spy.t[120] && m.to < '2026-11-13', JSON.stringify([m.cuts, m.from, m.to]));
+  for (const h of ['w1', 'm1', 'm3', 'm6']) {
+    const cells = m.per[h], total = [-2, -1, 0, 1, 2].reduce((s, t) => s + cells[t].n, 0);
+    assert.ok(total > 0, h);
+    for (const t of [-2, -1, 0, 1, 2]) assert.ok(cells[t].hits <= cells[t].n && Number.isFinite(cells[t].sum), h + ' ' + t);
+  }
+  // 6 months forward needs 126 sessions after the cut, so the newest cuts have no 6M case: fewer 6M cases than 1W cases
+  const n = h => [-2, -1, 0, 1, 2].reduce((s, t) => s + m.per[h][t].n, 0);
+  assert.ok(n('m6') < n('w1'));
+  // one case by hand: the first cut, a Likely-up stock, its excess over SPY across 5 sessions
+  const asOf = m.from, i = inp.market.spy.t.indexOf(asOf), scored = d.layersScore(d.layersInputAt(inp, asOf));
+  const st = scored.stocks.find(s => s.hz.w1.tier === 2), src = inp.stocks.find(s => s.sym === st.sym).bars;
+  const at = (b, dte) => (b.a || b.c)[b.t.indexOf(dte)], d1 = inp.market.spy.t[i + 5];
+  const ex = (at(src, d1) / at(src, asOf) - 1) * 100 - (at(inp.market.spy, d1) / at(inp.market.spy, asOf) - 1) * 100;
+  assert.ok(Number.isFinite(ex));
+  assert.ok(m.per.w1[2].n >= 1);
+  // words
+  assert.equal(d.layersTierWord({ n: 12, hits: 9, sum: 10 }, 2), 'not enough history (12 cases)');
+  assert.equal(d.layersTierWord(null, 2), 'not enough history');
+  assert.equal(d.layersTierWord({ n: 600, hits: 330, sum: 900 }, 2), '55% beat the S&P 500 · +1.5 pts · 600 cases');
+  assert.equal(d.layersTierWord({ n: 600, hits: 330, sum: -900 }, -2), '55% lagged the S&P 500 · −1.5 pts · 600 cases');
+  assert.equal(d.layersTierWord({ n: 600, hits: 300, sum: 60 }, 1), 'no measured edge (50% beat the S&P 500 · +0.1 pts · 600 cases)');
 });
 
 // ── A to D ───────────────────────────────────────────────────────────────────
@@ -343,11 +489,12 @@ test('the demo scores within every limit and shows every kind of mark', () => {
     assert.equal(st.S, outS + sec.E.S + sec.F.S + st.ss, st.sym + ' SELL adds up');
     assert.ok(st.L >= 0 && st.L <= 100 && st.S >= 0 && st.S <= 100);
     assert.equal(st.lean, st.L - st.S);
-    assert.equal(st.eff, d.layersHeld(st.lean, st.tm));
+    assert.equal(st.eff, st.lean, 'no hold-back (ruling I)');
     for (const [name] of st.sig) kinds.add(name);
   }
   assert.deepEqual([...kinds].sort(), ['Rule 1 BUY', 'Rule 2 SELL', 'Rule 3 BUY', 'Rule 3 SELL']);
-  assert.ok(out.stocks.some(s => s.held), 'a verdict held back');
+  assert.ok(out.stocks.every(s => s.held === false), 'nothing is held back');
+  assert.ok(out.stocks.every(s => s.hz && ['w1', 'm1', 'm3', 'm6'].every(h => Number.isFinite(s.hz[h].score))), 'four horizon scores on every stock');
   assert.ok(out.stocks.some(s => !s.sp), 'a watchlist stock outside the S&P 500');
   assert.ok(out.stocks.some(s => s.thin), 'a thin stock');
   assert.ok(out.excluded.length >= 1, 'something is left out, and named');

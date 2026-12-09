@@ -1342,7 +1342,6 @@
     text-shadow: 1px 0 0 var(--ly-halo), -1px 0 0 var(--ly-halo), 0 1px 0 var(--ly-halo), 0 -1px 0 var(--ly-halo);
   }
   .ly-tk { font: 700 var(--font-xs)/1.15 var(--font-mono); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ly-tile.is-held::after { content: ""; position: absolute; inset: 3px; border: 1.5px solid var(--ly-ink); border-radius: 50%; pointer-events: none; opacity: .9; }
   .ly-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--ly-halo); flex: none; }
   .ly-tile .ly-dot { position: absolute; top: 3px; right: 3px; }
   .ly-dot--buy { background: var(--ly-buy-ink); }
@@ -1371,7 +1370,6 @@
   .ly-pill { font: 500 10px/1 var(--font-sans); padding: 2px 4px; border-radius: 3px; background: var(--ly-panel-2); color: var(--ly-ink-2); white-space: nowrap; }
   .ly-pill--buy { color: var(--ly-buy-ink); }
   .ly-pill--sell { color: var(--ly-sell-ink); }
-  .ly-ring { display: inline-block; width: 9px; height: 9px; margin-left: 4px; border: 1.5px solid var(--ly-ink); border-radius: 50%; vertical-align: -1px; }
   /* the hover readings */
   .ly-tip {
     position: fixed; z-index: 40; max-width: min(380px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: hidden; padding: var(--space-2) var(--space-3); pointer-events: none;
@@ -1383,6 +1381,7 @@
   .ly-tip-h { font-weight: 600; margin-bottom: 4px; }
   .ly-tr { padding: 2px 0; }
   .ly-tp { font: 500 var(--font-2xs)/1.4 var(--font-mono); white-space: nowrap; color: var(--ly-ink-2); }
+  .ly-tp--wrap { white-space: normal; text-align: right; max-width: 230px; }
   .ly-tip-f { margin-top: 4px; color: var(--ly-ink-2); font-size: var(--font-2xs); }
   .ly-tipwrap { display: contents; }   /* the card's own scope wrapper outside the three sections: tokens only, no box */
   /* the evidence picture inside a card (owner 2026-12-08): the series the rule read, the levels it tests, the window it
@@ -1420,6 +1419,10 @@
   .ly-fill--buy { background: #2F9E4F; }
   .ly-fill--sell { background: #BF4045; }
   .ly-read p { margin: 0 0 var(--space-2); }
+  .ly-hzrow { display: grid; grid-template-columns: 76px 1fr 64px; align-items: center; gap: var(--space-2); margin-top: 4px; font: 500 var(--font-xs)/1.3 var(--font-sans); }
+  .ly-hzrow .ly-num { text-align: right; }
+  .ly-hzchip { margin-left: 0; justify-self: start; }
+  .ly-horizons .ly-muted { margin: var(--space-2) 0 0; font-size: var(--font-xs); }
   .ly-layer-h { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
   .ly-layer-h h3 { margin: 0; font: 600 var(--font-sm)/1.3 var(--font-sans); }
   .ly-layer-h .ly-chips { margin-left: auto; }
