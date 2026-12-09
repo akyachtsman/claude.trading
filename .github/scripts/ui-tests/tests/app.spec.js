@@ -12884,7 +12884,7 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   await expect(wx.locator('.ly-wb--options .ly-unus')).toContainText(/\d+ call-heavy · \d+ put-heavy · \d+ stocks read$/);
   await expect(wx.locator('.ly-wb--options .ly-wnote')).toContainText('demo: made-up numbers');
   await expect(wx.locator('.ly-wb--options .ly-wh')).toContainText('30% at 1 week, reserved');
-  expect(await page.evaluate(() => [...document.querySelectorAll('#layersWeather .ly-wb--options .ly-wtile *')].every(n => !/^rgb\((91, 227, 138|255, 138, 140|47, 158, 79|191, 64, 69)\)$/.test(getComputedStyle(n).color))), 'no BUY or SELL ink on an options reading (ruling A)').toBe(true);
+  expect(await page.evaluate(() => [...document.querySelectorAll('#layersWeather .ly-wb--options *')].every(n => !/^rgb\((91, 227, 138|255, 138, 140|47, 158, 79|191, 64, 69)\)$/.test(getComputedStyle(n).color))), 'no BUY or SELL ink anywhere in the options block, the call-heavy / put-heavy counts included (ruling A; a lean is not ruled, Codex P2)').toBe(true);
   // a sector click filters the picks to it, and a second click clears it; the height holds
   const topSec = Number(await secs.first().getAttribute('data-sec'));
   await secs.first().click();

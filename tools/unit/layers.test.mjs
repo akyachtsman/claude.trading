@@ -1109,17 +1109,26 @@ test('layersOptionsMarket: the day\'s put/call over every stock read, the ten-se
   assert.equal(m.pc, 1);                 // 2000 puts over 2000 calls
   assert.equal(m.pc10, 0.85);            // a day: (1000 + 1000 + 750) / (2000 + 1000 + 250) = 2750 / 3250
   assert.equal(m.pcDays, 10);
+  assert.deepEqual([m.nM, m.pcM], [3, 1]);   // every read stock carries all ten sessions: the matched universe is all of them
   assert.equal(m.callHeavy, 1); assert.equal(m.putHeavy, 1);
   assert.equal(m.vix9d, 15.5); assert.equal(m.vvix, null); assert.equal(m.skew, 140.123);
+  // a stock new to the feed (no ring yet) is in today's ratio but never in the comparison (Codex P2, PR #392):
+  // 10,000 puts on 100 calls would otherwise read "puts heavier than usual" against a past it had no part in
+  const grown = { ...opt, stocks: new Map([...opt.stocks, mk('N', 100, 10000, [], [])]) };
+  const g = d.layersOptionsMarket(grown);
+  assert.deepEqual([g.n, g.pc, g.nM, g.pcM, g.pc10, g.pcDays], [4, 5.71, 3, 1, 0.85, 10]);   // (2000 + 10000) / (2000 + 100)
+  // a stock whose ring lacks one of the window's sessions is left out of the comparison too
+  const gap = { ...opt, stocks: new Map([...opt.stocks, mk('P', 100, 10000, [], hist(1000, 1).filter(h => h.d !== '2026-11-15'))]) };
+  assert.deepEqual([d.layersOptionsMarket(gap).nM, d.layersOptionsMarket(gap).pcM], [3, 1]);
   // fewer than five days with volume: no average, the count said
   const thin = { ...opt, stocks: new Map([mk('A', 10, 10, [], hist(100, 1).slice(0, 3))]) };
-  assert.deepEqual([d.layersOptionsMarket(thin).pc10, d.layersOptionsMarket(thin).pcDays, d.layersOptionsMarket(thin).pc], [null, 3, 1]);
+  assert.deepEqual([d.layersOptionsMarket(thin).pc10, d.layersOptionsMarket(thin).pcDays, d.layersOptionsMarket(thin).pc, d.layersOptionsMarket(thin).pcM], [null, 3, 1, null]);
   assert.equal(d.layersOptionsMarket({ asOf: T, stocks: new Map(), idx: {} }).pc, null);
   assert.equal(d.layersOptionsMarket(null), null);
   assert.equal(d.layersOptionsMarket({ asOf: T }), null);
   // the demo
   const dm = d.layersOptionsMarket(d.buildDemoOptions(input));
   assert.equal(dm.n, input.stocks.length - 1);   // one stock MISSED
-  assert.ok(dm.pc > 0 && dm.pc10 > 0 && dm.pcDays === 10 && dm.callHeavy + dm.putHeavy <= dm.n);
+  assert.ok(dm.pc > 0 && dm.pc10 > 0 && dm.pcDays === 10 && dm.nM === dm.n && dm.pcM === dm.pc && dm.callHeavy + dm.putHeavy <= dm.n);
   assert.ok(dm.vix9d > 0 && dm.vvix > 0 && dm.skew > 100);
 });

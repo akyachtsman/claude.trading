@@ -830,7 +830,7 @@ function layersOptionsRead(row, asOf) {
   const vol = r.cv + r.pv, vol10 = avg(vols);
   const ivs = past.map(h => h.iv).filter(Number.isFinite);
   const ivPct = r.iv != null && ivs.length >= 20 ? Math.round(ivs.filter(v => v <= r.iv).length / ivs.length * 100) : null;
-  return { pc, pc10: pc10 == null ? null : r2(pc10), pcN: pcs.length, pcX: pc != null && pc10 ? r2(pc / pc10) : null, vol, vol10: vol10 == null ? null : Math.round(vol10),
+  return { pc, pc10: pc10 == null ? null : r2(pc10), pcN: pcs.length, pcX: pc != null && pc10 ? r2(pc / pc10) : null, cv: r.cv, pv: r.pv, vol, vol10: vol10 == null ? null : Math.round(vol10),
     volN: vols.length, volX: vol10 ? r2(vol / vol10) : null, iv: r.iv, ivPct, ivM: r.ivM, skew: r.skew, move: r.move, moveExp: r.moveExp, moveDays: r.moveDays,
     cp: r.cp, pp: r.pp, un: r.un, exps: r.exps, n: r.n, days: past.length };
 }
@@ -1041,31 +1041,39 @@ function layersSectorRank(scored, h, R = LAYERS_RULES) {
   }).sort((a, b) => b.lean - a.lean || (a.name < b.name ? -1 : 1));
 }
 /* The options market across every stock the options feed read (step 2b readings, no points): the day's put/call by
-   volume against the same stocks' ten-session average, how many names are call-heavy or put-heavy on their unusual
-   strikes, and the volatility indexes' last closes. Pure; null fields where nothing was read. */
+   volume over every stock read (`pc`, `n`), and — on a MATCHED universe, the stocks whose rings carry every one of the
+   last ten sessions any ring carries (`nM`) — the same day's ratio (`pcM`) against those sessions' average (`pc10`,
+   `pcDays` of them, at least five), so a stock new to the feed is read today but never compared with a past it has no
+   part in (Codex P2, PR #392); how many names are call-heavy or put-heavy on their unusual strikes, and the volatility
+   indexes' last closes. Pure; null fields where nothing was read. */
 function layersOptionsMarket(opt) {
   if (!opt || !opt.stocks) return null;
   let cv = 0, pv = 0, n = 0, callHeavy = 0, putHeavy = 0;
-  const byDay = new Map();
+  const rows = [], dates = new Set();
   for (const row of opt.stocks.values()) {
     if (row.missed || !row.read) continue;
     n++; cv += row.read.cv || 0; pv += row.read.pv || 0;
     let c = 0, p = 0;
     for (const u of row.read.un || []) { if (u.t === 'C') c += u.pm || 0; else p += u.pm || 0; }
     if (c > p && c > 0) callHeavy++; else if (p > c && p > 0) putHeavy++;
+    const hist = new Map();
     for (const hd of row.hist || []) {
       if (!(hd.d < opt.asOf) || !Number.isFinite(hd.pc) || !Number.isFinite(hd.vol) || hd.vol <= 0) continue;
-      const d = byDay.get(hd.d) || { cv: 0, pv: 0 };
       const dc = hd.vol / (1 + hd.pc);
-      d.cv += dc; d.pv += hd.vol - dc;
-      byDay.set(hd.d, d);
+      hist.set(hd.d, { cv: dc, pv: hd.vol - dc });
+      dates.add(hd.d);
     }
+    rows.push({ cv: row.read.cv || 0, pv: row.read.pv || 0, hist });
   }
-  const days = [...byDay.keys()].sort().slice(-10);
-  const avgs = days.map(d => byDay.get(d)).filter(d => d.cv > 0).map(d => d.pv / d.cv);
+  const days = [...dates].sort().slice(-10);
+  const matched = days.length ? rows.filter(r => days.every(d => r.hist.has(d))) : [];
+  const byDay = days.map(d => matched.reduce((a, r) => { const h = r.hist.get(d); a.cv += h.cv; a.pv += h.pv; return a; }, { cv: 0, pv: 0 }));
+  const avgs = byDay.filter(d => d.cv > 0).map(d => d.pv / d.cv);
+  const mcv = matched.reduce((s, r) => s + r.cv, 0), mpv = matched.reduce((s, r) => s + r.pv, 0);
   const last = k => { const a = (opt.idx || {})[k] || []; return a.length ? a[a.length - 1].v : null; };
   const r2 = x => Math.round(x * 100) / 100;
-  return { n, pc: cv > 0 ? r2(pv / cv) : null, pc10: avgs.length >= 5 ? r2(avgs.reduce((s, v) => s + v, 0) / avgs.length) : null, pcDays: avgs.length,
+  const pc10 = matched.length && avgs.length >= 5 ? r2(avgs.reduce((s, v) => s + v, 0) / avgs.length) : null;
+  return { n, pc: cv > 0 ? r2(pv / cv) : null, nM: matched.length, pcM: pc10 != null && mcv > 0 ? r2(mpv / mcv) : null, pc10, pcDays: days.length,
     callHeavy, putHeavy, vix9d: last('^VIX9D'), vvix: last('^VVIX'), skew: last('^SKEW') };
 }
 

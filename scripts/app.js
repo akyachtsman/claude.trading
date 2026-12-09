@@ -11474,7 +11474,7 @@ function lyPickRow(st, h, L) {
   const n = kind === 'options' ? 2 : 3;
   for (const c of layersPickChips(st, lyData, h, n + 1).filter(c => c.k !== 'rule').slice(0, n)) add(c.pts > 0 ? 'buy' : 'sell', c.word + ' · ' + c.short, c.word + ': ' + lyHzPts(c.pts) + ' pts toward the ' + lyHzName(h) + ' score');
   if (kind === 'options' && o) {
-    if (o.pc != null) add('opt', o.pc < 1 ? 'Calls ' + (1 / o.pc).toFixed(1) + '× puts' : 'Puts ' + o.pc.toFixed(1) + '× calls', 'Put/call by volume ' + o.pc.toFixed(2) + (o.pc10 != null ? ' · ten-session average ' + o.pc10.toFixed(2) : ''));
+    if (o.cv > 0 || o.pv > 0) add('opt', !(o.pv > 0) ? 'Calls only' : !(o.cv > 0) ? 'Puts only' : o.pv > o.cv ? 'Puts ' + (o.pv / o.cv).toFixed(1) + '× calls' : 'Calls ' + (o.cv / o.pv).toFixed(1) + '× puts', 'Calls traded ' + lyOptK(o.cv) + ', puts ' + lyOptK(o.pv) + (o.pc != null ? ' · put/call ' + o.pc.toFixed(2) : '') + (o.pc10 != null ? ' · ten-session average ' + o.pc10.toFixed(2) : ''));
     if (o.un.length) add('opt', o.un.length + ' unusual strike' + (o.un.length === 1 ? '' : 's'), o.un.map(u => (u.t === 'C' ? 'CALL ' : 'PUT ') + u.k + ' ' + lyDay(u.e)).join('; '));
     if (o.iv != null && o.ivPct != null) add('opt', 'IV ' + lyOptPct(o.iv) + (o.ivPct >= 75 ? ', dear' : o.ivPct <= 25 ? ', cheap' : ''), 'At-the-money implied volatility, ' + o.ivPct + 'th percentile of its last ' + o.days + ' sessions');
   }
@@ -11614,8 +11614,9 @@ function renderLayersWeather(box) {
   if (state || !om || !om.n) ob.appendChild(el('p', 'ly-muted ly-optstate', 'No options readings: ' + (state || 'nothing was read') + '.'));
   else {
     const ot = el('div', 'ly-wtiles ly-wtiles--opt');
-    ot.appendChild(lyWxTile(null, 'Put/call', om.pc == null ? '—' : om.pc.toFixed(2), undefined, 'Puts traded over calls traded across ' + om.n + ' stocks today' + (om.pc10 != null ? '; the same stocks averaged ' + om.pc10.toFixed(2) + ' over their last ' + om.pcDays + ' sessions' : '')));
-    ot.lastChild.appendChild(el('span', 'ly-ws', om.pc == null ? 'no volume read' : om.pc10 == null ? 'by volume · no average yet' : (om.pc > om.pc10 * 1.1 ? 'puts heavier than usual' : om.pc < om.pc10 * 0.9 ? 'calls heavier than usual' : 'about usual') + ' · 10-day ' + om.pc10.toFixed(2)));
+    const cmp = om.pc10 != null && om.pcM != null;
+    ot.appendChild(lyWxTile(null, 'Put/call', om.pc == null ? '—' : om.pc.toFixed(2), undefined, 'Puts traded over calls traded across ' + om.n + ' stocks today' + (cmp ? '; the ' + om.nM + ' of them read on every one of the last ' + om.pcDays + ' sessions stand at ' + om.pcM.toFixed(2) + ' today against ' + om.pc10.toFixed(2) + ' averaged over those sessions (a stock new to the feed is never compared with a past it had no part in)' : '')));
+    ot.lastChild.appendChild(el('span', 'ly-ws', om.pc == null ? 'no volume read' : !cmp ? 'by volume · no average yet' : (om.pcM > om.pc10 * 1.1 ? 'puts heavier than usual' : om.pcM < om.pc10 * 0.9 ? 'calls heavier than usual' : 'about usual') + ' · ' + om.pcDays + '-day ' + om.pc10.toFixed(2)));
     const vix = lyData.outer.vix, ratio = om.vix9d != null && Number.isFinite(vix) && vix > 0 ? om.vix9d / vix : null;
     ot.appendChild(lyWxTile(null, 'VIX9D / VIX', ratio == null ? '—' : ratio.toFixed(2), undefined, '9-day implied volatility over the 30-day: over 1 the next days are priced rougher than the month'));
     ot.lastChild.appendChild(el('span', 'ly-ws', ratio == null ? 'not read' : ratio > 1.05 ? 'near-term stress' : ratio < 0.9 ? 'calm week priced' : 'in line'));
@@ -11626,7 +11627,7 @@ function renderLayersWeather(box) {
     ob.appendChild(ot);
     const un = el('div', 'ly-net ly-unus');
     un.append(el('span', null, 'Unusual strikes today'), el('span', 'ly-num', ''));
-    un.lastChild.append(el('b', 'ly-p--buy', String(om.callHeavy)), document.createTextNode(' call-heavy · '), el('b', 'ly-p--sell', String(om.putHeavy)), document.createTextNode(' put-heavy · ' + om.n + ' stocks read'));
+    un.lastChild.append(el('b', null, String(om.callHeavy)), document.createTextNode(' call-heavy · '), el('b', null, String(om.putHeavy)), document.createTextNode(' put-heavy · ' + om.n + ' stocks read'));
     ob.appendChild(un);
     ob.appendChild(el('p', 'ly-muted ly-wnote', 'Readings at the close of ' + lyDay(lyOpt.asOf) + (lyOpt.source === 'demo' ? ' · demo: made-up numbers' : '') + '. They score nothing until the options lean is ruled.'));
   }
