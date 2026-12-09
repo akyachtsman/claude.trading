@@ -487,3 +487,229 @@ test('signal history on the demo: every row is a rule the Strategies Chart itsel
   const sp = new Set(scored.stocks.map(s => s.sym));
   assert.deepEqual(J_(got.filter((x, i) => h.rows[i].d >= mon && sp.has(h.rows[i].sym)).sort()), J_(dots));
 });
+
+// ── the evidence pictures (owner 2026-12-08: the readings behind a rating "as a hover over") ──────────────────────────
+/* Pure data for the hover cards' pictures: the series the rule read, over its window, its levels and marks. Nothing here
+   scores; the checks are the window lengths, the series, the levels (from LAYERS_RULES), the marks and that an unknown
+   value is a gap (null), never a 0. */
+function picStock(d, n = 300, last = '2026-11-13') {
+  const t = weekdays(n, last), c = ramp(50, 100, n);
+  c[n - 4] = c[n - 5] - 1; c[n - 3] = c[n - 4] + 1; c[n - 2] = c[n - 3] + 1; c[n - 1] = c[n - 2] + 1;   /* a down day, then three closes up in a row */
+  const bars = { t, o: c.map(x => x - 0.5), h: c.map(x => x + 1), l: c.map(x => x - 1), c, v: t.map((_, i) => 1e6 + (i % 3) * 1e5) };
+  const wk = d.stochSeries(bars, d.WSTOCH), dl = d.stochSeries(bars, d.STOCH);
+  return { st: { sym: 'PICX', sec: 7, bars, wk, dl }, bars, t };
+}
+function picMarket(t) {
+  const ser = (from, to) => ({ t: t.slice(), c: ramp(from, to, t.length) });
+  return {
+    market: { brent: ser(80, 70), dxy: ser(100, 102), acwx: ser(50, 60), tnx: ser(4.5, 4.2), vix: ser(18, 23), hyg: ser(78, 79), ief: ser(95, 94), spy: ser(400, 440), gspc: ser(4000, 4400) },
+    funds: { XLE: ser(90, 99), XLF: ser(40, 42) },
+    fearGreed: t.map((d, i) => ({ d, v: 30 + (i % 50) })),
+  };
+}
+const finiteOrNull = (v) => v.every(x => x === null || Number.isFinite(x));
+
+test('pictures, G: the last 60 closes with the three averages, the cross window shaded', () => {
+  const d = load();
+  const { st, bars } = picStock(d);
+  const pics = J_(d.layersPicLetter(st, 'G', {}));
+  assert.equal(pics.length, 1);
+  const p = pics[0];
+  assert.equal(p.kind, 'lines');
+  assert.equal(p.t.length, 60);
+  assert.deepEqual(p.series.map(s => s.key), ['px', 'ma25', 'ma50', 'ma200']);
+  assert.equal(p.series[0].v[59], bars.c[299], 'the last point is the last close');
+  assert.equal(p.series[3].v[0], d.lySmaAt(bars.c, 200, 240), 'the 200-day at the window\'s first point');
+  assert.equal(p.from, 60 - 1 - d.LAYERS_RULES.G.recent);
+  p.series.forEach(s => { assert.equal(s.v.length, 60); assert.ok(finiteOrNull(s.v)); });
+  /* too little history for an average is a gap, not a 0 */
+  const short = picStock(d, 40);
+  const q = J_(d.layersPicLetter(short.st, 'G', {}))[0];
+  assert.equal(q.t.length, 40);
+  assert.ok(q.series[3].v.every(x => x === null), '200-day: no history, no line');
+  assert.ok(q.series[1].v.slice(24).every(x => x !== null) && q.series[1].v.slice(0, 24).every(x => x === null), '25-day starts at its 25th bar');
+});
+
+test('pictures, H: 30 volume bars, each marked by its day\'s side, the 50-day average as the level', () => {
+  const d = load();
+  const { st, bars } = picStock(d);
+  const p = J_(d.layersPicLetter(st, 'H', {}))[0];
+  assert.equal(p.kind, 'bars');
+  assert.equal(p.t.length, 30);
+  assert.equal(p.series[0].v.length, 30);
+  assert.deepEqual(p.series[0].side.slice(-3), [1, 1, 1], 'the last three are up days');
+  assert.equal(p.levels[0].v, d.lyMean(bars.v, 299 - 50, 298));
+  assert.equal(p.from, 30 - d.LAYERS_RULES.H.buildRecent);
+});
+
+test('pictures, I: the last 12 closes with dots, the streak shaded', () => {
+  const d = load();
+  const { st } = picStock(d);
+  const p = J_(d.layersPicLetter(st, 'I', {}))[0];
+  assert.equal(p.t.length, 12);
+  assert.equal(p.series[0].dots, true);
+  assert.equal(p.from, 12 - 1 - 3, 'three up in a row: the last four points');
+  assert.match(p.fromLabel, /3 up in a row/);
+  const flat = picStock(d); flat.st.bars.c.fill(100); flat.bars.c.fill(100);
+  assert.equal(J_(d.layersPicLetter(flat.st, 'I', {}))[0].from, null, 'no streak, nothing shaded');
+});
+
+test('pictures, J: the 13-week strip with the 30 and 80 lines and the daily %K with its %D and the 20 and 80 lines', () => {
+  const d = load();
+  const { st } = picStock(d);
+  const pics = J_(d.layersPicLetter(st, 'J', {}));
+  assert.equal(pics.length, 2);
+  const [w, dl] = pics;
+  assert.equal(w.kind, 'strip');
+  assert.deepEqual(w.levels.map(l => l.v), [30, 80]);
+  assert.equal(w.series[0].key, 'wk');
+  assert.equal(w.series[0].v[59], st.wk.k[299]);
+  assert.deepEqual(w.marks, [{ i: 59 - 5, label: '5 sessions ago' }]);
+  assert.deepEqual(dl.levels.map(l => l.v), [20, 80]);
+  assert.deepEqual(dl.series.map(s => s.key), ['dk', 'dd']);
+  assert.equal(dl.series[1].v[59], st.dl.d[299], '%D is the daily signal line');
+});
+
+test('pictures, K: the stock, its sector fund and SPY each rebased on its own 63 sessions back, drawn on the union of their dates', () => {
+  const d = load();
+  const { st, t } = picStock(d);
+  const input = picMarket(t);
+  const p = J_(d.layersPicLetter(st, 'K', input))[0];
+  assert.equal(p.pct, true);
+  assert.equal(p.t.length, 64);
+  assert.deepEqual(p.series.map(s => s.key), ['px', 's1', 's2']);
+  assert.match(p.series[1].label, /XLE/);
+  assert.equal(p.series[0].v[0], 0, 'the first point is the base');
+  assert.ok(Math.abs(p.series[0].v[63] - (st.bars.c[299] / st.bars.c[236] - 1) * 100) < 1e-9);
+  assert.equal(p.from, 63 - 5);
+  /* a fund missing one date: its own 64 positions reach one session further back (the baseline layersLetterK reads,
+     Codex P2 PR #387), so the axis gains that date, the fund has a gap on the missing date, and the stock a gap on the
+     extra one; the fund's last point is the rule's own 63-session change */
+  const gap = picMarket(t); gap.funds.XLE.t.splice(290, 1); gap.funds.XLE.c.splice(290, 1);
+  const q = J_(d.layersPicLetter(st, 'K', gap))[0];
+  assert.equal(q.t.length, 65);
+  assert.equal(q.t[0], t[235]);
+  assert.equal(q.series[1].v[q.t.indexOf(t[290])], null, 'the fund has no session on that date');
+  assert.equal(q.series[1].v.filter(x => x === null).length, 1);
+  assert.equal(q.series[0].v[0], null, 'the stock had no position that far back');
+  const xc = gap.funds.XLE.c;
+  assert.ok(Math.abs(q.series[1].v[64] - (xc[xc.length - 1] / xc[xc.length - 64] - 1) * 100) < 1e-9, 'the fund\'s own 63-back baseline');
+  assert.equal(q.from, 64 - 5, 'the last 5 sessions counted on the stock\'s dates');
+  /* no fund and no SPY: the stock alone */
+  assert.deepEqual(J_(d.layersPicLetter(st, 'K', {}))[0].series.map(s => s.key), ['px']);
+});
+
+test('pictures, A to D and Labels: 22 points for the 21-session rules, 60 with averages, the rule\'s own levels', () => {
+  const d = load();
+  const t = weekdays(300, '2026-11-13'), input = picMarket(t), R = d.LAYERS_RULES;
+  const A = J_(d.layersPicOuter('A', input))[0];
+  assert.equal(A.t.length, 22); assert.equal(A.pct, true);
+  assert.deepEqual(A.series.map(s => s.key), ['s1', 's2']);
+  assert.equal(A.series[0].v[0], 0);
+  /* Brent with one session the dollar lacks (Codex P2, PR #387): the dollar keeps ITS OWN 21-back baseline, the one
+     layersOuter scored, so its last point is the change the A reading names, not a change from Brent's calendar */
+  const cal = picMarket(t); cal.market.dxy.t.splice(295, 1); cal.market.dxy.c.splice(295, 1);
+  const A2 = J_(d.layersPicOuter('A', cal))[0], dc = cal.market.dxy.c, dl = dc.length - 1;
+  assert.equal(A2.t.length, 23);
+  assert.equal(A2.series[1].v[A2.t.indexOf(t[295])], null);
+  assert.ok(Math.abs(A2.series[1].v[22] - (dc[dl] / dc[dl - 21] - 1) * 100) < 1e-9);
+  assert.equal(A2.series[1].v[0], 0, 'its own first position, one date before Brent\'s, is the base');
+  assert.equal(A2.series[0].v[0], null, 'Brent had no position that far back');
+  const out = d.layersOuter(cal, { above50: 0, above200: 0, n: 0 });
+  assert.match(out.A.comps[1][1], new RegExp(((dc[dl] / dc[dl - 21] - 1) * 100).toFixed(2).replace('-', '[−-]')), 'the reading and the picture agree');
+  const B = J_(d.layersPicOuter('B', input))[0];
+  assert.equal(B.t.length, 60); assert.deepEqual(B.series.map(s => s.key), ['px', 'ma50', 'ma200']);
+  const C = J_(d.layersPicOuter('C', input))[0];
+  assert.equal(C.t.length, 22); assert.equal(C.series[0].v[21], 4.2);
+  const D = J_(d.layersPicOuter('D', input));
+  assert.equal(D.length, 2);
+  assert.deepEqual(D[0].levels.map(l => l.v), [R.D.vix.calm, R.D.vix.buyFear, R.D.vix.sellMidMax]);
+  assert.equal(D[1].kind, 'strip');
+  assert.equal(D[1].t.length, 22);
+  assert.deepEqual(D[1].levels.map(l => l.v), [R.D.fearGreed.buyFear, R.D.fearGreed.sellMin]);
+  const L = J_(d.layersPicOuter('labels', input))[0];
+  assert.deepEqual(L.series.map(s => s.key), ['px', 'ma25', 'ma50', 'ma200']);
+  assert.deepEqual(J_(d.layersPicOuter('A', {})), [], 'no series, no picture');
+  assert.deepEqual(J_(d.layersPicOuter('D', { market: {} })), []);
+});
+
+test('pictures, E and F: the driver\'s series where the sector has one, the fund against SPY with the five scored sessions shaded', () => {
+  const d = load();
+  const t = weekdays(300, '2026-11-13'), input = picMarket(t);
+  const energy = J_(d.layersPicSector({ name: 'Energy', fund: 'XLE' }, input));
+  assert.equal(energy.length, 2);
+  assert.match(energy[0].label, /Brent oil/);
+  assert.equal(energy[0].t.length, 22);
+  assert.equal(energy[1].pct, true);
+  assert.deepEqual(energy[1].series.map(s => s.key), ['s1', 's2']);
+  assert.equal(energy[1].from, 21 - d.LAYERS_RULES.F.rsSessions);
+  const fin = J_(d.layersPicSector({ name: 'Financials', fund: 'XLF' }, input));
+  assert.equal(fin.length, 1, 'no driver: the fund against SPY alone');
+  const tech = J_(d.layersPicSector({ name: 'Information Technology', fund: 'XLK' }, input));
+  assert.equal(tech.length, 1, 'the credit driver drawn, no XLK in the input');
+  assert.match(tech[0].label, /HYG over IEF/);
+  assert.ok(Math.abs(tech[0].series[0].v[21] - 79 / 94) < 1e-9);
+});
+
+test('pictures, a signal: 30 sessions before to 10 after (or today), the signal marked, the 30 and 80 lines', () => {
+  const d = load();
+  const b = crossing(), wk = d.stochSeries(b, d.WSTOCH);
+  const pics = J_(d.layersPicSignal(b, wk, 204));
+  assert.equal(pics.length, 2);
+  assert.equal(pics[0].kind, 'strip'); assert.equal(pics[1].kind, 'lines');
+  assert.equal(pics[0].t.length, 41);
+  assert.equal(pics[0].t[0], b.t[174]); assert.equal(pics[0].t[40], b.t[214]);
+  assert.deepEqual(pics[0].marks, [{ i: 30, label: 'signal' }]);
+  assert.deepEqual(pics[0].levels.map(l => l.v), [30, 80]);
+  assert.equal(pics[1].series[0].v[30], b.c[204]);
+  /* a signal on the last session: the window ends today */
+  const late = J_(d.layersPicSignal(b, wk, 259));
+  assert.equal(late[0].t.length, 31); assert.deepEqual(late[0].marks, [{ i: 30, label: 'signal' }]);
+  assert.deepEqual(J_(d.layersPicSignal(b, wk, 400)), [], 'no such session, no picture');
+});
+
+test('pictures, a trade: from 10 sessions before it opened to today, the opening marked; the session on or before a day', () => {
+  const d = load();
+  const b = crossing(), wk = d.stochSeries(b, d.WSTOCH);
+  const pics = J_(d.layersPicSince(b, wk, 250));
+  assert.equal(pics.length, 2);
+  assert.equal(pics[0].t.length, 20);
+  assert.deepEqual(pics[0].marks, [{ i: 10, label: 'opened' }]);
+  assert.equal(pics[1].kind, 'strip');
+  assert.equal(d.layersIndexOn(b, b.t[250]), 250);
+  assert.equal(d.layersIndexOn(b, '2000-01-01'), -1, 'before the first bar');
+  assert.equal(d.layersIndexOn(b, '2099-01-01'), 259, 'after the last: today');
+  /* a Saturday reads as the Friday before it */
+  const fri = b.t.find((x, i) => new Date(x + 'T00:00:00Z').getUTCDay() === 5 && i > 100), i = b.t.indexOf(fri);
+  const sat = new Date(fri + 'T00:00:00Z'); sat.setUTCDate(sat.getUTCDate() + 1);
+  assert.equal(d.layersIndexOn(b, sat.toISOString().slice(0, 10)), i);
+  assert.equal(d.layersIndexOn(b, 'junk'), -1);
+});
+
+test('pictures: the rules in words carry their own numbers', () => {
+  const d = load();
+  assert.match(d.layersRuleWords(3, 'LONG'), /under 30 the session before, at or over 30/);
+  assert.match(d.layersRuleWords(3, 'SHORT'), /over 80 the session before, at or under 80/);
+  assert.match(d.layersRuleWords(1, 'LONG'), /1\.5%.*60-session low.*at or under 30/);
+  assert.match(d.layersRuleWords(2, 'SHORT'), /1\.5%.*60-session high.*at or over 70/);
+  assert.equal(d.layersRuleWords(9, 'LONG'), '');
+});
+
+test('pictures on the demo: every letter of every stock, every ledger box and every sector draws without a NaN, every series as long as its dates', () => {
+  const d = load();
+  const input = d.buildDemoLayersInput(new d.Date()), out = d.layersScore(input);
+  const check = (pics, where) => {
+    for (const p of pics) {
+      assert.ok(p.t.length > 1, where + ': dates');
+      for (const s of p.series) { assert.equal(s.v.length, p.t.length, where + ' ' + s.key); assert.ok(finiteOrNull(s.v), where + ' ' + s.key + ' has a NaN'); }
+      for (const l of p.levels) assert.ok(Number.isFinite(l.v), where + ': level');
+    }
+  };
+  for (const st of out.stocks) for (const k of 'GHIJK') check(J_(d.layersPicLetter(st, k, input)), st.sym + ' ' + k);
+  for (const k of ['A', 'B', 'C', 'D', 'labels']) { const pics = J_(d.layersPicOuter(k, input)); assert.ok(pics.length, k); check(pics, k); }
+  for (const sec of out.sectors) { const pics = J_(d.layersPicSector(sec, input)); assert.ok(pics.length >= 1, sec.name); check(pics, sec.name); }
+  const st = out.stocks[0];
+  check(J_(d.layersPicSince(st.bars, st.wk, st.bars.c.length - 30)), 'since');
+  const h = d.layersSignalHistory(input), r = h.rows[0], s = [...input.stocks, ...input.etfs].find(x => x.sym === r.sym);
+  check(J_(d.layersPicSignal(s.bars, d.stochSeries(s.bars, d.WSTOCH), s.bars.t.indexOf(r.d))), 'signal');
+});

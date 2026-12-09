@@ -478,6 +478,217 @@ function layersSignalWeeks(hist) {
   return out;
 }
 
+/* ── Evidence pictures (owner 2026-12-08: "Can the above be displayed as a hover over to support the rating in each
+   of the pertinent display boxes?" → "proceed"). Pure DATA for the small chart a hover card draws: the series a reading
+   was scored on, over the window its rule looks at, the levels the rule tests, the marks and the shaded window it
+   scores. Nothing here changes a score; app.js (lyPicSvg) draws it.
+     { kind: 'lines' | 'strip' | 'bars', label, t: [dates], series: [{ key, label, v: [number|null], side?, dots? }],
+       levels: [{ v, label }], marks: [{ i, label }], from: index | null, fromLabel, pct: bool }
+   A value that cannot be read is null (a gap in the line), never 0. Every builder returns a LIST of pictures (a letter
+   can need two), empty when the series it needs is not in the input. */
+const lyPicN = v => (Number.isFinite(lyNum(v)) ? lyNum(v) : null);
+function lyPicTail(arr, n, upto) {   /* the last n values ending at index `upto` (inclusive; the end by default), numbers or null */
+  const out = [];
+  if (!arr) return out;
+  const end = upto == null ? arr.length - 1 : upto;
+  for (let i = end - n + 1; i <= end; i++) out.push(i >= 0 && i < arr.length ? lyPicN(arr[i]) : null);
+  return out;
+}
+function lyPicDates(t, n, upto) {
+  const out = [], end = upto == null ? t.length - 1 : upto;
+  for (let i = end - n + 1; i <= end; i++) out.push(i >= 0 && i < t.length ? String(t[i]) : '');
+  return out;
+}
+function lyPicSma(arr, len, n, upto) {
+  const out = [], end = upto == null ? arr.length - 1 : upto;
+  for (let i = end - n + 1; i <= end; i++) { const m = lySmaAt(arr, len, i); out.push(Number.isFinite(m) ? m : null); }
+  return out;
+}
+/* percent from the first readable value (that point reads 0) */
+function lyPicRebase(v) {
+  const base = v.find(x => x != null);
+  return v.map(x => (x == null || base == null || base === 0 ? null : (x / base - 1) * 100));
+}
+/* a series' values on the given dates (null where it has none); `adj` reads the adjusted close where there is one,
+   as the rule that compares two series does */
+function lyPicOn(src, dates, adj) {
+  if (!src || !Array.isArray(src.t)) return dates.map(() => null);
+  const vals = (adj && src.a) || src.c, by = new Map();
+  src.t.forEach((d, i) => by.set(d, lyPicN(vals[i])));
+  return dates.map(d => (by.has(d) ? by.get(d) : null));
+}
+/* several series drawn together, each rebased on ITS OWN last `n` values by POSITION, the way lyBack reads them in the
+   rules (A, F and K compare two series by position, never by date): a series whose calendar differs keeps the baseline
+   the rule scored against, the axis is the union of their dates, and a series has a gap on a date it had no session
+   (Codex P2, PR #387: aligned to one series' dates first, the other's baseline moved and the picture could contradict
+   the points). `own` keeps each series' own dates so a caller can place a `from` index on the axis. */
+function lyPicTogether(list, n) {
+  const own = list.filter(s => s.src && Array.isArray(s.src.t) && s.src.t.length).map(s => {
+    const vals = (s.adj && s.src.a) || s.src.c, m = Math.min(n, s.src.t.length);
+    const t = lyPicDates(s.src.t, m), v = lyPicRebase(lyPicTail(vals, m)), by = new Map();
+    t.forEach((d, i) => by.set(d, v[i]));
+    return { key: s.key, label: s.label, by, t };
+  });
+  const t = [...new Set(own.flatMap(s => s.t))].sort();
+  return { t, series: own.map(s => ({ key: s.key, label: s.label, v: t.map(d => (s.by.has(d) ? s.by.get(d) : null)) })), own: own.map(s => s.t) };
+}
+function lyPic(kind, label, t, series, extra) {
+  return Object.assign({ kind, label, t, series, levels: [], marks: [], from: null, fromLabel: '', pct: false }, extra || {});
+}
+const lyPicLevels = (...xs) => xs.map(v => ({ v, label: String(v) }));
+
+/* the stock letters: the series layersScore read for `k` on this stock */
+function layersPicLetter(st, k, input, R = LAYERS_RULES) {
+  const b = st.bars, c = b.c, n0 = c.length, inp = input || {};
+  if (k === 'G') {
+    const n = Math.min(60, n0);
+    return [lyPic('lines', 'Close with the 25, 50 and 200-day averages, last ' + n + ' sessions', lyPicDates(b.t, n),
+      [{ key: 'px', label: 'Close', v: lyPicTail(c, n) }, { key: 'ma25', label: '25-day', v: lyPicSma(c, 25, n) },
+        { key: 'ma50', label: '50-day', v: lyPicSma(c, 50, n) }, { key: 'ma200', label: '200-day', v: lyPicSma(c, 200, n) }],
+      { from: n - 1 - R.G.recent, fromLabel: 'the ' + R.G.recent + ' sessions a cross counts in' })];
+  }
+  if (k === 'H') {
+    const H = R.H, n = Math.min(30, n0), i = n0 - 1, side = [];
+    for (let j = i - n + 1; j <= i; j++) side.push(j < 1 ? 0 : c[j] > c[j - 1] ? 1 : c[j] < c[j - 1] ? -1 : 0);
+    const avg = lyMean(b.v, i - H.avgSessions, i - 1);
+    return [lyPic('bars', 'Volume, last ' + n + ' sessions (an up day counts to BUY, a down day to SELL)', lyPicDates(b.t, n),
+      [{ key: 'vol', label: 'Volume', v: lyPicTail(b.v, n), side }],
+      { levels: Number.isFinite(avg) ? [{ v: avg, label: '50-day avg' }] : [], from: n - H.buildRecent, fromLabel: 'the last ' + H.buildRecent + ' (volume building)' })];
+  }
+  if (k === 'I') {
+    const n = Math.min(12, n0), s = layersStreak(c), run = s.up || s.dn;
+    return [lyPic('lines', 'Closes, last ' + n + ' sessions', lyPicDates(b.t, n), [{ key: 'px', label: 'Close', v: lyPicTail(c, n), dots: true }],
+      { from: run ? Math.max(0, n - 1 - run) : null, fromLabel: run ? (s.up ? s.up + ' up in a row' : s.dn + ' down in a row') : '' })];
+  }
+  if (k === 'J') {
+    const n = Math.min(60, n0), J = R.J, L = J.long, D = J.daily;
+    return [
+      lyPic('strip', '13-week stochastic (92-15-15), last ' + n + ' sessions, with the ' + L.low + ' and ' + L.high + ' lines', lyPicDates(b.t, n),
+        [{ key: 'wk', label: '13-week %K', v: lyPicTail(st.wk.k, n) }],
+        { levels: lyPicLevels(L.low, L.high), marks: n - 1 - L.fastSessions >= 0 ? [{ i: n - 1 - L.fastSessions, label: L.fastSessions + ' sessions ago' }] : [] }),
+      lyPic('strip', 'Daily stochastic (14-3-3), last ' + n + ' sessions, with the ' + D.low + ' and ' + D.high + ' lines', lyPicDates(b.t, n),
+        [{ key: 'dk', label: 'daily %K', v: lyPicTail(st.dl.k, n) }, { key: 'dd', label: '%D, its signal line', v: lyPicTail(st.dl.d, n) }],
+        { levels: lyPicLevels(D.low, D.high) }),
+    ];
+  }
+  if (k === 'K') {
+    const n = Math.min(64, n0);   /* 63 sessions back and today, each series on its own positions as layersLetterK reads them */
+    const sec = LAYERS_SECTORS[st.sec] || [], fund = (inp.funds || {})[sec[1]], spy = (inp.market || {}).spy;
+    const g = lyPicTogether([{ key: 'px', label: st.sym, src: b, adj: true }, { key: 's1', label: sec[1] + ' (its sector)', src: fund, adj: true },
+      { key: 's2', label: 'SPY (the S&P 500)', src: spy, adj: true }], n);
+    const mine = g.own[0], from = g.t.indexOf(mine[Math.max(0, mine.length - 1 - 5)]);
+    return [lyPic('lines', 'Change since ' + (n - 1) + ' sessions ago, in percent', g.t, g.series, { pct: true, from, fromLabel: 'the last 5 sessions' })];
+  }
+  return [];
+}
+/* the outer letters A to D and the Labels box: the market series layersOuter read */
+function layersPicOuter(k, input, R = LAYERS_RULES) {
+  const m = (input || {}).market || {}, n = R.lookback + 1;
+  const dates = (src, len) => (src && Array.isArray(src.t) && src.t.length ? lyPicDates(src.t, Math.min(len, src.t.length)) : null);
+  if (k === 'A') {
+    const g = lyPicTogether([{ key: 's1', label: 'Brent oil', src: m.brent }, { key: 's2', label: 'Dollar index', src: m.dxy }], n);
+    if (!g.t.length) return [];
+    return [lyPic('lines', 'Brent oil and the dollar index, change over ' + R.lookback + ' sessions in percent', g.t, g.series, { pct: true })];
+  }
+  if (k === 'B' || k === 'labels') {
+    const src = k === 'B' ? m.acwx : m.gspc, t = dates(src, 60);
+    if (!t) return [];
+    const ser = [{ key: 'px', label: k === 'B' ? 'World stocks outside the US (ACWX)' : 'S&P 500', v: lyPicOn(src, t) }];
+    if (k === 'labels') ser.push({ key: 'ma25', label: '25-day', v: lyPicSma(src.c, 25, t.length) });
+    ser.push({ key: 'ma50', label: '50-day', v: lyPicSma(src.c, 50, t.length) }, { key: 'ma200', label: '200-day', v: lyPicSma(src.c, 200, t.length) });
+    return [lyPic('lines', ser[0].label + ' with its averages, last ' + t.length + ' sessions', t, ser)];
+  }
+  if (k === 'C') {
+    const t = dates(m.tnx, n);
+    return t ? [lyPic('lines', '10-year Treasury yield, last ' + R.lookback + ' sessions (percent)', t, [{ key: 'px', label: '10-year yield', v: lyPicOn(m.tnx, t) }])] : [];
+  }
+  if (k === 'D') {
+    const out = [], V = R.D.vix, G = R.D.fearGreed, t = dates(m.vix, n);
+    if (t) out.push(lyPic('lines', 'Fear gauge (VIX), last ' + R.lookback + ' sessions, with the rule\'s ' + V.calm + ', ' + V.buyFear + ' and ' + V.sellMidMax + ' lines', t,
+      [{ key: 'px', label: 'VIX', v: lyPicOn(m.vix, t) }], { levels: lyPicLevels(V.calm, V.buyFear, V.sellMidMax) }));
+    const fg = (input || {}).fearGreed || [];
+    if (fg.length) {
+      const g = fg.slice(-n);
+      out.push(lyPic('strip', 'CNN Fear & Greed, last ' + g.length + ' readings, with the rule\'s ' + G.buyFear + ' and ' + G.sellMin + ' lines', g.map(r => String(r.d)),
+        [{ key: 's1', label: 'Fear & Greed', v: g.map(r => lyPicN(r.v)) }], { levels: lyPicLevels(G.buyFear, G.sellMin) }));
+    }
+    return out;
+  }
+  return [];
+}
+/* the sector letters E and F: the driver's series and the sector fund against the S&P 500 (the fund's own 50-day stays a
+   line of text: a third picture made the card taller than a laptop screen) */
+function layersPicSector(sec, input, R = LAYERS_RULES) {
+  const inp = input || {}, m = inp.market || {}, n = R.lookback + 1, fund = (inp.funds || {})[sec.fund], spy = m.spy, out = [];
+  const drv = R.E.drivers[sec.name];
+  if (drv) {
+    const key = drv[1];
+    if (key === 'credit') {
+      if (m.hyg && m.ief && Array.isArray(m.hyg.t)) {
+        /* paired by position, as the rule pairs them (lyBack on each), on HYG's dates */
+        const n1 = Math.min(n, m.hyg.t.length), t = lyPicDates(m.hyg.t, n1), hy = lyPicTail(m.hyg.a || m.hyg.c, n1), ie = lyPicTail(m.ief.a || m.ief.c, n1);
+        out.push(lyPic('lines', 'Junk bonds against Treasuries (HYG over IEF), last ' + R.lookback + ' sessions', t,
+          [{ key: 's1', label: 'HYG / IEF', v: hy.map((h, i) => (h == null || ie[i] == null || ie[i] === 0 ? null : h / ie[i])) }]));
+      }
+    } else {
+      const src = { oil: m.brent, yield: m.tnx, dollar: m.dxy }[key], name = { oil: 'Brent oil', yield: '10-year yield', dollar: 'Dollar index' }[key];
+      if (src && Array.isArray(src.t)) {
+        const t = lyPicDates(src.t, Math.min(n, src.t.length));
+        out.push(lyPic('lines', name + ', last ' + R.lookback + ' sessions (the sector\'s driver: ' + drv[0] + ')', t, [{ key: 's1', label: name, v: lyPicOn(src, t) }]));
+      }
+    }
+  }
+  if (fund && Array.isArray(fund.t) && fund.t.length) {
+    const g = lyPicTogether([{ key: 's1', label: sec.fund + ' (the sector fund)', src: fund, adj: true }, { key: 's2', label: 'SPY (the S&P 500)', src: spy, adj: true }], n);
+    const mine = g.own[0], from = g.t.indexOf(mine[Math.max(0, mine.length - 1 - R.F.rsSessions)]);
+    out.push(lyPic('lines', sec.fund + ' against the S&P 500, change over ' + R.lookback + ' sessions in percent', g.t, g.series,
+      { pct: true, from, fromLabel: 'the ' + R.F.rsSessions + ' sessions the rule scores' }));
+  }
+  return out;
+}
+/* a Trading signals row: the 13-week %K and the closes from 30 sessions before the signal to 10 after (or today) */
+function layersPicSignal(b, wk, i, R = LAYERS_RULES) {
+  const n0 = b && b.c ? b.c.length : 0;
+  if (!(i >= 0 && i < n0)) return [];
+  const end = Math.min(n0 - 1, i + 10), start = Math.max(0, i - 30), n = end - start + 1, t = lyPicDates(b.t, n, end);
+  const marks = [{ i: i - start, label: 'signal' }], r3 = R.rules.r3;
+  return [
+    lyPic('strip', '13-week stochastic (92-15-15) around the signal, with the ' + r3.low + ' and ' + r3.high + ' lines', t,
+      [{ key: 'wk', label: '13-week %K', v: lyPicTail(wk.k, n, end) }], { levels: lyPicLevels(r3.low, r3.high), marks }),
+    lyPic('lines', 'Closes around the signal', t, [{ key: 'px', label: 'Close', v: lyPicTail(b.c, n, end) }], { marks }),
+  ];
+}
+/* a Simulated trade row: the closes and the 13-week %K from 10 sessions before the trade opened to today */
+function layersPicSince(b, wk, i, R = LAYERS_RULES) {
+  const n0 = b && b.c ? b.c.length : 0;
+  if (!(i >= 0 && i < n0)) return [];
+  const start = Math.max(0, i - 10), n = n0 - start, t = lyPicDates(b.t, n), marks = [{ i: i - start, label: 'opened' }], r3 = R.rules.r3;
+  return [
+    lyPic('lines', 'Closes since the trade opened', t, [{ key: 'px', label: 'Close', v: lyPicTail(b.c, n) }], { marks }),
+    lyPic('strip', '13-week stochastic (92-15-15) since, with the ' + r3.low + ' and ' + r3.high + ' lines', t,
+      [{ key: 'wk', label: '13-week %K', v: lyPicTail(wk.k, n) }], { levels: lyPicLevels(r3.low, r3.high), marks }),
+  ];
+}
+/* the index of the last session on or before an ISO day (−1 when the day is before the first bar) */
+function layersIndexOn(b, iso) {
+  if (!b || !Array.isArray(b.t) || !LY_ISO.test(String(iso))) return -1;
+  let at = -1;
+  for (let i = 0; i < b.t.length; i++) { if (b.t[i] <= iso) at = i; else break; }
+  return at;
+}
+/* a rule in words (section 4, Rule signals), for a signal's card */
+function layersRuleWords(rule, side, R = LAYERS_RULES) {
+  const r3 = R.rules.r3, run = R.rules.run, mv = (run.move * 100).toFixed(1) + '%', nr = Math.round(run.near * 100) + '%';
+  if (rule === 3) {
+    return side === 'LONG'
+      ? 'The 13-week %K crossed up through ' + r3.low + ': under ' + r3.low + ' the session before, at or over ' + r3.low + ' on this day.'
+      : 'The 13-week %K crossed down through ' + r3.high + ': over ' + r3.high + ' the session before, at or under ' + r3.high + ' on this day.';
+  }
+  if (rule === 1) return 'Three strong up closes in a row (each at least ' + mv + ' over the close before and above its open), day 0\'s close within ' + nr + ' of a ' + run.window + '-session low set in the ' + run.lowAge + ' sessions before or during the run, the 13-week %K rising on all three days and at or under ' + run.kBuyMax + ' on day 3.';
+  if (rule === 2) return 'Three strong down closes in a row (each at least ' + mv + ' under the close before and below its open), day 0\'s close within ' + nr + ' of a ' + run.window + '-session high set in the ' + run.lowAge + ' sessions before or during the run, the 13-week %K falling on all three days and at or over ' + run.kSellMin + ' on day 3.';
+  return '';
+}
+
 /* ── the live feed's payload → the input above (step 2; desk-layers encodes, this decodes) ──
    desk-layers sends whole cents: the close as a running difference from the bar before, open/high/low as a difference
    from their own close, the adjusted close as the close times a factor sent in runs [first index, factor], and the
