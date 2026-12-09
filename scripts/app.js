@@ -12211,6 +12211,21 @@ function lyPaintLiveLamp() {
    text is set with textContent. */
 let sgHist = null, sgWeeks = [], sgWired = false;
 const sgState = { side: 'all', rule: 0 };
+/* Collapsed by default (owner 2026-12-09: "Can you make it close? The switch off and on."), remembered per browser like
+   the heatmap's hm_open_v1. Only the BODY (sub-line, filters, the year of rows) hides: the head keeps the title, the
+   lamp and the stamp, so the strip and the panel still say the feed's state. The rows are still rendered while closed
+   (they are the Strategies Chart's own input, already in memory; a render is a few ms), so Show costs no work. */
+const SG_OPEN_KEY = 'sig_open_v1';
+let sgOpen = false;
+try { sgOpen = localStorage.getItem(SG_OPEN_KEY) === '1'; } catch { /* private mode */ }
+function renderSigToggle() {
+  const btn = document.getElementById('sigToggle'), body = document.getElementById('sigBody');
+  if (!btn || !body) return;
+  btn.textContent = sgOpen ? 'Hide' : 'Show';
+  btn.setAttribute('aria-label', (sgOpen ? 'Hide' : 'Show') + ' the trading signals');
+  btn.setAttribute('aria-expanded', sgOpen ? 'true' : 'false');
+  body.hidden = !sgOpen;
+}
 const SG_DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const sgDay = iso => SG_DOW[new Date(iso + 'T00:00:00Z').getUTCDay()] + ' ' + lyShortDay(iso);
 /* Called with every NEW scored input (demo once; live once per new session). */
@@ -12318,6 +12333,14 @@ function sgWireOnce() {
   if (sgWired) return;
   sgWired = true;
   const pick = document.getElementById('sigWeek'), list = document.getElementById('sigList');
+  const toggle = document.getElementById('sigToggle');
+  if (toggle) toggle.addEventListener('click', () => {
+    sgOpen = !sgOpen;
+    try { localStorage.setItem(SG_OPEN_KEY, sgOpen ? '1' : '0'); } catch { /* private mode */ }
+    renderSigToggle();
+    if (sgOpen) sgSyncPick();   /* the list keeps its scroll while hidden; the week picker follows it */
+  });
+  renderSigToggle();
   if (pick) pick.addEventListener('change', () => sgJump(pick.value));
   /* the hover card (owner 2026-12-08): a row's rule in words, its close and %K then and now, the pictures */
   lyHoverOn(document.getElementById('sigPanel'), node => {

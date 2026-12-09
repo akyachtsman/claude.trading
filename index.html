@@ -9,10 +9,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles/tokens.css?v=20261209j">
-<link rel="stylesheet" href="styles/components.css?v=20261209j">
-<link rel="stylesheet" href="styles/legacy.css?v=20261209j">
-<link rel="stylesheet" href="styles/layout.css?v=20261209j">
+<link rel="stylesheet" href="styles/tokens.css?v=20261209k">
+<link rel="stylesheet" href="styles/components.css?v=20261209k">
+<link rel="stylesheet" href="styles/legacy.css?v=20261209k">
+<link rel="stylesheet" href="styles/layout.css?v=20261209k">
 </head>
 <body>
 <div class="shell legacy-screen">
@@ -514,8 +514,13 @@
       <div class="sig-head">
         <h2 class="panel-title" id="sigTitle">Trading signals</h2>
         <span class="lamp" id="sigLamp">Loading</span>
+        <!-- Collapsed BY DEFAULT (owner 2026-12-09: "Can you make it close? The switch off and on."): the year of
+             rows is a long list under the Strategies Chart, read now and then rather than at a glance. Show opens
+             the body; the choice persists (sig_open_v1), like the heatmap's. The head (title, lamp, stamp) stays. -->
+        <button type="button" class="ly-btn sig-toggle" id="sigToggle" aria-expanded="false" aria-controls="sigBody">Show</button>
         <span class="stamp" id="sigStamp">—</span>
       </div>
+      <div class="sig-body" id="sigBody" hidden>
       <p class="sig-sub" id="sigSub"></p>
       <div class="sig-controls">
         <select id="sigWeek" aria-label="Jump to week"></select>
@@ -526,6 +531,7 @@
         <span class="sig-count" id="sigCount"></span>
       </div>
       <div class="sig-list" id="sigList" tabindex="-1"><p class="sig-empty">Loading…</p></div>
+      </div>
     </div>
   </section>
 
@@ -788,10 +794,10 @@
 
 </div>
 
-<script src="scripts/config.js?v=20261209j"></script>
-<script src="scripts/data.js?v=20261209j"></script>
-<script src="scripts/layers.js?v=20261209j"></script>
-<script src="scripts/sim.js?v=20261209j"></script>
-<script src="scripts/app.js?v=20261209j"></script>
+<script src="scripts/config.js?v=20261209k"></script>
+<script src="scripts/data.js?v=20261209k"></script>
+<script src="scripts/layers.js?v=20261209k"></script>
+<script src="scripts/sim.js?v=20261209k"></script>
+<script src="scripts/app.js?v=20261209k"></script>
 </body>
 </html>
