@@ -1200,8 +1200,11 @@
   .ly-title .panel-title { color: var(--ly-ink); overflow: visible; }
   .ly-draft { font: 600 var(--font-2xs)/1 var(--font-sans); text-transform: uppercase; letter-spacing: .06em; color: var(--ly-halo); background: var(--ly-accent); border-radius: var(--radius-sm); padding: 3px 6px; }
   .ly-sub { flex: 1 0 100%; order: 3; margin: 0; font: 400 var(--font-2xs)/1.4 var(--font-mono); color: var(--ly-ink-2); }
-  /* the weights line: what the horizon weighs and what its Likely tiers have done (ruling K) */
-  .ly-cal { flex: 1 0 100%; order: 4; margin: 0; font: 400 var(--font-xs)/1.45 var(--font-sans); color: var(--ly-ink-2); }
+  /* the weights line: what the horizon weighs and what its Likely tiers have done (ruling K). It is the picks box's
+     FOOTER, inside the fixed-height decks box: its text changes with the horizon and as the records land, and on a phone
+     with the web fonts loaded a horizon's longer line wrapped once more and moved the panel 17px (S82 on CI). In the
+     box, a line gained takes room from the scrolling grid and the panel's height holds. */
+  .ly-cal { flex: 0 0 auto; margin: 6px 0 0; font: 400 var(--font-xs)/1.45 var(--font-sans); color: var(--ly-ink-2); }
   .ly-info { display: flex; flex-wrap: wrap; gap: var(--space-1); }
   .ly-btn {
     min-height: 28px; padding: 4px 10px; border: 1px solid var(--ly-border); border-radius: var(--radius-md);
@@ -1263,12 +1266,12 @@
   .ly-weather { display: none; flex: 1 1 0; min-height: 0; overflow: auto; }
   /* the swap: the bar stays, the grid gives its room to the weather, the box is the same 70svh */
   .ly-wx-open .ly-picks { flex: 0 0 auto; }
-  .ly-wx-open .ly-picks #layersGrid { display: none; }
+  .ly-wx-open .ly-picks #layersGrid, .ly-wx-open .ly-picks .ly-cal { display: none; }
   .ly-wx-open .ly-weather { display: block; }
   @container ly (min-width: 900px) {
     .ly-decks { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-3); align-items: start; height: auto; }
     .ly-picks, .ly-wx-open .ly-picks { height: var(--ly-wx-h, 560px); }
-    .ly-wx-open .ly-picks #layersGrid { display: block; }
+    .ly-wx-open .ly-picks #layersGrid, .ly-wx-open .ly-picks .ly-cal { display: block; }
     .ly-weather, .ly-wx-open .ly-weather { display: block; height: auto; overflow: visible; }
     .ly-wxbtn { display: none; }
   }

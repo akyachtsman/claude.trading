@@ -13029,6 +13029,9 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   await page.locator('#layersHz button[data-h="m3"]').click();
   const box3 = await lyBox();
   expect(box3, '1 week and 3 months: the same panel box').toEqual(box1);
+  // the weights line's length changes with the horizon: inside the fixed-height box a line it gains takes room from the
+  // picks (on CI's web fonts the 3-month line wrapped once more at 393px and moved the panel 17px when it sat in the head)
+  await expect(page.locator('.ly-decks .ly-picks > #layersCal'), 'the weights line is the picks box\'s footer').toHaveCount(1);
   await page.locator('#layersHz button[data-h="w1"]').click();
   const vw = (page.viewportSize() || { width: 0 }).width;
   if (vw >= 1120) expect([box1.l, box1.r], 'from the charts\' left edge to Ask the desk\'s right edge').toEqual([box1.cl, box1.ar]);
