@@ -13025,6 +13025,14 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
     await expect(hzRows.nth(i).locator('.ly-hzchip')).toHaveText(/^(Likely up|Lean up|Toss-up|Lean down|Likely down)$/);
     await expect(hzRows.nth(i).locator('.ly-num')).toHaveText(/^[+−]?\d+(\.\d)?$/);
   }
+  // Under each tier its MEASURED record (ruling K): the page's background worker (scripts/layers-worker.js) runs the same scorer over the
+  // demo's own past; the line reads "measuring…" first and settles to the floors' words (the demo's few dozen stocks give "not enough history").
+  const rec = page.locator('#layersDetailBody .ly-horizons .ly-hzrec');
+  await expect(rec).toHaveCount(4);
+  for (let i = 0; i < 4; i++) {
+    await expect(rec.nth(i), 'the measurement settles').toHaveText(/^(\d+% (beat|lagged) the S&P 500 · [+−]\d+\.\d pts · [\d,]+ cases|no measured edge \(.*\)|not enough history( \([\d,]+ cases\))?)$/, { timeout: 30_000 });
+  }
+  await expect(page.locator('#layersDetailBody .ly-horizons .ly-muted').last()).toContainText(/every 5th session .* cuts/);
   expect(await page.locator('#layersPanel .ly-ring, #layersPanel .is-held').count(), 'the hold-back ring is gone (ruling I)').toBe(0);
   expect(await page.evaluate(() => !!document.getElementById('layersPanel').closest('[inert]')), 'the panel behind is inert').toBe(true);
   expect(await fitChecked(page.locator('#layersDetailBackdrop .modal-panel')), 'the write-up fits the screen').toEqual([]);

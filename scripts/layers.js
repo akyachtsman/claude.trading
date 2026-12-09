@@ -75,7 +75,8 @@ const LAYERS_RULES = Object.freeze({
      1 week and 1 month: the backtest found them negative there; `signal` is rule 3's share). A tier is a RANK across the
      scored stocks: Likely = the top (or bottom) `tiers.likely` share, Lean = the next `tiers.lean`, only on the score's
      own side of zero. `measure` is the honesty floor for a tier's hit rate: under `minCases` cases it is "not enough
-     history", under `minBeat` percent "no measured edge". */
+     history", under `minBeat` percent "no measured edge"; `stride` is how the measurement cuts the past (every 5th
+     session: weekly cuts, so overlapping cases do not inflate the count). */
   horizons: {
     order: ['w1', 'm1', 'm3', 'm6'],
     names: { w1: '1 week', m1: '1 month', m3: '3 months', m6: '6 months' },
@@ -94,7 +95,7 @@ const LAYERS_RULES = Object.freeze({
       m6: { G: 17, H: 8, I: 7, J: 45, K: 8, signal: 15 },
     },
     tiers: { likely: 0.02, lean: 0.05 },
-    measure: { minCases: 500, minBeat: 52 },
+    measure: { minCases: 500, minBeat: 52, stride: 5 },
   },
   colour: { lean: 42, pointsBase: 15, pointsSpan: 60, sectorMax: 15 },
   flags: { thinDollars: 10e6, thinSessions: 20, panicVix: 30 },
@@ -910,10 +911,12 @@ function layersInputAt(input, asOf) {
 /* Scores the input at past sessions (SPY's calendar, from the `minSessions`th session, every `stride`th one) and, for
    each horizon and tier, counts the cases, the hits and the summed excess return (adjusted close, in points over SPY
    across the horizon's sessions). A hit is beating SPY for an up tier or the toss-up, lagging it for a down tier. The
-   whole history of a live payload is heavy (about a minute in Node), so the nightly step runs it, not the page. */
+   stride is `measure.stride` unless `opts.stride` says otherwise. The whole history of a live payload is heavy (about
+   12 s in Node at the weekly stride), so the page runs it once per payload in a background worker
+   (scripts/layers-worker.js), never on its main thread. */
 function layersTierMeasure(input, R = LAYERS_RULES, opts = {}) {
   const H = R.horizons, spy = (input.market || {}).spy, dates = spy && Array.isArray(spy.t) ? spy.t : [];
-  const stride = Math.max(1, Math.floor(opts.stride || 1)), from = Math.max(R.minSessions, Math.floor(opts.from || 0));
+  const stride = Math.max(1, Math.floor(opts.stride || H.measure.stride || 1)), from = Math.max(R.minSessions, Math.floor(opts.from || 0));
   const minH = Math.min(...H.order.map(h => H.sessions[h]));
   const per = {};
   for (const h of H.order) { per[h] = {}; for (const t of [-2, -1, 0, 1, 2]) per[h][t] = { n: 0, hits: 0, sum: 0 }; }
@@ -949,9 +952,10 @@ function layersTierMeasure(input, R = LAYERS_RULES, opts = {}) {
 /* A tier's measured record in words, with the honesty floors of `measure`. */
 function layersTierWord(cell, tier, R = LAYERS_RULES) {
   const m = R.horizons.measure;
-  if (!cell || !cell.n || cell.n < m.minCases) return 'not enough history' + (cell && cell.n ? ' (' + cell.n + ' cases)' : '');
+  const cases = n => n.toLocaleString('en-US') + ' cases';
+  if (!cell || !cell.n || cell.n < m.minCases) return 'not enough history' + (cell && cell.n ? ' (' + cases(cell.n) + ')' : '');
   const rate = cell.hits / cell.n * 100, avg = cell.sum / cell.n;
-  const base = Math.round(rate) + '% ' + (tier < 0 ? 'lagged' : 'beat') + ' the S&P 500 · ' + (avg >= 0 ? '+' : '−') + Math.abs(avg).toFixed(1) + ' pts · ' + cell.n + ' cases';
+  const base = Math.round(rate) + '% ' + (tier < 0 ? 'lagged' : 'beat') + ' the S&P 500 · ' + (avg >= 0 ? '+' : '−') + Math.abs(avg).toFixed(1) + ' pts · ' + cases(cell.n);
   return rate < m.minBeat ? 'no measured edge (' + base + ')' : base;
 }
 
