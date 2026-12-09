@@ -11209,7 +11209,7 @@ const lyNth = n => n === 1 ? 'every session' : 'every ' + n + (n % 10 === 2 && n
    today against the stock's own past (layersOptionsRead) and prints it. Nothing here scores: the options LEAN — how the
    readings become points — is a scoring rule and waits for its ruling (rules file, section 4), so lyHzWeights keeps
    spreading the options weight over the other layers. Its own poll (deskOptions), its own switch (DESK_OPTIONS_LIVE,
-   off until the owner's deploy), so a day the options feed is behind never holds the Strategies Chart back. */
+   on since the owner's deploy of 2026-12-09), so a day the options feed is behind never holds the Strategies Chart back. */
 const LY_OPT_POLL_BEHIND_MS = 60_000, LY_OPT_POLL_CURRENT_MS = 30 * 60_000;
 let lyOpt = null, lyOptLive = { ok: false, answered: false, target: null, done: null, total: null }, lyOptTimer = 0, lyOptPolling = false;
 function lyOptStart(input) {
