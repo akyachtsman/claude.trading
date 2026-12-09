@@ -4775,10 +4775,14 @@ async function refreshEtfMap() {
 /* Collapsed by default (owner request 2026-07-31). The gate is deliberately in
    loadHeatmap itself rather than only at the call site: the panel is refreshed
    from the poller too, and a collapsed panel must not quietly keep paying for
-   the desk's heaviest feed on a timer. `force` is exempt — "Refresh now" is an
-   explicit act, and an open panel is the only way to see the result anyway. */
+   the desk's heaviest feed on a timer. Since 2026-12-09 (dashboard review E8,
+   owner "Yes to all") `force` is NOT exempt any more: "Refresh now" with the map
+   collapsed fetched a map nobody could see (up to ~5 s upstream); it now only
+   marks the map, and the next open asks for it fresh (`hmForceOnOpen`). An
+   open is drawn first under a lamp aged from the map's own stamp (relampHeat),
+   so a map kept from an earlier open never reads LIVE while its fetch is out. */
 const HM_OPEN_KEY = 'hm_open_v1';
-let hmOpen = false;
+let hmOpen = false, hmForceOnOpen = false;
 try { hmOpen = localStorage.getItem(HM_OPEN_KEY) === '1'; } catch { /* private mode */ }
 
 function renderHeatToggle() {
@@ -4798,13 +4802,18 @@ function wireHeatToggle() {
     try { localStorage.setItem(HM_OPEN_KEY, hmOpen ? '1' : '0'); } catch { /* private mode */ }
     renderHeatToggle();
     /* First open is what triggers the fetch — nothing was loaded while closed. */
-    if (hmOpen) loadHeatmap();
+    if (hmOpen) {
+      relampHeat();
+      const force = hmForceOnOpen;
+      hmForceOnOpen = false;
+      loadHeatmap(force);
+    }
   });
   renderHeatToggle();
 }
 
 async function loadHeatmap(force) {
-  if (!hmOpen && !force) return;   /* collapsed → costs nothing */
+  if (!hmOpen) { if (force) hmForceOnOpen = true; return; }   /* collapsed → costs nothing, "Refresh now" included */
   if (!mapView.filters) {
     try { mapView.filters = await fetchPublic('config/map-filters.json'); }
     catch { mapView.filters = {}; }
@@ -9258,6 +9267,7 @@ function retickStamps() {
   }
   retickNewsDate();
   relampFeeds(true);   /* a poller that stopped landing lamps STALE by age, not never */
+  stripUpdate();       /* the strip's tooltips say when the next refresh is due */
 }
 setInterval(retickStamps, STAMP_TICK_MS);
 
@@ -9278,7 +9288,7 @@ function refreshWbQuote(force) {
   if (sym) maybeFetchWbInfo(sym, force);
 }
 
-let feedPollTimer = 0;
+let feedPollTimer = 0, feedPollDueAt = 0;   /* …DueAt: when the armed poll fires (the panel strip says it, U3) */
 async function feedPollTick(force) {
   /* loadWatchlist belongs here, not just at boot (Codex review, PR #188):
      without it a page left open never refetches quotes, and the panel's lamp
@@ -9294,7 +9304,9 @@ function scheduleFeedPoll() {
   const openCadence = marketSessionOpen() || withinCloseSettleGrace();
   /* finally: a throw in the tick (a render fault, a rejected feed) used to skip
      the re-arm, ending the poll chain silently for the life of the tab */
-  feedPollTimer = setTimeout(async () => { try { await feedPollTick(false); } finally { scheduleFeedPoll(); } }, openCadence ? 5 * 60000 : 60 * 60000);
+  const ms = openCadence ? 5 * 60000 : 60 * 60000;
+  feedPollDueAt = Date.now() + ms;
+  feedPollTimer = setTimeout(async () => { try { await feedPollTick(false); } finally { scheduleFeedPoll(); } }, ms);
 }
 
 /* Prices move far faster than headlines, sector sweeps or watchlist OHLC, so
@@ -9318,7 +9330,7 @@ function scheduleFeedPoll() {
    2026-10-25, I3). The same check moves the all-feeds tick off its hourly
    closed cadence at the open instead of up to an hour late. */
 const MARKET_POLL_MS = 60000;
-let marketPollTimer = 0;
+let marketPollTimer = 0, marketPollDueAt = 0;
 let marketPollIdle = false; /* the last check found the market shut */
 function scheduleMarketPoll() {
   clearTimeout(marketPollTimer);
@@ -9326,10 +9338,12 @@ function scheduleMarketPoll() {
   /* postMarketOpen(): 16:00–20:00 ET, when extended prints are still arriving */
   if (!(marketSessionOpen() || withinCloseSettleGrace() || postMarketOpen())) {
     marketPollIdle = true;
+    marketPollDueAt = 0;   /* a clock check, not a fetch */
     marketPollTimer = setTimeout(scheduleMarketPoll, MARKET_POLL_MS);
     return;
   }
   if (marketPollIdle) { marketPollIdle = false; scheduleFeedPoll(); }
+  marketPollDueAt = Date.now() + MARKET_POLL_MS;
   marketPollTimer = setTimeout(async () => {
     try {
       await refreshMarket(false);
@@ -12158,9 +12172,10 @@ function lyWireOnce() {
    session is new, so a poll that changes nothing repaints nothing but the lamp line. A failed poll keeps the last good
    render under a STALE lamp; with no render yet the panel stays hidden. */
 const LY_POLL_BEHIND_MS = 60_000, LY_POLL_CURRENT_MS = 30 * 60_000;
-let lyPollTimer = 0, lyPolling = false, lyLive = { fgLast: null, target: null, done: null, total: null, ok: false };
+let lyPollTimer = 0, lyPollDueAt = 0, lyPolling = false, lyLive = { fgLast: null, target: null, done: null, total: null, ok: false };
 function lyLiveSchedule(ms) {
   clearTimeout(lyPollTimer);
+  lyPollDueAt = Date.now() + ms;
   lyPollTimer = setTimeout(() => {
     if (document.hidden) document.addEventListener('visibilitychange', function back() {
       if (document.hidden) return;
@@ -12556,14 +12571,14 @@ function lyDrawCharts(box, st) {
    Private: drawn only for the unlocked desk (demo draws made-up trades). In live it waits for its table (DESK_SIM_LIVE,
    step 2), and never fabricates a price: an unpriced trade says so, a total that misses one says so. */
 let simTrades = [];                 /* [{ id, sym, side, qty, mult, entry, note, openedAt, snap, closedAt, exit, exitSnap }] */
-const simQuotes = new Map();        /* sym → { price, prev, bid, ask, series, at, err } */
+const simQuotes = new Map();        /* sym → { price, prev, bid, ask, series, seriesDay (NY day the bars were read), at, err } */
 let simLoadAgain = false;
 /* the period the summary and each trade's second figure show (owner 2026-11-16: "a selector of day, week, year, month",
    not all five at once); a per-viewer convenience, so it is kept in this browser and a bad stored value falls back */
 const SIM_PERIOD_KEY = 'sim_period_v1';
 let simPeriod = (() => { try { const v = localStorage.getItem(SIM_PERIOD_KEY); return SIM_PERIODS.some(([k]) => k === v) ? v : 'day'; } catch (_) { return 'day'; } })();
 const simPeriodLabel = (k) => (SIM_PERIODS.find(([x]) => x === k) || [k, k])[1];
-let simTab = 'open', simLoaded = false, simLoading = null, simErr = '', simDemoId = 0, simTimer = 0, simWired = false;
+let simTab = 'open', simLoaded = false, simLoading = null, simErr = '', simDemoId = 0, simTimer = 0, simDueAt = 0, simWired = false;
 let simFor = '';                    /* the mode simTrades was read for: demo trades never stay in memory once the page runs live */
 const SIM_POLL_OPEN_MS = 60_000, SIM_POLL_SHUT_MS = 15 * 60_000;
 
@@ -12681,14 +12696,21 @@ function simDemoQuote(sym) {
 async function simQuote(sym, force) {
   if (DESK.mode === 'demo') { const q = simDemoQuote(sym); simQuotes.set(sym, q); return q; }
   const old = simQuotes.get(sym);
+  /* The daily bars are asked for ONCE per New York day (dashboard review E5, owner 2026-12-09): they only give the
+     closes BEFORE a period starts (week, month, year — simTradeNumbers), and none of those moves during the day, while
+     the price comes from `info` on every poll. A forced refresh asks again; a failed one is asked again next poll. */
+  const day = simNyDay(new Date());
+  const haveDaily = !force && old && old.series && old.seriesDay === day;
   try {
-    const [info, daily] = await Promise.all([deskQuote(sym, 'info', false, { force }), deskQuote(sym, 'daily', false, { force })]);
+    const [info, daily] = await Promise.all([deskQuote(sym, 'info', false, { force }), haveDaily ? null : deskQuote(sym, 'daily', false, { force }).catch(() => null)]);
     const i = info && info.ok ? info.info : null;
     const price = i && Number.isFinite(i.price) ? i.price : NaN;
     const prev = i && Number.isFinite(i.price) && Number.isFinite(i.change) ? i.price - i.change : NaN;
-    const series = daily && daily.ok ? daily.series : (old && old.series) || null;
+    const got = !!(daily && daily.ok);
+    const series = got ? daily.series : (old && old.series) || null;
+    const seriesDay = got ? day : (old && old.seriesDay) || null;
     if (!Number.isFinite(price)) throw new Error((info && info.error) || 'no price');
-    const q = { price, prev, bid: i.bid, ask: i.ask, series, at: Date.now(), err: '' };
+    const q = { price, prev, bid: i.bid, ask: i.ask, series, seriesDay, at: Date.now(), err: '' };
     simQuotes.set(sym, q);
     return q;
   } catch (e) {
@@ -12707,7 +12729,9 @@ async function simRefreshQuotes(force) {
 function simSchedule() {
   clearTimeout(simTimer);
   if (!simOn() || DESK.mode === 'demo' || document.hidden) return;
-  simTimer = setTimeout(async () => { await simRefreshQuotes(false); renderSim(); simSchedule(); }, marketSessionOpen(new Date()) ? SIM_POLL_OPEN_MS : SIM_POLL_SHUT_MS);
+  const ms = marketSessionOpen(new Date()) ? SIM_POLL_OPEN_MS : SIM_POLL_SHUT_MS;
+  simDueAt = Date.now() + ms;
+  simTimer = setTimeout(async () => { await simRefreshQuotes(false); renderSim(); simSchedule(); }, ms);
 }
 
 /* ── numbers ── */
@@ -13141,6 +13165,145 @@ function wireDeskLock() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && DESK.authed && DESK.mode !== 'demo') deskLockArm(); });
 }
 
+/* ── The panel strip (dashboard review U3, owner 2026-12-09 "Yes to all") ───────────────────────────────────────────
+   A slim strip that stays at the top of the page while it scrolls: one link per panel, in page order, each with a dot
+   mirroring that panel's own lamp. A click (or Enter) brings the panel up under the strip and puts focus on its title.
+   A panel that is hidden (the Strategies Chart, Simulated trades and Trading signals before their feeds answer) has
+   no link. STALE and NO DATA say their word in the strip, so a stale panel shows from anywhere on the page; every
+   other state is the dot alone, with the word, what it means and when the next refresh is due in the link's tooltip —
+   one wording for all eleven lamps (STRIP_MEANS). The strip only READS the lamps: a MutationObserver on each lamp and
+   on each panel's `hidden` repaints it, so no render path has to remember it. Its dots are NOT `.lamp` elements (S5
+   counts every lamp on the page). The page's scroll-padding-top follows the strip's height (--strip-h), so anything
+   scrolled into view — a jump, a focused control, the test runner's clicks — lands below it, not under it. */
+const STRIP_PANELS = [
+  /* key, label, lamp selector (several: the worst one counts), title id */
+  ['markets', 'Markets', '#mktLamp', 'mktTitle'],
+  ['news', 'News', '#newsLamp', 'newsTitle'],
+  ['ask', 'Ask', '#askLamp', 'askTitle'],
+  ['econ', 'Economy', '#econLamp', 'econTitle'],
+  ['layers', 'Strategies', '#layersLamp', 'layersTitle'],
+  ['sim', 'Sim trades', '#simLamp', 'simTitle'],
+  ['signals', 'Signals', '#sigLamp', 'sigTitle'],
+  ['charts', 'Charts', '#chartsLamp', 'chartsTitle'],
+  ['watchlists', 'Watchlists', '#wlLamp', 'wlTitle'],
+  ['heatmap', 'Heatmap', '#heatLamp', 'heatTitle'],
+  ['accounts', 'Accounts', '#accountGrid .lamp', 'accountsTitle'],
+];
+const STRIP_MEANS = {
+  'LIVE': 'updating while the market is open',
+  'DELAYED': 'updating while the market is open, about 15 minutes behind',
+  'EOD': 'the market is shut; these are the last session’s closing numbers',
+  'STALE': 'the last refresh failed or is overdue, so what is shown is older than it should be',
+  'NO DATA': 'nothing usable has arrived yet',
+  'UNAVAILABLE': 'the data could not be read; nothing is shown in its place',
+  'LOCKED': 'private; unlock the desk to see it',
+  'DEMO': 'made-up data for the demo',
+  'LOADING': 'the first read has not landed yet',
+};
+const STRIP_MEANS_ASK = { 'LIVE': 'the assistant is ready to answer' };
+const STRIP_LOUD = new Set(['STALE', 'NO DATA', 'UNAVAILABLE']);
+function stripLampOf(sel) {
+  const all = [...document.querySelectorAll(sel)];
+  return all.find(l => l.classList.contains('lamp--stale')) || all[0] || null;
+}
+function stripState(lamp) {
+  if (!lamp) return 'none';
+  for (const k of ['live', 'eod', 'demo', 'locked', 'stale']) if (lamp.classList.contains('lamp--' + k)) return k;
+  return 'wait';
+}
+/* When the panel's next refresh is due: the timers that feed it, or a sentence where no timer does. */
+function stripDue(key) {
+  if (DESK.mode === 'demo') return '';
+  const now = Date.now(), at = t => (Number.isFinite(t) && t > now ? 'Next refresh about ' + fmtClock(new Date(t).toISOString()) + '.' : '');
+  switch (key) {
+    case 'markets': return at(Math.min(...[marketPollDueAt, feedPollDueAt].filter(t => t > now)));
+    case 'news': case 'charts': case 'watchlists': return at(feedPollDueAt);
+    case 'heatmap': return hmOpen ? at(feedPollDueAt) : 'Read when you open it.';
+    case 'econ': return at(econState.dueAt);
+    case 'layers': case 'signals': return at(lyPollDueAt);
+    case 'sim': return at(simDueAt);
+    case 'ask': return 'Answers when asked.';
+    case 'accounts': return 'Read when the desk is unlocked; the broker statement syncs twice a day.';
+    default: return '';
+  }
+}
+let stripWired = false;
+function stripUpdate() {
+  const nav = document.getElementById('panelStrip');
+  if (!nav) return;
+  for (const [key, label, sel, titleId] of STRIP_PANELS) {
+    const a = nav.querySelector('[data-strip="' + key + '"]');
+    const title = document.getElementById(titleId);
+    if (!a || !title) continue;
+    const hidden = !!title.closest('section[hidden], aside[hidden]');
+    a.hidden = hidden;
+    if (hidden) continue;
+    const lamp = stripLampOf(sel), state = stripState(lamp);
+    const word = lamp ? lamp.textContent.trim().replace(/\s+/g, ' ') : '';
+    const W = word.toUpperCase() === 'DEMO DATA' ? 'DEMO' : word.toUpperCase();
+    const mean = (key === 'ask' && STRIP_MEANS_ASK[W]) || STRIP_MEANS[W] || '';
+    const due = stripDue(key);
+    a.dataset.state = state;
+    a.querySelector('.strip-dot').className = 'strip-dot strip-dot--' + state;
+    const loud = STRIP_LOUD.has(W);
+    const wEl = a.querySelector('.strip-word');
+    wEl.textContent = loud ? word : '';
+    wEl.hidden = !loud;
+    const tip = label + (word ? ': ' + word + (mean ? ' — ' + mean : '') + '.' : '.') + (due ? ' ' + due : '') + ' Click to go to it.';
+    if (a.title !== tip) a.title = tip;
+    const name = label + (word ? ', ' + word : '');
+    if (a.getAttribute('aria-label') !== name) a.setAttribute('aria-label', name);
+  }
+}
+function stripJump(ev) {
+  const a = ev.target.closest('a[data-strip]');
+  if (!a) return;
+  ev.preventDefault();
+  const title = document.getElementById(a.getAttribute('href').slice(1));
+  if (!title) return;
+  const target = title.closest('section, aside') || title;
+  const smooth = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  target.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+  if (!title.hasAttribute('tabindex')) title.setAttribute('tabindex', '-1');
+  title.focus({ preventScroll: true });
+}
+function wirePanelStrip() {
+  const nav = document.getElementById('panelStrip');
+  if (!nav || stripWired) return;
+  stripWired = true;
+  for (const [key, label, , titleId] of STRIP_PANELS) {
+    const a = el('a', 'strip-link');
+    a.href = '#' + titleId;
+    a.dataset.strip = key;
+    const dot = el('span', 'strip-dot strip-dot--none');
+    dot.setAttribute('aria-hidden', 'true');
+    const w = el('span', 'strip-word');
+    w.hidden = true;
+    w.setAttribute('aria-hidden', 'true');
+    a.append(dot, el('span', 'strip-name', label), w);
+    nav.appendChild(a);
+  }
+  nav.addEventListener('click', stripJump);
+  /* the tooltip's "next refresh" is read when it is about to be seen */
+  nav.addEventListener('pointerover', stripUpdate);
+  nav.addEventListener('focusin', stripUpdate);
+  const mo = new MutationObserver(stripUpdate);
+  for (const [, , sel, titleId] of STRIP_PANELS) {
+    const lamp = sel.startsWith('#') && !sel.includes(' ') ? document.querySelector(sel) : null;
+    if (lamp) mo.observe(lamp, { attributes: true, attributeFilter: ['class'], childList: true, characterData: true, subtree: true });
+    const title = document.getElementById(titleId);
+    const sec = title && title.closest('section, aside');
+    if (sec) mo.observe(sec, { attributes: true, attributeFilter: ['hidden'] });
+  }
+  const grid = document.getElementById('accountGrid');
+  if (grid) mo.observe(grid, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+  /* the page's scroll-padding follows the strip (0 while the lock screen hides <main>) */
+  const pad = () => document.documentElement.style.setProperty('--strip-h', nav.offsetHeight + 'px');
+  if (window.ResizeObserver) new ResizeObserver(pad).observe(nav);
+  pad();
+  stripUpdate();
+}
+
 async function boot() {
   /* The PIN lives in THIS TAB only (owner 2026-11-11). A device copy an earlier version wrote to
      localStorage is wiped FIRST, unread, in demo and live alike, so it never unlocks anything again. */
@@ -13193,15 +13356,19 @@ async function boot() {
      told they are the owner's real portfolio. Blank at the source so the class
      of bug cannot come back through some other path. */
   DESK.data.accounts = [];
-  await Promise.all([refreshMarket(), refreshNews()]);
-  renderMasthead();
+  /* The panels that read neither the Markets nor the News feed start FIRST, beside those two fetches (dashboard review
+     E6, owner 2026-12-09): boot used to await both before starting any of them, so the News topic helper's wait (up to
+     NEWS_AI_WAIT_MS) and a slow market reply held back the charts, the Strategies Chart, the watchlists and the
+     economy. renderMasthead (the desk lamp and Refresh now) still waits for the market stamp it is drawn from. */
   wireHeatToggle();
   loadHeatmap();
-  startLayers();   /* step 1: keeps the Layers Heat Map hidden in live (no feed yet) */
+  startLayers();
   loadCharts();
   loadWatchlist();
   startEcon();
   loadWidgets();
+  await Promise.all([refreshMarket(), refreshNews()]);
+  renderMasthead();
   startFeedPolling();
   await loadPrivate(pin);
   renderMasthead();
@@ -13216,4 +13383,5 @@ wireWatchlistQuickEdits();
 wireWatchlistDetail();
 wireSysPromptModal();
 wirePinChange();
+wirePanelStrip();
 boot();
