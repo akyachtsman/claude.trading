@@ -1422,6 +1422,7 @@
   .ly-hzrow { display: grid; grid-template-columns: 76px 1fr 64px; align-items: center; gap: var(--space-2); margin-top: 4px; font: 500 var(--font-xs)/1.3 var(--font-sans); }
   .ly-hzrow .ly-num { text-align: right; }
   .ly-hzchip { margin-left: 0; justify-self: start; }
+  .ly-hzrec { grid-column: 1 / -1; margin-top: -3px; color: var(--color-text-secondary); font-weight: 400; }   /* the tier's measured record, under its row */
   .ly-horizons .ly-muted { margin: var(--space-2) 0 0; font-size: var(--font-xs); }
   .ly-layer-h { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
   .ly-layer-h h3 { margin: 0; font: 600 var(--font-sm)/1.3 var(--font-sans); }

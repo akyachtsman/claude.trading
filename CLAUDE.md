@@ -156,8 +156,12 @@ its topic file** — the reasoning behind each rule is there, not here.
   1 month, 3 months and 6 months (`layersHorizons`, called last by `layersScore`: the same letters under per-horizon layer weights and letter
   splits, G/H/K ZERO at 1 week and 1 month; a tier is a RANK, Likely = top/bottom 2%, Lean = next 5%), shown in the write-up's Horizons
   block, the hover card and a trade's snapshot (`hz`). The tier measurement against SPY (`layersInputAt`, `layersTierMeasure`,
-  `layersTierWord`: at least 500 cases and 52% before a hit rate is printed) is written and unit-tested; its nightly run and the options
-  feed are the redesign's step 2, each deploy its own OK (ruling H).**
+  `layersTierWord`: at least 500 cases and 52% before a hit rate is printed) RUNS IN THE BROWSER, in a background worker
+  (`scripts/layers-worker.js`: the same config.js, data.js and layers.js under the page's `?v` token, read off the layers.js tag by
+  `lyAssetQuery`; once per day's payload, every 5th session (`measure.stride`), the live result kept in `localStorage` `ly_measure_v1`
+  under its session and rules version; the server never scores; the DEMO measures its made-up numbers only when a write-up is first
+  opened, `lyMeasureWanted`, so a demo load starts no worker — at every load it cost the UI suite's slower WebKit scenarios their budgets), and the write-up's Horizons block prints each tier's record under its
+  row; the options feed is the redesign's step 2b, its deploy its own OK (ruling H).**
   → details: `specs/layers-heat-map/LAYERS_HEAT_MAP.md` (sections 4, 7 and 13)
 - **Trading signals** (owner 2026-11-17: INVEST's 10 AM "Trading this week" email as a panel, "keep a history of 1 year", no toggle to flip
   through days; `layersSignalHistory` / `layersSignalWeeks` in `scripts/layers.js`, the `sg*` block in `scripts/app.js`, `.sig-*` in
