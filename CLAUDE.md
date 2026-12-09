@@ -161,7 +161,15 @@ its topic file** — the reasoning behind each rule is there, not here.
   `lyAssetQuery`; once per day's payload, every 5th session (`measure.stride`), the live result kept in `localStorage` `ly_measure_v1`
   under its session and rules version; the server never scores; the DEMO measures its made-up numbers only when a write-up is first
   opened, `lyMeasureWanted`, so a demo load starts no worker — at every load it cost the UI suite's slower WebKit scenarios their budgets), and the write-up's Horizons block prints each tier's record under its
-  row; the options feed is the redesign's step 2b, its deploy its own OK (ruling H).**
+  row. **The options-market READINGS (step 2b, 2026-12-09): `desk-options`, a second anon-callable feed built like `desk-layers`
+  (one row a stock in `desk_feed_cache`, `options:y:<SYM>`, the gzipped body `options:body`), gathers each scored stock's Yahoo options
+  chain once a session (put/call, volume and open interest, premium, ATM implied volatility near and a month out, 5%-OTM skew, the ATM
+  straddle's expected move, unusual strikes, a 60-session ring) plus the ^VIX9D / ^VVIX / ^SKEW closes; the page decodes it
+  (`layersOptionsDecode`), reads today against the stock's own ring (`layersOptionsRead`) and prints an "Options market" block in
+  the write-up right after the Horizons (`lyOptionsBlock`; demo: `buildDemoOptions`, one stock MISSED), polled on its own clock
+  (`lyOptPoll`) behind its own switch `DESK_OPTIONS_LIVE` (`scripts/config.js`, OFF: the function is NOT deployed; its deploy is its own
+  OK, ruling H). READINGS ONLY: how they become points (the options lean) is a scoring rule and waits for its ruling, so `lyHzWeights`
+  still spreads the options weight over the other layers.**
   → details: `specs/layers-heat-map/LAYERS_HEAT_MAP.md` (sections 4, 7 and 13)
 - **Trading signals** (owner 2026-11-17: INVEST's 10 AM "Trading this week" email as a panel, "keep a history of 1 year", no toggle to flip
   through days; `layersSignalHistory` / `layersSignalWeeks` in `scripts/layers.js`, the `sg*` block in `scripts/app.js`, `.sig-*` in
@@ -286,6 +294,16 @@ its topic file** — the reasoning behind each rule is there, not here.
     370-session payload is the 2026-11-18 sweep's. Rollback = redeploy `supabase/functions/desk-layers/index.ts` as of `7352133^`
     (md5 `cf57df8b43b6c70a9c2f5098ca61531a`) with `verify_jwt` ON; the page reads a payload without `etfs` and shows ~9 months.
     → details: `specs/layers-heat-map/LAYERS_HEAT_MAP.md` (section 13)
+  - **`desk-options`** (the options-market readings, redesign step 2b, written 2026-12-09; `verify_jwt` ON like `desk-layers` when it
+    is deployed — **NOT DEPLOYED**, and the page never asks while `DESK_OPTIONS_LIVE` is false): the same time-boxed sweep in
+    `desk_feed_cache` (`options:y:<SYM>`, `options:idx`, `options:body`), its roster the single dollar-priced stocks `desk-layers` already
+    holds (`layers:y:` rows whose profile says EQUITY and USD) plus SPY and QQQ, three Yahoo chain requests a stock (the nearest
+    expiry, the one about two weeks out, the one about a month out; a crumb from Yahoo's cookie, kept in module memory) and three
+    index charts a day; a chain whose quote date is not the target session is MISSED (it had rolled on), never read as the close;
+    it serves the newest body as gzip bytes with `x-options-*` headers and scores nothing. Rollback once deployed = `DESK_OPTIONS_LIVE`
+    false (no deploy). Guarded by `tools/unit/desk-options.test.mjs` (parsers, readings, a whole sweep against a stubbed Yahoo and
+    store, the page's own decode of the body) and S82 / S83.
+    → details: `specs/layers-heat-map/LAYERS_HEAT_MAP.md` (sections 3, 4 and 13)
   - **Economy indicators** — `desk-econ` (anon-callable, like the public feeds): FRED
     base history for every row, plus U.S. Treasury's same-day par-yield RATE (a 3:30 pm ET snapshot) as a
     cross-checked tail on the 2Y/10Y/20Y rows — **ON since 2026-09-30** (owner request:

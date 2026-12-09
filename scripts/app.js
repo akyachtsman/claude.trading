@@ -11184,6 +11184,109 @@ function lyMeasureWords(cell, tier) {
   return 'hit rate not measured yet';
 }
 const lyNth = n => n === 1 ? 'every session' : 'every ' + n + (n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : n % 10 === 1 && n % 100 !== 11 ? 'st' : 'th') + ' session';
+
+/* ── the options market (redesign step 2b, ruling L, 2026-12-09): desk-options' READINGS, printed in a stock's write-up ──
+   The feed gathers each stock's chain once a session (the day's put/call, volume, ATM implied volatility, skew, the
+   ATM straddle's expected move, premium traded, unusual strikes, and a ring of its last 60 sessions); the page reads
+   today against the stock's own past (layersOptionsRead) and prints it. Nothing here scores: the options LEAN — how the
+   readings become points — is a scoring rule and waits for its ruling (rules file, section 4), so lyHzWeights keeps
+   spreading the options weight over the other layers. Its own poll (deskOptions), its own switch (DESK_OPTIONS_LIVE,
+   off until the owner's deploy), so a day the options feed is behind never holds the Strategies Chart back. */
+const LY_OPT_POLL_BEHIND_MS = 60_000, LY_OPT_POLL_CURRENT_MS = 30 * 60_000;
+let lyOpt = null, lyOptLive = { ok: false, answered: false, target: null, done: null, total: null }, lyOptTimer = 0, lyOptPolling = false;
+function lyOptStart(input) {
+  if (DESK.mode === 'demo') { lyOpt = buildDemoOptions(input); return; }
+  lyOpt = null;
+  if (DESK_OPTIONS_LIVE) lyOptPoll();
+}
+function lyOptSchedule(ms) {
+  clearTimeout(lyOptTimer);
+  lyOptTimer = setTimeout(() => {
+    if (document.hidden) document.addEventListener('visibilitychange', function back() {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', back);
+      lyOptPoll();
+    });
+    else lyOptPoll();
+  }, ms);
+}
+async function lyOptPoll() {
+  if (lyOptPolling) return;
+  lyOptPolling = true;
+  let r = null, fresh = false;
+  try { r = await deskOptions(); } catch (e) { r = null; }
+  lyOptPolling = false;
+  if (r && r.payload && (!lyOpt || lyOpt.asOf !== r.payload.asOf)) {
+    try { lyOpt = layersOptionsDecode(r.payload); fresh = true; } catch (e) { console.warn('Options: the feed did not decode', e && e.message); }
+  }
+  const was = lyOptLive.ok;
+  lyOptLive = { ok: !!r && !r.failed, answered: !!r, target: r ? r.target : lyOptLive.target, done: r ? r.done : null, total: r ? r.total : null };
+  if (fresh || was !== lyOptLive.ok) lyOptPaint();
+  const behind = !lyOptLive.ok || !lyOpt || (r.target && lyOpt.asOf < r.target);
+  lyOptSchedule(behind ? LY_OPT_POLL_BEHIND_MS : LY_OPT_POLL_CURRENT_MS);
+}
+/* A payload landing repaints what shows it: the not-yet list and an open write-up's Options market block, in place. */
+function lyOptPaint() {
+  renderLayersNotYet();
+  const body = document.getElementById('layersDetailBody'), old = body && lyDetailSt ? body.querySelector('.ly-options') : null;
+  if (old) old.replaceWith(lyOptionsBlock(lyDetailSt));
+}
+/* The feed's state in one sentence, for the not-yet list and a write-up with nothing to show. */
+function lyOptState() {
+  if (lyOpt) return null;
+  if (DESK.mode === 'demo') return 'the demo carries no options readings';
+  if (!DESK_OPTIONS_LIVE) return 'its feed (desk-options) is not connected yet';
+  if (!lyOptLive.answered) return 'its feed has not answered yet';
+  if (!lyOptLive.ok) return 'its feed is failing';
+  return 'its feed has not served a session yet' + (lyOptLive.target && lyOptLive.total ? ' (gathering ' + lyDay(lyOptLive.target) + ': ' + lyOptLive.done + ' of ' + lyOptLive.total + ')' : '');
+}
+const lyOptK = n => Number.isFinite(n) ? Math.round(n).toLocaleString('en-US') : '—';
+const lyOptMoney = v => !Number.isFinite(v) ? '—' : v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : v >= 1e3 ? '$' + Math.round(v / 1e3) + 'k' : fmtUsd(v);
+const lyOptPct = v => Number.isFinite(v) ? Math.round(v * 100) + '%' : '—';
+const lyOptX = v => Number.isFinite(v) ? (v >= 10 ? Math.round(v) : v.toFixed(1)) + '×' : null;
+function lyOptRow(b, label, value, note) {
+  const row = el('div', 'ly-optrow');
+  row.append(el('span', null, label), el('span', 'ly-num', value));
+  if (note) row.appendChild(el('span', 'ly-optnote', note));
+  b.appendChild(row);
+}
+function lyOptionsBlock(st) {
+  const b = el('div', 'ly-block ly-options');
+  const h = el('div', 'ly-layer-h');
+  h.append(el('h3', null, 'Options market'), el('span', 'ly-muted', 'Readings only: this layer scores nothing until its rule is ruled'));
+  b.appendChild(h);
+  const note = t => { b.appendChild(el('p', 'ly-muted ly-optstate', t)); return b; };
+  const state = lyOptState();
+  if (state) return note('No options readings: ' + state + '.');
+  const row = lyOpt.stocks.get(st.sym);
+  if (!row) return note('No options chain was gathered for ' + st.sym + ' on ' + lyDay(lyOpt.asOf) + '.');
+  if (row.missed) return note('Missed: ' + st.sym + '\'s chain had already rolled to the next session when the feed read it on ' + lyDay(lyOpt.asOf) + ', so there is no reading for that close.');
+  const o = layersOptionsRead(row, lyOpt.asOf);
+  const past = o.days >= 5 ? 'its last ' + Math.min(10, o.days) + ' sessions' : null;
+  lyOptRow(b, 'Put/call', o.pc == null ? '—' : o.pc.toFixed(2),
+    o.pc10 == null ? 'by volume; no average yet (' + o.days + ' past session' + (o.days === 1 ? '' : 's') + ' of history)' : 'by volume · ' + lyOptX(o.pcX) + ' the ' + o.pc10.toFixed(2) + ' average of ' + past);
+  lyOptRow(b, 'Volume', lyOptK(o.vol) + ' contracts', 'calls ' + lyOptK(row.read.cv) + ' · puts ' + lyOptK(row.read.pv) + (o.vol10 == null ? '' : ' · ' + lyOptX(o.volX) + ' the ' + lyOptK(o.vol10) + ' average of ' + past));
+  lyOptRow(b, 'Expected move', o.move == null ? '—' : '±' + o.move.toFixed(1) + '%',
+    o.move == null ? 'no at-the-money straddle to read' : 'by ' + lyDay(o.moveExp) + (o.moveDays != null ? ' (' + o.moveDays + ' days)' : '') + ', the at-the-money straddle\'s price');
+  lyOptRow(b, 'Implied volatility', lyOptPct(o.iv), (o.iv == null ? 'no near expiry to read' : 'at the money, about two weeks out')
+    + (o.ivPct == null ? '' : ' · ' + o.ivPct + 'th percentile of its last ' + o.days + ' sessions') + (o.ivM == null ? '' : ' · about a month out ' + lyOptPct(o.ivM)));
+  lyOptRow(b, 'Skew', o.skew == null ? '—' : (o.skew > 0 ? '+' : o.skew < 0 ? '−' : '') + Math.abs(o.skew).toFixed(1) + ' pts',
+    o.skew == null ? 'no 5%-out-of-the-money pair to read' : o.skew > 0 ? '5%-out-of-the-money puts priced over calls (downside protection bid)' : o.skew < 0 ? '5%-out-of-the-money calls priced over puts (upside bid)' : 'puts and calls priced alike');
+  lyOptRow(b, 'Premium traded', lyOptMoney(o.cp + o.pp), 'calls ' + lyOptMoney(o.cp) + ' · puts ' + lyOptMoney(o.pp));
+  const un = el('div', 'ly-optrow');
+  un.append(el('span', null, 'Unusual strikes'), el('span', 'ly-num', o.un.length ? String(o.un.length) : 'none'));
+  if (o.un.length) {
+    const ul = el('ul', 'ly-unusual');
+    o.un.forEach(u => ul.appendChild(el('li', null, (u.t === 'C' ? 'CALL ' : 'PUT ') + u.k + ' ' + lyDay(u.e) + ' · ' + lyOptK(u.v) + ' traded vs ' + lyOptK(u.oi) + ' open · ' + lyOptMoney(u.pm) + ' · ' + (u.ask === true ? 'at the ask' : u.ask === false ? 'at or under the mid' : 'side unknown'))));
+    un.appendChild(ul);
+  } else un.appendChild(el('span', 'ly-optnote', 'no strike traded 500+ contracts at 3× its open interest for $250k+ today'));
+  b.appendChild(un);
+  const idx = Object.entries(lyOpt.idx || {}).map(([k, a]) => a.length ? k.replace('^', '') + ' ' + a[a.length - 1].v : null).filter(Boolean);
+  b.appendChild(el('p', 'ly-muted', 'Read from ' + lyOptK(o.n) + ' contracts across ' + o.exps.length + ' expir' + (o.exps.length === 1 ? 'y' : 'ies') + ' at the close of ' + lyDay(lyOpt.asOf)
+    + (lyData && lyOpt.asOf !== lyData.asOf ? ' (the Strategies Chart is scored on ' + lyDay(lyData.asOf) + ')' : '') + (idx.length ? ' · market: ' + idx.join(' · ') : '')
+    + (lyOpt.source === 'demo' ? ' · demo: made-up numbers' : '') + '.'));
+  return b;
+}
 const lyState = { mode: 'lean', view: 'tiles', sort: 'vd', dir: -1, sec: -1, q: '', sig: false, wl: 'all', card: null, hover: true };
 let lyWired = false;
 let lyLeftObs = null;
@@ -11641,7 +11744,9 @@ function renderLayersNotYet() {
     const thin = M.order.reduce((k, h) => k + [-2, -1, 1, 2].filter(t => !m.per[h][t] || m.per[h][t].n < M.measure.minCases).length, 0);
     if (thin) add('Hit rates under ' + M.measure.minCases + ' cases (' + thin + ' of the 16 Likely and Lean cells) read "not enough history": the feed keeps about a year of sessions and the measurement cuts it ' + lyNth(m.stride) + ' (' + m.cuts + ' cuts), so the long horizons have few cases until a deeper history is pulled (the redesign\'s later step).');
   }
-  add('The options market layer is reserved and its weight is spread over the others until its feed exists.');
+  { const st = lyOptState();
+    add('The options market layer scores nothing yet: how its readings become points is a scoring rule awaiting its ruling (ruling L), so its weight is spread over the other layers. '
+      + (st ? 'No readings: ' + st + '.' : 'Readings for ' + lyOpt.n + ' stocks at the close of ' + lyDay(lyOpt.asOf) + (lyOpt.missed ? ' (' + lyOpt.missed + ' missed)' : '') + ' are in each stock\'s write-up.')); }
   const ex = lyData.excluded;
   if (ex.length) add('Left out: ' + ex.map(e => e.sym + ' (' + e.why + ')').join(', ') + '. The letters are built for single stocks priced in dollars with at least ' + LAYERS_RULES.minSessions + ' sessions of history.');
   add('Every Nasdaq and Dow stock outside the S&P 500 (the owner\'s "not now, but later").');
@@ -12017,6 +12122,7 @@ function startLayers() {
        feed is switched on (DESK_LAYERS_LIVE, on since the owner's deploy of 2026-11-14). */
     sec.hidden = true;
     if (DESK_LAYERS_LIVE) lyLivePoll();
+    lyOptStart(null);   /* the options readings: their own feed and switch (step 2b) */
     return;
   }
   sec.hidden = false;
@@ -12026,6 +12132,7 @@ function startLayers() {
     const input = buildDemoLayersInput(new Date());
     lyData = layersScore(input);
     lySetInput(input);   /* the tier hit rates are measured when a write-up first opens (lyMeasureWanted) */
+    lyOptStart(input);   /* the demo's made-up options readings (step 2b) */
     const lamp = document.getElementById('layersLamp'), stamp = document.getElementById('layersStamp');
     if (lamp) { lamp.className = 'lamp lamp--demo'; lamp.textContent = 'Demo'; }
     if (stamp) stamp.textContent = 'Demo data · close of ' + lyDay(lyData.asOf);
@@ -12355,6 +12462,7 @@ function openLayersDetail(st, opener) {
   }
   body.appendChild(vb);
   body.appendChild(lyHorizonBlock(st));
+  body.appendChild(lyOptionsBlock(st));
   const rd = el('div', 'ly-block ly-read');
   lyReadText(st).forEach(t => rd.appendChild(el('p', null, t)));
   body.appendChild(rd);
