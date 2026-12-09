@@ -1,6 +1,6 @@
 # Layers Heat Map: the rules in one file
 
-Status: layout and design rulings approved for the build on 2026-11-13. The scoring is still a DRAFT (section 8). Live on real data since 2026-11-14 (steps 1–3, section 13); the made-up data is the demo page only. Last change: 2026-11-17 (section 12).
+Status: layout and design rulings approved for the build on 2026-11-13. The scoring is still a DRAFT (section 8). Live on real data since 2026-11-14 (steps 1–3, section 13); the made-up data is the demo page only. Rules v21 since 2026-12-09: the timing hold-back is dropped and every stock carries a horizon score and tier for 1 week, 1 month, 3 months and 6 months (owner rulings I to L, section 7; the redesign's step 1). Last change: 2026-12-09 (section 12).
 The master copy is this file, `specs/layers-heat-map/LAYERS_HEAT_MAP.md` in claude.trading. The rules were written in project INVEST; the panel is built and kept by project code.TRADE.
 
 ## 0. How this file is used
@@ -146,11 +146,44 @@ Daily stochastic (14-3-3), 3 points:
 ### K. Strength (10)
 Change in the stock (adjusted close) minus the change in the benchmark: against its sector fund over 63 sessions (3 points) and 5 sessions (2), and against the S&P 500 over 63 sessions (3) and 5 sessions (2). Ahead scores for BUY, behind for SELL.
 
-### Lean, verdict and the timing hold-back
-- Lean = BUY score minus SELL score. Lean sets the colour and the verdict.
-- Strong BUY at +25 or more. Leans BUY from +10. No edge today between. Leans SELL from -10. Strong SELL at -25 or less. These cut-offs are a first guess and are not tested.
-- Timing hold-back (the owner's rule): while the daily stochastic is over 80, a Strong BUY is shown as Leans BUY. While it is under 20, a Strong SELL is shown as Leans SELL. The lean number itself is not changed. A ring marks a held-back stock. OPEN QUESTION 2.
+### Lean and verdict (the timing hold-back is DROPPED, ruling I)
+- Lean = BUY score minus SELL score (called the **bias** on the panel). Lean sets the colour and the verdict.
+- Strong BUY at +25 or more. Mild BUY from +10. No edge today between. Mild SELL from -10. Strong SELL at -25 or less. These cut-offs are a first guess and are not tested.
+- The timing hold-back (while the daily stochastic was over 80 a Strong BUY was shown as Mild BUY, under 20 a Strong SELL as Mild SELL, with a ring on the stock) was dropped by the owner on 2026-12-09 (ruling I): the 2026-12-08 backtest found the held-back Strong BUYs did BETTER than the shown ones (21 sessions: +1.28 points over the S&P 500 held, −0.14 shown). The daily stochastic is still read (letter J's 3 timing points, the Timing line of the write-up and the flag beside the ticker); it no longer changes a verdict. Open question 2 is closed by it.
 - Sorting by verdict lists Strong BUY first, then by lean within each verdict.
+
+### Horizon scores and tiers (owner rulings J and K, 2026-12-09; rules v21)
+The daily BUY and SELL scores answer "is today the right time?". The horizons answer "where does this stock rank for the weeks ahead?" with the SAME letters, weighed differently for each horizon, and a tier that is a rank, not a promise. Nothing here changes a letter's reading or the daily scores.
+
+Four horizons: **1 week** (5 sessions), **1 month** (21), **3 months** (63), **6 months** (126).
+
+Each horizon's score is −100 to +100 (one decimal) = Σ layer weight × that layer's lean, where every lean is −1 to +1:
+- Macro lean = (A + B + C + D BUY points − SELL points) / 25.
+- Sector lean = (E + F BUY − SELL) / 15.
+- Stock lean = Σ over G to K of split[letter] / 100 × (BUY − SELL) / max[letter], plus split[signal] / 100 × the week's rule 3 sign (+1 a rule 3 BUY, −1 a rule 3 SELL, 0 neither or both; rules 1 and 2 are left out, too few cases to measure).
+- Options lean: RESERVED for the options-market layer (ruling L). Until its feed serves, its weight is spread over stock, sector and macro in proportion, so the three still sum to 100 and no layer is quietly over-weighted.
+
+Layer weights, in percent (stock / options / sector / macro):
+
+| Horizon | Stock | Options | Sector | Macro |
+|---|---|---|---|---|
+| 1 week | 45 | 30 | 20 | 5 |
+| 1 month | 45 | 20 | 25 | 10 |
+| 3 months | 45 | 10 | 30 | 15 |
+| 6 months | 40 | 5 | 35 | 20 |
+
+The stock layer's split, in percent (sums to 100 a row). **G, H and K are ZERO at 1 week and 1 month** (ruling J): the backtest found moving averages, volume and strength NEGATIVE at every horizon; they keep half their daily share at 3 and 6 months, where the owner wants the trend read to count, under review once the measurement is in.
+
+| Horizon | G averages | H volume | I streak | J stochastic | K strength | Rule 3 signal |
+|---|---|---|---|---|---|---|
+| 1 week | 0 | 0 | 10 | 70 | 0 | 20 |
+| 1 month | 0 | 0 | 10 | 60 | 0 | 30 |
+| 3 months | 17 | 8 | 5 | 42 | 8 | 20 |
+| 6 months | 17 | 8 | 7 | 45 | 8 | 15 |
+
+Tiers (ruling K) are RANKS across the scored stocks at each horizon, and only on the score's own side of zero: **Likely up** = the top 2% of scores (rounded up to a whole stock) with a positive score; **Lean up** = the next 5%; the mirror below zero gives **Lean down** and **Likely down**; every other stock is a **Toss-up**. Ties break by ticker. With 560 stocks that is 12 Likely and 28 Lean a side.
+
+The measurement (ruling K, honesty): the same scorer is run on past sessions (`layersTierMeasure`: every price series cut to the session, the monthly rows to that month) and, per horizon and tier, counts the cases, the hits (beating the S&P 500 for an up tier or a toss-up, lagging it for a down tier, on the adjusted close) and the average excess in points. A tier's record is printed beside it ONLY once it rests on at least 500 cases, and reads "no measured edge" under a 52% hit rate; before that it says "not enough history". Known look-ahead, stated not hidden: a monthly FRED row is dated by the month it describes, so a past cut sees it a few weeks before the market did (letter C is 8 of 100). The full-history measurement of a live payload takes about a minute in Node, so it belongs to the nightly step (step 2, section 13), never to a page load; the page shows the tiers as ranks, and says the hit rates are not in yet, until then. Weights and splits are the owner's starting values (ruling J) to be revisited by ruling, each quarter at most, with the measurement in hand; a change is a new issue of this file.
 
 ### Flags (no points; shown beside the ticker and in the write-up)
 - L Earnings: the stock reports soon. Not connected yet.
@@ -207,7 +240,7 @@ Filter row: search by ticker or name; sector; watchlist (all stocks, S&P 500 onl
 
 Table: one row per stock. Columns: Stock (ticker, signal dot, flags beside the ticker, company name under it), Verdict, Bias, BUY, SELL, Sector, then G, H, I, J, K. Sector (owner, 2026-11-17: "I wanted to display the weight and abbreviate the name") sits right before G: the sector's short name (Tech, Comm, Disc, Stap, Hlth, Fin, Ind, Enrg, Util, RE, Mat) over its E + F reading in the colour view showing (the bias, or BUY or SELL points, of 15), coloured like a letter cell; hover shows its E and F readings; it sorts by that number. No flags column and no A to D columns (they live in the ledger). Every header sorts.
 
-Tiles view (the opening view; "the rows are for testing"): the stocks are tiles grouped by sector, each group headed by its sector's name, its count and its E + F reading ("Sector B 9 · S 3 of 15", coloured, hover for the readings), in the right half like the table, each tile shows the ticker and the number for the chosen colour view, with a ring for a held-back verdict and a dot for a signal.
+Tiles view (the opening view; "the rows are for testing"): the stocks are tiles grouped by sector, each group headed by its sector's name, its count and its E + F reading ("Sector B 9 · S 3 of 15", coloured, hover for the readings), in the right half like the table, each tile shows the ticker and the number for the chosen colour view, with a dot for a signal (the ring for a held-back verdict went with the hold-back, ruling I).
 
 The Hover switch (on by default, remembered on the device) turns every hover-over display on or off: the readings on tiles, cells and ledger boxes, and the notes. With it off, the notes still open on a click and a stock still opens its write-up.
 
@@ -259,6 +292,13 @@ Owner's rulings for the build (answered 2026-11-13 7:28 AM PT: "Let's proceed wi
 - G. Scope: funds, indexes and non-S&P Nasdaq and Dow stocks are left out for now, and the panel says so.
 - H. Data: a new daily feed is accepted in principle. code.TRADE shows the owner its plan and gets his approval before any deploy or database change. The Fear & Greed history may come from the community file, marked stale if it stops updating.
 
+Owner's rulings on the redesign (answered 2026-12-09, "Yes to all" to code.TRADE's three recommendations after the 2026-12-08 deep analysis and backtest; the proposal doc and the backtest findings are in that thread's record):
+- I. The timing hold-back is DROPPED. The verdict is the lean itself. The daily stochastic stays as a reading (letter J, the Timing line, the flag).
+- J. Horizon scores for 1 week, 1 month, 3 months and 6 months are built from the same letters with the layer weights and letter splits of section 4 (stock / options / sector / macro: 1W 45/30/20/5, 1M 45/20/25/10, 3M 45/10/30/15, 6M 40/5/35/20; G, H and K zero at 1 week and 1 month). These are starting values, revisited by ruling with the measurement in hand.
+- K. Tiers are ranks (Likely = top or bottom 2%, Lean = the next 5%, the rest a toss-up), each with its measured hit rate against the S&P 500 printed beside it once it rests on 500 cases and clears 52%; "not enough history" or "no measured edge" otherwise. Never a likelihood without a measurement behind it.
+- L. The redesign's shape: one panel with three decks (Picks, Weather, Stock card), a horizon switch and a Stocks / Options mode. The options-market layer is accepted in principle through a new nightly feed on the allowed Yahoo host (per-contract volume, open interest, implied volatility: put/call against its own 10-day average, unusual strikes, ATM IV and skew, the straddle's expected move); its deploy, like every deploy (ruling H), gets its own OK when it is ready. Options mode: an expiry 7 to 14 sessions out, the target half the expected move. The Trading signals panel stays as it is. A deeper history pull (10 years, for the measurement) is accepted once step 2 is live. Steps: 0 these rulings, 1 the scorer and the measurement (this issue), 2 the nightly measurement row and the options feed, 3 the decks on the demo page then live, 4 tests.
+- Hand-over to INVEST: INVEST owns the scoring and tries each change in its simulation; code.TRADE sends it these rulings by mailbox and writes INVEST's counter-proposals, if any, into this file as a new issue (section 0). A ruling of the owner's stands until he changes it.
+
 With these rulings, rows 1, 9, 10 and 12 of the table above (the visible-label part of 12) are settled as exceptions. Every other row is still to be fixed in the build.
 
 How the build meets ruling D (agreed 2026-11-13): the house table and dialog styles carry `overscroll-behavior`, which the dashboard bans, so this panel uses the dashboard's own table and its shared dialog opener. Nothing visible changes; it is noted in DESIGN-GAPS.md.
@@ -268,7 +308,7 @@ Hand-typed inputs (agreed 2026-11-13): the app shows real data or nothing, so th
 ## 8. Open questions (INVEST, for the owner)
 
 1. Jobs: scored the test's way (weak jobs help a BUY) or the usual way?
-2. The hard 80 and 20 lines in the timing hold-back, or a gradual rule (a penalty that grows above 65, mirrored under 35)?
+2. CLOSED 2026-12-09 (ruling I): the timing hold-back is dropped, so neither the hard lines nor a gradual rule applies.
 3. Should "the right time" also need rule 1, 2 or 3 to have fired? Today several energy stocks show Strong BUY in the week a rule 3 SELL fired.
 4. Keep the Labels box or drop it?
 
@@ -290,7 +330,9 @@ Questions 5 to 7 (rule 3 crossings, written rules 1 and 2, the phone ledger) wer
 - Unemployment higher than three months earlier: +1.9% over 20 sessions against +1.1% when lower (about 70 monthly reports, a thin test).
 - The scores were tested only on days a rule fired. For a stock with no signal the score is an untested ranking. The best SELL settings were about a coin flip.
 
-What rests on the owner's judgement, not on a test: the timing hold-back, the verdict cut-offs, and the points given to each letter.
+What rests on the owner's judgement, not on a test: the verdict cut-offs, the points given to each letter, and the horizon weights and splits (starting values, ruling J).
+
+The 2026-12-08 backtest (code.TRADE, the live `desk-layers` payload replayed through `layersScore` over 235 start dates, Dec 2025 to Nov 2026, 130,480 stock-days, excess over SPY): the daily verdict tiers had NO edge at 1 week or 1 month (Strong BUY 5 sessions −0.38 points, 46% beat); at 6 months Strong BUY averaged +6.27 but only 46% beat; sector E+F was the strongest reading at every horizon (information coefficient ×100: +6.9 at 21 sessions, +16.9 at 126); a low 13-week %K helped (0–20 bucket +1.1 at 21, +3.3 at 126; 80–100 −2.3 at 126); letter J positive; letters G, H and K negative at every horizon; the hold-back was counterproductive (held Strong BUY 21 sessions +1.28 against −0.14 shown); rule 3 BUY (953 cases) best at 21 sessions +1.06 (55%). One year of data, so the measurement of section 4's tiers replaces it as history builds.
 
 ## 11. Cautions shown on the panel
 
@@ -300,6 +342,7 @@ What rests on the owner's judgement, not on a test: the timing hold-back, the ve
 
 ## 12. Changes
 
+- 2026-12-09, code.TRADE, the owner's "Yes to all" on code.TRADE's three recommendations after the 2026-12-08 deep analysis (rulings I to L, section 7): **rules v21**. The timing hold-back is dropped (section 4; the lean is the verdict, the ring is gone from tiles and table, the daily stochastic stays a reading). Every stock carries a **horizon score and tier** for 1 week, 1 month, 3 months and 6 months (section 4, Horizon scores and tiers: layer weights, letter splits with G, H and K at zero for 1 week and 1 month, rank tiers), shown in the write-up's Horizons block and the hover card, recorded in a simulated trade's snapshot; the tier measurement against the S&P 500 (`layersTierMeasure`, `layersTierWord`) is written and unit-tested, its nightly run and the options feed are step 2. Open question 2 closed; section 10 carries the backtest. Sent to INVEST's mailbox the same day for its counter-proposals. Page and rules only: no migration, no deploy.
 - 2026-12-08, code.TRADE, the owner's ask (after the forty readings behind a one-week BUY or SELL were listed: "Can the above be displayed as a hover over to support the rating in each of the pertinent display boxes?", then "proceed"): every rating box's hover card now carries the readings with their points AND a picture of the series the rule read (section 6); the one card also serves the Trading signals rows and the Simulated trade rows. The pictures are pure data from `layersPic*` in `scripts/layers.js`, drawn by `lyPicSvg` in `scripts/app.js`; the card moved out of the Strategies Chart's section so the other two panels can show it (it is hidden in live until the feed answers). Section 6 and ruling 15's status updated. Codex's three findings on the PR (a tap's focus or a dialog's returned focus drew the card on a touch screen; a short window clipped a card in silence; a trade card headed by the snapshot's session rather than its opening time) fixed in the same PR, section 6. Page only: no scoring rule or number changed, no migration, no deploy.
 - 2026-11-17, code.TRADE, the owner's asks ("every stock has its own sector, and it's not shared with other stocks", "Shouldn't sector have a value or weight? And should it be next to G?", "I wanted to display the weight and abbreviate the name", then "yes" to the plan; and "I don't like the word lean"): the eleven sector boxes left the ledger, whose half is now a fixed 236 pixels (A to D and Labels one a row); a Sector column right before G carries each stock's sector, its short name over its E + F reading, sortable; each Tiles heading carries the same reading; the sector dropdown is the only sector filter. The BUY score minus the SELL score is now called the **bias**, and the verdicts Leans BUY / Leans SELL are Mild BUY / Mild SELL (a simulated trade saved earlier reads in the new words). Section 1, 5 and 6 updated. Layout and words only: no scoring rule or number changed.
 - 2026-11-17, code.TRADE, the owner's ask (relayed by INVEST, then confirmed with a screenshot of INVEST's 10 AM email: "basically, I'm asking for this email is to be another panel"): a **Trading signals** panel under the Strategies Chart row lists rules 1 to 3 (section 4, Rule signals) for every session of the last year, newest week first, a week drawn as the email reads it. It runs the SAME `layersRuleAt` over the same feed, so it and the Strategies Chart's dots cannot disagree; it adds the watchlist ETFs, which the scorer still leaves out. For a full year the feed keeps 370 sessions instead of 300 and sends the watchlist ETFs' bars (`desk-layers` v2, section 13; built, deployed only on the owner's OK). No scoring rule changed.
@@ -326,9 +369,11 @@ Where each part of this file lives in claude.trading. Changing a number here mea
 
 | Part | Where | What it holds |
 |---|---|---|
-| Every point value, cut-off, verdict line, hold-back line and colour divisor | `scripts/layers.js`, `LAYERS_RULES` (stamped `v20`) | ONE frozen table; a new issue of the rules is an edit to it and its tests, nothing else |
-| The scoring (A to K, the lean, the verdict, the hold-back, the flags, rules 1 to 3) | `scripts/layers.js`, `layersScore` | runs in the visitor's browser, on the dashboard's own `stochSeries` (92-15-15 and 14-3-3), never the charts' dashed partial line |
-| The made-up data | `scripts/layers.js`, `buildDemoLayersInput` | generic large caps and invented tickers, never a holding; every signal kind, a held-back verdict and all five verdicts appear |
+| Every point value, cut-off, verdict line, horizon weight and split, tier cut, measurement floor and colour divisor | `scripts/layers.js`, `LAYERS_RULES` (stamped `v21`) | ONE frozen table; a new issue of the rules is an edit to it and its tests, nothing else |
+| The scoring (A to K, the lean, the verdict, the flags, rules 1 to 3) | `scripts/layers.js`, `layersScore` | runs in the visitor's browser, on the dashboard's own `stochSeries` (92-15-15 and 14-3-3), never the charts' dashed partial line |
+| The horizon scores and tiers (2026-12-09) | `scripts/layers.js` (`layersHorizons`, `lyHzWeights`, `lyHzSignal`, `LAYERS_TIER_WORDS`), `scripts/app.js` (`lyHorizonBlock`, `lyHzLine`; `simSnapshot`'s `hz`) | `layersScore` calls it last; `hz[h] = { score, tier, layers }` on every stock, `horizons` on the result |
+| The tier measurement (2026-12-09) | `scripts/layers.js` (`layersInputAt`, `lyCutSeries`, `layersTierMeasure`, `layersTierWord`) | the same scorer on past sessions; written and unit-tested, run by the nightly step (step 2 of the redesign), not by the page |
+| The made-up data | `scripts/layers.js`, `buildDemoLayersInput` | generic large caps and invented tickers, never a holding; every signal kind, every tier and all five verdicts appear |
 | The panel and the write-up | `index.html` (`#layersPanel`, `#layersDetailBackdrop`), `scripts/app.js` (`startLayers`, `renderLayers`, `openLayersDetail`), `styles/layout.css` (`.ly-*`) | the write-up opens through the dashboard's `openModal` (ruling E); the table and dialog are the dashboard's own (ruling D) |
 | Tests | `tools/unit/layers.test.mjs` (a worked example for every letter, the rules, the verdicts, the colour pairs); the browser scenario S82 in `.github/scripts/ui-tests/tests/app.spec.js` | run by CI on every pull request |
 | The hover cards' pictures (2026-12-08) | `scripts/layers.js` (`layersPicLetter`, `layersPicOuter`, `layersPicSector`, `layersPicSignal`, `layersPicSince`, `layersIndexOn`, `layersRuleWords`), `scripts/app.js` (`lyPicSvg`, `lyTipSignal`, `lyTipSim`, `lyHoverOn`), `index.html` (`#layersTip` in its own `.ly-scope` wrapper after the row), `styles/layout.css` (`.ly-pic`), `specs/strategies-evidence-card/` | pure data, drawn in the browser from the bars already scored; unit tests + S82 / S85 / S86 |

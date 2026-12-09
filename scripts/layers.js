@@ -1,8 +1,11 @@
 /* Layers Heat Map — the SCORER (owner rulings A–H, 2026-11-13). The rules are INVEST's and live in ONE file,
    specs/layers-heat-map/LAYERS_HEAT_MAP.md (section 4); this file only carries them out. Every point value, cut-off,
-   verdict line, hold-back line and colour divisor is in LAYERS_RULES below, so a new issue of the rules is an edit to
-   that table and its tests (tools/unit/layers.test.mjs), nothing else. Never change a rule here on your own: a rule
-   change comes from INVEST and is logged in the master file's section 12.
+   verdict line, horizon weight, tier cut and colour divisor is in LAYERS_RULES below, so a new issue of the rules is an
+   edit to that table and its tests (tools/unit/layers.test.mjs), nothing else. Never change a rule here on your own: a
+   rule change comes from INVEST, or from the owner (section 7), and is logged in the master file's section 12.
+   v21 (owner rulings I to L, 2026-12-09): the timing hold-back is gone, and every stock also carries a score and a tier
+   for four horizons (1 week, 1 month, 3 months, 6 months) built from the same letters with weights of their own
+   (layersHorizons), measured against the S&P 500 by layersTierMeasure.
 
    Plain functions, no DOM: app.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -18,7 +21,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v20',                 /* the rules file version these numbers come from */
+  version: 'v21',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -64,7 +67,35 @@ const LAYERS_RULES = Object.freeze({
     daily: { high: 80, low: 20, extremeWith: 3, extremeAgainst: 2, mid: 1 },
   },
   K: { parts: [['its sector', 'sector', 63, 3], ['its sector', 'sector', 5, 2], ['the S&P 500', 'sp500', 63, 3], ['the S&P 500', 'sp500', 5, 2]] },
-  verdict: { strong: 25, leans: 10 },          /* the hold-back caps a held verdict at strong − 1 */
+  verdict: { strong: 25, leans: 10 },          /* the daily verdict; the hold-back that capped it was dropped (ruling I, 2026-12-09) */
+  /* Horizon scores and tiers (owner rulings J and K, 2026-12-09; the rules file's section 4). Each horizon's score is a
+     weighted sum of three leans in −1…+1 (macro A–D, sector E+F, the stock's own letters plus the week's rule 3 signal),
+     the layer weights in `layers` (the `options` share is RESERVED for the options feed and, until it serves, is spread
+     over the other three in proportion by lyHzWeights) and the stock's letter split in `stock` (G, H and K are ZERO at
+     1 week and 1 month: the backtest found them negative there; `signal` is rule 3's share). A tier is a RANK across the
+     scored stocks: Likely = the top (or bottom) `tiers.likely` share, Lean = the next `tiers.lean`, only on the score's
+     own side of zero. `measure` is the honesty floor for a tier's hit rate: under `minCases` cases it is "not enough
+     history", under `minBeat` percent "no measured edge". */
+  horizons: {
+    order: ['w1', 'm1', 'm3', 'm6'],
+    names: { w1: '1 week', m1: '1 month', m3: '3 months', m6: '6 months' },
+    short: { w1: '1W', m1: '1M', m3: '3M', m6: '6M' },
+    sessions: { w1: 5, m1: 21, m3: 63, m6: 126 },
+    layers: {
+      w1: { stock: 45, options: 30, sector: 20, macro: 5 },
+      m1: { stock: 45, options: 20, sector: 25, macro: 10 },
+      m3: { stock: 45, options: 10, sector: 30, macro: 15 },
+      m6: { stock: 40, options: 5, sector: 35, macro: 20 },
+    },
+    stock: {
+      w1: { G: 0, H: 0, I: 10, J: 70, K: 0, signal: 20 },
+      m1: { G: 0, H: 0, I: 10, J: 60, K: 0, signal: 30 },
+      m3: { G: 17, H: 8, I: 5, J: 42, K: 8, signal: 20 },
+      m6: { G: 17, H: 8, I: 7, J: 45, K: 8, signal: 15 },
+    },
+    tiers: { likely: 0.02, lean: 0.05 },
+    measure: { minCases: 500, minBeat: 52 },
+  },
   colour: { lean: 42, pointsBase: 15, pointsSpan: 60, sectorMax: 15 },
   flags: { thinDollars: 10e6, thinSessions: 20, panicVix: 30 },
   rules: {
@@ -132,12 +163,9 @@ function layersBand(lean, R = LAYERS_RULES) {
   const v = R.verdict;
   return lean >= v.strong ? 2 : lean >= v.leans ? 1 : lean > -v.leans ? 0 : lean > -v.strong ? -1 : -2;
 }
-/* The timing hold-back (owner's rule, OPEN QUESTION 2): while the daily stochastic is over 80 a Strong BUY is SHOWN as
-   Mild BUY, under 20 a Strong SELL as Mild SELL. The lean itself never changes; `eff` is the lean the verdict and colour use. */
-function layersHeld(lean, tm, R = LAYERS_RULES) {
-  const cap = R.verdict.strong - 1;
-  return tm === 'peak' ? Math.min(lean, cap) : tm === 'trough' ? Math.max(lean, -cap) : lean;
-}
+/* The timing hold-back (a Strong BUY shown as Mild while the daily stochastic was over 80, the mirror for a SELL) was
+   DROPPED by the owner on 2026-12-09 (ruling I): the backtest found it counterproductive. `eff` now equals `lean` and
+   `held` is always false; both names stay because the page and the saved simulated trades read them. */
 
 /* ── the outer letters A to D, the same for every stock ──────────────────── */
 function layersOuter(input, breadth, R = LAYERS_RULES) {
@@ -790,19 +818,141 @@ function layersScore(input, R = LAYERS_RULES) {
     const g = { G, H, I, J, K };
     const sl = G.L + H.L + I.L + J.L + K.L, ss = G.S + H.S + I.S + J.S + K.S;
     const L = outL + sec.E.L + sec.F.L + sl, S = outS + sec.E.S + sec.F.S + ss, lean = L - S;
-    const eff = layersHeld(lean, J.tm, R);
+    const eff = lean;                                            /* no hold-back since v21 (ruling I) */
     let dv = 0, dvn = 0;
     for (let j = Math.max(0, i - R.flags.thinSessions + 1); j <= i; j++) { const x = lyNum(c[j]) * lyNum(b.v[j]); if (Number.isFinite(x)) { dv += x; dvn++; } }
     dv = dvn ? dv / dvn : NaN;
     return {
       sym: s.sym, name: s.name || s.sym, sec: r.sec, sub: s.sub || '', sp: !!s.sp,
       px: lyNum(c[i]), chg: lyPct(lyNum(c[i]), lyNum(c[i - 1])),
-      L, S, sl, ss, lean, eff, held: eff !== lean, tm: J.tm, dk: J.dk, k: J.k,
+      L, S, sl, ss, lean, eff, held: false, tm: J.tm, dk: J.dk, k: J.k,
       g, sig: layersSignals(b, wk, asOf, R), dv, thin: Number.isFinite(dv) && dv < R.flags.thinDollars,
       bars: b, wk, dl,
     };
   });
-  return { asOf, source: input.source || '', version: R.version, outer, sectors, stocks, excluded, breadth };
+  return layersHorizons({ asOf, source: input.source || '', version: R.version, outer, sectors, stocks, excluded, breadth }, R);
+}
+
+/* ── horizon scores and tiers (owner rulings J and K, 2026-12-09) ─────────── */
+const LAYERS_TIER_WORDS = { 2: 'Likely up', 1: 'Lean up', 0: 'Toss-up', '-1': 'Lean down', '-2': 'Likely down' };
+/* The layer weights of a horizon in percent. Until the options feed serves (`haveOptions`), its share is spread over
+   stock, sector and macro in proportion, so the three still sum to 100 and no layer is quietly over-weighted. */
+function lyHzWeights(h, R = LAYERS_RULES, haveOptions = false) {
+  const w = R.horizons.layers[h];
+  if (haveOptions) return { stock: w.stock, options: w.options, sector: w.sector, macro: w.macro };
+  const rest = 100 - w.options;
+  return { stock: w.stock * 100 / rest, options: 0, sector: w.sector * 100 / rest, macro: w.macro * 100 / rest };
+}
+/* The week's rule 3 reading of a stock as a sign: +1 for a BUY, −1 for a SELL, 0 for neither or both. Rules 1 and 2
+   are left out (too few cases to measure). */
+function lyHzSignal(sig) {
+  let s = 0;
+  for (const g of sig || []) { if (g[0] === 'Rule 3 BUY') s += 1; else if (g[0] === 'Rule 3 SELL') s -= 1; }
+  return Math.sign(s);
+}
+/* Adds `hz[h] = { score, tier, layers }` to every scored stock and `horizons` to the result. score is −100…+100 (one
+   decimal): Σ layer weight × that layer's lean in −1…+1. The macro lean is (A+B+C+D BUY − SELL) / 25, the sector lean
+   (E+F BUY − SELL) / 15, the stock lean Σ split[k]/100 × (BUY − SELL)/max[k] over G–K plus split.signal/100 × the rule 3
+   sign. Tiers are ranks: the top ceil(likely × n) scores with score > 0 are 2 (Likely up), the next ceil(lean × n) are 1
+   (Lean up); the mirror below zero gives −2 and −1; everything else 0. Ties break by ticker so the ranking is stable. */
+function layersHorizons(scored, R = LAYERS_RULES, haveOptions = false) {
+  const H = R.horizons, outer = scored.outer, stocks = scored.stocks, n = stocks.length;
+  const macroMax = ['A', 'B', 'C', 'D'].reduce((s, k) => s + R.max[k], 0), secMax = R.max.E + R.max.F;
+  const macroLean = ['A', 'B', 'C', 'D'].reduce((s, k) => s + outer[k].L - outer[k].S, 0) / macroMax;
+  const nLikely = Math.ceil(n * H.tiers.likely), nLean = Math.ceil(n * H.tiers.lean);
+  for (const h of H.order) {
+    const w = lyHzWeights(h, R, haveOptions), sw = H.stock[h];
+    for (const st of stocks) {
+      const sec = scored.sectors[st.sec];
+      const sectorLean = (sec.E.L + sec.F.L - sec.E.S - sec.F.S) / secMax;
+      let stockLean = sw.signal / 100 * lyHzSignal(st.sig);
+      for (const k of ['G', 'H', 'I', 'J', 'K']) stockLean += sw[k] / 100 * (st.g[k].L - st.g[k].S) / R.max[k];
+      const layers = { stock: w.stock * stockLean, sector: w.sector * sectorLean, macro: w.macro * macroLean, options: haveOptions ? 0 : null };
+      const score = Math.round((layers.stock + layers.sector + layers.macro) * 10) / 10;
+      if (!st.hz) st.hz = {};
+      st.hz[h] = { score, tier: 0, layers };
+    }
+    const order = stocks.slice().sort((a, b) => b.hz[h].score - a.hz[h].score || (a.sym < b.sym ? -1 : a.sym > b.sym ? 1 : 0));
+    order.forEach((st, i) => { const s = st.hz[h].score; if (s > 0) st.hz[h].tier = i < nLikely ? 2 : i < nLikely + nLean ? 1 : 0; });
+    order.reverse().forEach((st, i) => { const s = st.hz[h].score; if (s < 0) st.hz[h].tier = i < nLikely ? -2 : i < nLikely + nLean ? -1 : 0; });
+  }
+  scored.horizons = { order: H.order.slice(), names: Object.assign({}, H.names), short: Object.assign({}, H.short), sessions: Object.assign({}, H.sessions), n, likely: nLikely, lean: nLean, options: haveOptions };
+  return scored;
+}
+
+/* ── the same scorer on an earlier day: the tier measurement (ruling K) ───── */
+/* Cuts one series ({ t, c, a?, … } or a bars object) to the sessions at or before `asOf`: every array as long as `t` is
+   sliced with it, anything else is kept. */
+function lyCutSeries(s, asOf) {
+  if (!s || !Array.isArray(s.t)) return s;
+  let n = s.t.length;
+  while (n > 0 && s.t[n - 1] > asOf) n--;
+  if (n === s.t.length) return s;
+  const out = {};
+  for (const [k, v] of Object.entries(s)) out[k] = Array.isArray(v) && v.length === s.t.length ? v.slice(0, n) : v;
+  return out;
+}
+/* The input as it stood at the close of `asOf`: every price series cut to that session, the monthly FRED rows and the
+   Fear & Greed readings to that date. A FRED row is dated by the MONTH it describes, not the day it was published, so
+   a cut sees a month's reading a few weeks before the market did: the same look-ahead the 2026-12-08 backtest carried,
+   small (letter C is 8 of 100) and stated here rather than hidden. */
+function layersInputAt(input, asOf) {
+  const cutMap = m => { const out = {}; for (const [k, v] of Object.entries(m || {})) out[k] = lyCutSeries(v, asOf); return out; };
+  const rows = a => (Array.isArray(a) ? a.filter(r => r && String(r.d) <= asOf) : a);
+  const f = input.fred || {};
+  return Object.assign({}, input, {
+    asOf, market: cutMap(input.market), funds: cutMap(input.funds),
+    fred: { core: rows(f.core), unrate: rows(f.unrate), payems: rows(f.payems) }, fearGreed: rows(input.fearGreed),
+    stocks: (input.stocks || []).map(s => Object.assign({}, s, { bars: lyCutSeries(s.bars, asOf) })),
+    etfs: (input.etfs || []).map(s => Object.assign({}, s, { bars: lyCutSeries(s.bars, asOf) })),
+  });
+}
+/* Scores the input at past sessions (SPY's calendar, from the `minSessions`th session, every `stride`th one) and, for
+   each horizon and tier, counts the cases, the hits and the summed excess return (adjusted close, in points over SPY
+   across the horizon's sessions). A hit is beating SPY for an up tier or the toss-up, lagging it for a down tier. The
+   whole history of a live payload is heavy (about a minute in Node), so the nightly step runs it, not the page. */
+function layersTierMeasure(input, R = LAYERS_RULES, opts = {}) {
+  const H = R.horizons, spy = (input.market || {}).spy, dates = spy && Array.isArray(spy.t) ? spy.t : [];
+  const stride = Math.max(1, Math.floor(opts.stride || 1)), from = Math.max(R.minSessions, Math.floor(opts.from || 0));
+  const minH = Math.min(...H.order.map(h => H.sessions[h]));
+  const per = {};
+  for (const h of H.order) { per[h] = {}; for (const t of [-2, -1, 0, 1, 2]) per[h][t] = { n: 0, hits: 0, sum: 0 }; }
+  const by = new Map();
+  const priceAt = (sym, s, d) => {
+    let m = by.get(sym);
+    if (!m) { m = new Map(); const a = s.a || s.c; (s.t || []).forEach((t, i) => m.set(t, lyNum(a[i]))); by.set(sym, m); }
+    const v = m.get(d);
+    return v == null ? NaN : v;
+  };
+  const src = new Map((input.stocks || []).map(s => [s.sym, s.bars]));
+  let cuts = 0, last = null;
+  for (let i = from; i < dates.length - minH; i += stride) {
+    const asOf = dates[i], scored = layersScore(layersInputAt(input, asOf), R);
+    cuts++; last = asOf;
+    for (const h of H.order) {
+      const j = i + H.sessions[h];
+      if (j >= dates.length) continue;
+      const d1 = dates[j], spyRet = lyPct(priceAt('SPY', spy, d1), priceAt('SPY', spy, asOf));
+      if (!Number.isFinite(spyRet)) continue;
+      for (const st of scored.stocks) {
+        const b = src.get(st.sym);
+        const ex = lyPct(priceAt(st.sym, b, d1), priceAt(st.sym, b, asOf)) - spyRet;
+        if (!Number.isFinite(ex)) continue;
+        const t = st.hz[h].tier, cell = per[h][t];
+        cell.n++; cell.sum += ex;
+        if (t < 0 ? ex < 0 : ex > 0) cell.hits++;
+      }
+    }
+  }
+  return { asOf: input.asOf, version: R.version, cuts, stride, from: cuts ? dates[from] : null, to: last, per };
+}
+/* A tier's measured record in words, with the honesty floors of `measure`. */
+function layersTierWord(cell, tier, R = LAYERS_RULES) {
+  const m = R.horizons.measure;
+  if (!cell || !cell.n || cell.n < m.minCases) return 'not enough history' + (cell && cell.n ? ' (' + cell.n + ' cases)' : '');
+  const rate = cell.hits / cell.n * 100, avg = cell.sum / cell.n;
+  const base = Math.round(rate) + '% ' + (tier < 0 ? 'lagged' : 'beat') + ' the S&P 500 · ' + (avg >= 0 ? '+' : '−') + Math.abs(avg).toFixed(1) + ' pts · ' + cell.n + ' cases';
+  return rate < m.minBeat ? 'no measured edge (' + base + ')' : base;
 }
 
 /* Colour value in −1…+1 for a stock in the chosen view (the panel maps it onto the dashboard's seven heat stops). */

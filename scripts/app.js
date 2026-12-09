@@ -11165,7 +11165,14 @@ function lyTiming(st) {
 }
 /* A trade saved before 2026-11-17 recorded "Leans BUY/SELL"; it reads in today's words (owner: "Mild"). */
 const lyVerdictWords = v => (typeof v === 'string' ? v.replace(/^Leans (BUY|SELL)$/, 'Mild $1') : v);
-const lyHeldNote = st => (st.held ? 'Held back from ' + layersVerdict(st.lean) + ' because the daily stochastic is ' + (st.tm === 'peak' ? 'peaking' : 'bottoming') + '.' : '');
+/* Horizon tiers (rulings J and K, 2026-12-09): the tier's words for one horizon, and the four in one line for a hover card. */
+const lyTierWord = t => LAYERS_TIER_WORDS[t] || 'Toss-up';
+const lyHzNum = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);   /* one decimal, always: +4.0, not +4 */
+function lyHzLine(st) {
+  const hz = lyData && lyData.horizons;
+  if (!hz || !st.hz) return '—';
+  return hz.order.map(h => hz.short[h] + '\u00a0' + lyTierWord(st.hz[h].tier).replace('-', '\u2011')).join(' · ');   /* a pair never breaks inside itself */
+}
 const lySigBuy = g => g[0].includes('BUY');
 
 /* Watchlist membership comes from the watchlists panel's own roster (wlState), read when drawn. */
@@ -11350,7 +11357,7 @@ function lyTileValue(st) {
 }
 function lyAria(st) {
   return st.sym + ', ' + st.name + ', ' + layersVerdict(st.eff) + ', bias ' + lySgn(st.lean) + ', BUY ' + st.L + ', SELL ' + st.S
-    + (st.held ? ', held back by the daily stochastic' : '') + (st.sig.length ? ', ' + st.sig.map(g => g[0]).join(' and ') + ' this week' : '');
+    + (st.sig.length ? ', ' + st.sig.map(g => g[0]).join(' and ') + ' this week' : '');
 }
 function renderLayersTiles(grid, list) {
   const by = new Map();
@@ -11368,7 +11375,7 @@ function renderLayersTiles(grid, list) {
     h.appendChild(sv);
     const tg = el('div', 'ly-tgrid');
     for (const s of l) {
-      const b = el('button', 'ly-tile' + (s.held ? ' is-held' : ''));
+      const b = el('button', 'ly-tile');
       b.type = 'button';
       b.dataset.sym = s.sym;
       b.style.background = lyHeat(layersTone(s, lyState.mode));
@@ -11446,7 +11453,6 @@ function renderLayersTable(grid, list) {
       return c;
     };
     const vd = cell('lean', layersVerdict(s.eff), s.eff / LAYERS_RULES.colour.lean, 'ly-vd');
-    if (s.held) { const r = el('span', 'ly-ring'); r.title = lyHeldNote(s); r.setAttribute('aria-label', lyHeldNote(s)); vd.appendChild(r); }
     cell('lean', lySgn(s.lean), s.eff / LAYERS_RULES.colour.lean);
     cell('L', String(s.L), layersTone(s, 'buy'));
     cell('S', String(s.S), layersTone(s, 'sell'));
@@ -11571,6 +11577,7 @@ function renderLayersNotYet() {
   add('Earnings dates (flag L): the earnings calendar is not connected yet.');
   add('Economic release dates (flag N) and a sector leader\'s report date (flag O): no confirmed source yet.');
   add('The Fed and AAII labels: each needs a real source first. The Labels box shows the S&P 500 level only.');
+  add('The measured hit rate of each horizon tier: the nightly measurement is the redesign\'s next step, so a tier is a rank, not yet a tested likelihood. The options market layer is reserved and its weight is spread over the others until its feed exists.');
   const ex = lyData.excluded;
   if (ex.length) add('Left out: ' + ex.map(e => e.sym + ' (' + e.why + ')').join(', ') + '. The letters are built for single stocks priced in dollars with at least ' + LAYERS_RULES.minSessions + ' sessions of history.');
   add('Every Nasdaq and Dow stock outside the S&P 500 (the owner\'s "not now, but later").');
@@ -11610,12 +11617,12 @@ function lyTipStock(st, k) {
     [['Today', layersVerdict(st.eff)], ['Timing', lyTiming(st)], ['BUY score', st.L + ' of 100'], ['SELL score', st.S + ' of 100'],
       ['Bias (BUY minus SELL)', lySgn(st.lean)], ['Outer layers A to F', 'BUY ' + (st.L - st.sl) + ' · SELL ' + (st.S - st.ss) + ' of 40'],
       ['Stock letters G to K', 'BUY ' + st.sl + ' · SELL ' + st.ss + ' of 60']].forEach(([a, b]) => lyTipRow(tip, a, b));
+    { const d = el('div', 'ly-tr'); d.append(el('span', null, 'Horizon tiers'), el('span', 'ly-tp ly-tp--wrap', lyHzLine(st))); tip.appendChild(d); }   /* four tiers wrap; never clipped */
     /* each stock reading in words with its points (owner 2026-12-08), then the 13-week strip the rule 3 line is read on */
     'GHIJK'.split('').forEach(x => { const g = lyGet(st, x); lyTipRow(tip, LAYERS_NAMES[x], 'B ' + g.L + ' · S ' + g.S + ' of ' + lyMax(x)); });
     lyPics(tip, layersPicLetter(st, 'J', lyInput).slice(0, 1));
     const on = lyOnLists(st, lyLists());
     if (on.length || !st.sp) tip.appendChild(el('div', 'ly-tip-f', (st.sp ? '' : 'Not in the S&P 500. ') + (on.length ? 'On your ' + on.join(', ') + ' list' + (on.length > 1 ? 's' : '') + '.' : '')));
-    if (st.held) tip.appendChild(el('div', 'ly-tip-f', lyHeldNote(st)));
     if (st.sig.length) tip.appendChild(el('div', 'ly-tip-f', st.sig.map(g => g[0] + ' fired ' + lyDay(g[1])).join('; ') + '.'));
   } else {
     const g = lyGet(st, k);
@@ -12190,8 +12197,8 @@ function lyReadText(st) {
   p.push('A BUY scores ' + st.L + ' of 100 and a SELL ' + st.S + '. The outer layers (global, national, sector) give a BUY ' + (st.L - st.sl) + ' of 40 and a SELL ' + (st.S - st.ss)
     + '. The stock\'s own letters give a BUY ' + st.sl + ' of 60 and a SELL ' + st.ss + '.');
   const dk = Math.round(st.dk);
-  if (st.tm === 'peak') p.push('Timing: the daily stochastic is at ' + dk + ', over 80, so the stock has already run in the short term.' + (st.held ? ' That holds the verdict back from ' + layersVerdict(st.lean) + ' to ' + layersVerdict(st.eff) + '.' : '') + ' In six years of prices this was a small drag, not a reversal.');
-  if (st.tm === 'trough') p.push('Timing: the daily stochastic is at ' + dk + ', under 20, so the stock has already dropped in the short term.' + (st.held ? ' That holds the verdict back from ' + layersVerdict(st.lean) + ' to ' + layersVerdict(st.eff) + '.' : '') + ' In six years of prices a bounce was a little more likely than usual.');
+  if (st.tm === 'peak') p.push('Timing: the daily stochastic is at ' + dk + ', over 80, so the stock has already run in the short term. In six years of prices this was a small drag, not a reversal.');
+  if (st.tm === 'trough') p.push('Timing: the daily stochastic is at ' + dk + ', under 20, so the stock has already dropped in the short term. In six years of prices a bounce was a little more likely than usual.');
   const best = 'GHIJK'.split('').map(k => [k, (side === 'BUY' ? st.g[k].L : st.g[k].S) / lyMax(k)]);
   const hi = best.filter(b => b[1] >= 0.7).map(b => LAYERS_NAMES[b[0]].toLowerCase()), lo = best.filter(b => b[1] <= 0.2).map(b => LAYERS_NAMES[b[0]].toLowerCase());
   if (Math.abs(st.lean) >= LAYERS_RULES.verdict.leans) p.push('For a ' + side + ', ' + (hi.length ? 'the strong stock readings are ' + hi.join(', ') : 'no stock reading is strong') + (lo.length ? '; the weak ones are ' + lo.join(', ') : '') + '.');
@@ -12223,6 +12230,27 @@ function lyLetterBlock(st, k) {
   d.append(h, lyCompTable(g.comps), el('p', 'ly-ev', LAYERS_EVIDENCE[k]));
   return d;
 }
+/* The Horizons block (rulings J and K, 2026-12-09): one row per horizon — its name, the tier in words on the heat colour
+   of its score, the score — and a muted line saying what a tier is. The measured hit rates come with the nightly step
+   (step 2 of the redesign); until then the line says so instead of printing a number nothing measured. */
+function lyHorizonBlock(st) {
+  const hz = lyData.horizons, b = el('div', 'ly-block ly-horizons');
+  const h = el('div', 'ly-layer-h');
+  h.append(el('h3', null, 'Horizons'), el('span', 'ly-muted', 'Where this stock ranks for the weeks ahead'));
+  b.appendChild(h);
+  if (!hz || !st.hz) { b.appendChild(el('p', 'ly-muted', 'Not scored for the horizons.')); return b; }
+  for (const k of hz.order) {
+    const x = st.hz[k], row = el('div', 'ly-hzrow');
+    const chip = el('span', 'ly-leanchip ly-hzchip', lyTierWord(x.tier));
+    chip.style.background = lyHeat(x.score / 50);
+    chip.title = 'Tier at ' + hz.names[k] + ': ' + lyTierWord(x.tier) + ', score ' + lyHzNum(x.score);
+    row.append(el('span', null, hz.names[k]), chip, el('span', 'ly-num', lyHzNum(x.score)));
+    b.appendChild(row);
+  }
+  b.appendChild(el('p', 'ly-muted', 'A tier is a rank across the ' + hz.n + ' scored stocks: Likely is the top or bottom ' + Math.round(LAYERS_RULES.horizons.tiers.likely * 100) + '%, Lean the next '
+    + Math.round(LAYERS_RULES.horizons.tiers.lean * 100) + '%. The score weighs the stock\'s own letters, its sector and the market differently at each horizon; the measured hit rate of each tier is not in yet.'));
+  return b;
+}
 const LY_LAYERS = [['Global', 'Same for every stock', ['A', 'B']], ['National (US)', 'Same for every stock', ['C', 'D']],
   ['Sector', 'Same for every stock in the sector', ['E', 'F']], ['Stock', 'This stock only', ['G', 'H', 'I', 'J', 'K']]];
 function openLayersDetail(st, opener) {
@@ -12246,7 +12274,6 @@ function openLayersDetail(st, opener) {
   chip.title = 'Bias: BUY minus SELL';
   vt.appendChild(chip);
   vb.appendChild(vt);
-  if (st.held) vb.appendChild(el('p', 'ly-muted', lyHeldNote(st)));
   for (const [lab, v, cls] of [['BUY', st.L, 'buy'], ['SELL', st.S, 'sell']]) {
     const row = el('div', 'ly-sbar'), track = el('span', 'ly-track'), fill = el('span', 'ly-fill ly-fill--' + cls);
     fill.style.width = Math.max(0, Math.min(100, v)) + '%';
@@ -12255,6 +12282,7 @@ function openLayersDetail(st, opener) {
     vb.appendChild(row);
   }
   body.appendChild(vb);
+  body.appendChild(lyHorizonBlock(st));
   const rd = el('div', 'ly-block ly-read');
   lyReadText(st).forEach(t => rd.appendChild(el('p', null, t)));
   body.appendChild(rd);
@@ -12380,6 +12408,7 @@ function simSnapshot(sym) {
     sym: st.sym, sector: (lyData.sectors[st.sec] || {}).name || '', px: st.px,
     buy: st.L, sell: st.S, lean: st.lean, eff: st.eff, verdict: layersVerdict(st.eff), held: !!st.held, tm: st.tm || '',
     k: Number.isFinite(st.k) ? Math.round(st.k * 10) / 10 : null, letters, sig: (st.sig || []).map(([n, d]) => [n, d]),
+    hz: st.hz ? Object.fromEntries(Object.entries(st.hz).map(([h, x]) => [h, [x.score, x.tier]])) : null,
   };
 }
 

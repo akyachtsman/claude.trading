@@ -13017,6 +13017,16 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
   await expect(page.locator('#layersDetailTitle')).toContainText(sym);
   await expect(page.locator('#layersDetailClose')).toBeFocused();
   await expect(page.locator('#layersDetailBody svg').first()).toBeVisible();
+  // The Horizons block (rulings J and K, 2026-12-09): four rows, 1 week to 6 months, each a tier in words and a signed score; no held-back ring anywhere.
+  const hzRows = page.locator('#layersDetailBody .ly-horizons .ly-hzrow');
+  await expect(hzRows).toHaveCount(4);
+  await expect(hzRows.nth(0)).toContainText('1 week');
+  await expect(hzRows.nth(3)).toContainText('6 months');
+  for (let i = 0; i < 4; i++) {
+    await expect(hzRows.nth(i).locator('.ly-hzchip')).toHaveText(/^(Likely up|Lean up|Toss-up|Lean down|Likely down)$/);
+    await expect(hzRows.nth(i).locator('.ly-num')).toHaveText(/^[+−]?\d+(\.\d)?$/);
+  }
+  expect(await page.locator('#layersPanel .ly-ring, #layersPanel .is-held').count(), 'the hold-back ring is gone (ruling I)').toBe(0);
   expect(await page.evaluate(() => !!document.getElementById('layersPanel').closest('[inert]')), 'the panel behind is inert').toBe(true);
   expect(await fitChecked(page.locator('#layersDetailBackdrop .modal-panel')), 'the write-up fits the screen').toEqual([]);
   await page.keyboard.press('Escape');
