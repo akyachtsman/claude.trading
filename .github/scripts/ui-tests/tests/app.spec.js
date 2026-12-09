@@ -102,10 +102,12 @@ const test = base.extend({
      run against the deployed site in qa-live. S82 and S83 open their own pages (a new context) with their own stubs. */
   layersFeedStub: [async ({ context }, use, testInfo) => {
     if (!/live only/i.test(testInfo.title)) {
-      await context.route(`${LIVE_BACKEND}/functions/v1/desk-layers`, (route) => route.fulfill({
-        status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
-        body: JSON.stringify({ ok: true, ready: false, target: '', done: 0, total: 0 }),
-      }));
+      for (const fn of ['desk-layers', 'desk-options']) {   /* desk-options (step 2b) ships switched OFF; the route is a backstop */
+        await context.route(`${LIVE_BACKEND}/functions/v1/${fn}`, (route) => route.fulfill({
+          status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({ ok: true, ready: false, target: '', done: 0, total: 0 }),
+        }));
+      }
     }
     await use();
   }, { auto: true }],
@@ -13034,12 +13036,60 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
     await expect(rec.nth(i), 'the measurement settles').toHaveText(/^(\d+% (beat|lagged) the S&P 500 · [+−]\d+\.\d pts · [\d,]+ cases|no measured edge \(.*\)|not enough history( \([\d,]+ cases\))?)$/, { timeout: 30_000 });
   }
   await expect(page.locator('#layersDetailBody .ly-horizons .ly-muted').last()).toContainText(/every 5th session .* cuts/);
+  // The Options market block (step 2b, ruling L): READINGS only, right after the Horizons — put/call against the stock's own ten-session
+  // average, volume, the straddle's expected move, ATM implied volatility with its percentile, skew, premium, unusual strikes — and a
+  // line saying the layer scores nothing until its rule is ruled. The demo's numbers are made up and say so.
+  const opt = page.locator('#layersDetailBody .ly-options');
+  await expect(opt).toHaveCount(1);
+  expect(await page.evaluate(() => { const b = document.querySelector('#layersDetailBody .ly-horizons'); return b && b.nextElementSibling && b.nextElementSibling.classList.contains('ly-options'); }), 'right after the Horizons block').toBe(true);
+  await expect(opt.locator('.ly-layer-h .ly-muted')).toContainText('scores nothing until its rule is ruled');
+  const optRows = opt.locator('.ly-optrow');
+  const optDemo = await page.evaluate(sym => { const r = lyOpt.stocks.get(sym); return { missed: !!r.missed, un: r.missed ? 0 : r.read.un.length }; }, sym);
+  if (optDemo.missed) await expect(opt.locator('.ly-optstate')).toContainText('Missed');
+  else {
+    await expect(optRows).toHaveCount(7);
+    const labels = await optRows.locator('> span:first-child').allTextContents();
+    expect(labels).toEqual(['Put/call', 'Volume', 'Expected move', 'Implied volatility', 'Skew', 'Premium traded', 'Unusual strikes']);
+    await expect(optRows.nth(0).locator('.ly-num')).toHaveText(/^\d\.\d\d$/);
+    await expect(optRows.nth(0).locator('.ly-optnote')).toContainText(/\d\.\d× the \d\.\d\d average of 10 of its last 10 sessions/);
+    await expect(optRows.nth(1).locator('.ly-num')).toHaveText(/^[\d,]+ contracts$/);
+    await expect(optRows.nth(2).locator('.ly-num')).toHaveText(/^±\d+\.\d%$/);
+    await expect(optRows.nth(2).locator('.ly-optnote')).toContainText(/^by [A-Z][a-z]{2} \d+, \d{4} \(10 days\)/);
+    await expect(optRows.nth(3).locator('.ly-num')).toHaveText(/^\d+%$/);
+    await expect(optRows.nth(3).locator('.ly-optnote')).toContainText(/\d+th percentile of its last 60 sessions/);
+    await expect(optRows.nth(4).locator('.ly-num')).toHaveText(/^[+−]?\d+\.\d pts$/);
+    await expect(optRows.nth(5).locator('.ly-num')).toHaveText(/^\$[\d.]+[Mk]$/);
+    await expect(optRows.nth(6).locator('.ly-num')).toHaveText(optDemo.un ? String(optDemo.un) : 'none');
+    await expect(optRows.nth(6).locator('.ly-unusual li')).toHaveCount(optDemo.un);
+    if (optDemo.un) await expect(optRows.nth(6).locator('.ly-unusual li').first()).toHaveText(/^(CALL|PUT) \d+ [A-Z][a-z]{2} \d+, \d{4} · [\d,]+ traded vs [\d,]+ open · \$[\d.]+[Mk] · (at the ask|at or under the mid)$/);
+  }
+  await expect(opt.locator('.ly-muted').last()).toContainText('demo: made-up numbers');
+  expect(await page.evaluate(() => [...document.querySelectorAll('#layersDetailBody .ly-options *')].every(n => !/^rgb\((91, 227, 138|255, 138, 140|47, 158, 79|191, 64, 69)\)$/.test(getComputedStyle(n).color) && !/buy|sell/i.test(n.className))), 'no BUY or SELL ink on a reading (ruling A: the readings are not a verdict)').toBe(true);
+  expect(await fitChecked(page.locator('#layersDetailBackdrop .modal-panel')), 'the write-up fits the screen with the options block').toEqual([]);
   expect(await page.locator('#layersPanel .ly-ring, #layersPanel .is-held').count(), 'the hold-back ring is gone (ruling I)').toBe(0);
   expect(await page.evaluate(() => !!document.getElementById('layersPanel').closest('[inert]')), 'the panel behind is inert').toBe(true);
   expect(await fitChecked(page.locator('#layersDetailBackdrop .modal-panel')), 'the write-up fits the screen').toEqual([]);
   await page.keyboard.press('Escape');
   await expect(dlg).toBeHidden();
   await expect(opener).toBeFocused();
+  // The one demo stock whose chain had rolled on (MISSED) says so in place of readings; a stock with unusual strikes lists each one; the not-yet
+  // list names the layer as reserved with its readings' date.
+  const optCases = await page.evaluate(() => { const scored = lyData.stocks.map(s => s.sym); const rows = [...lyOpt.stocks.values()].filter(r => scored.includes(r.sym));
+    return { missed: (rows.find(r => r.missed) || {}).sym || null, unusual: (rows.find(r => !r.missed && r.read.un.length > 1) || {}).sym || null, n: lyOpt.n, missedN: lyOpt.missed }; });
+  expect(optCases.missed, 'the demo has one missed stock among the scored').toBeTruthy();
+  expect(optCases.unusual, 'the demo has a stock with two unusual strikes').toBeTruthy();
+  for (const [which, want] of [['missed', /^Missed: .+ chain had already rolled to the next session/], ['unusual', null]]) {
+    const row = page.locator(`#layersGrid tr[data-sym="${optCases[which]}"] .ly-name`);
+    await row.click();
+    await expect(dlg).toBeVisible();
+    if (want) { await expect(opt.locator('.ly-optstate')).toHaveText(want); await expect(opt.locator('.ly-optrow')).toHaveCount(0); }
+    else { await expect(opt.locator('.ly-optrow .ly-unusual li')).toHaveCount(2); await expect(opt.locator('.ly-optstate')).toHaveCount(0); }
+    await page.keyboard.press('Escape');
+    await expect(dlg).toBeHidden();
+  }
+  await expect(page.locator('#layersNotYet')).toContainText('The options market layer scores nothing yet');
+  await expect(page.locator('#layersNotYet')).toContainText(`Readings for ${optCases.n} stocks at the close of`);
+  await expect(page.locator('#layersNotYet')).toContainText(`(${optCases.missedN} missed) are in each stock's write-up`);
   expect(await page.evaluate(() => window.__roLoops), 'no ResizeObserver loop (WebKit raises it as a page error)').toEqual([]);
   expect(errs, 'no page errors on the demo').toEqual([]);
 
@@ -13086,11 +13136,12 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   });
   const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-layers-asof, x-layers-target, x-layers-done, x-layers-total, x-layers-failed' };
   const answers = [];
-  const calls = [];
+  const calls = [], optCalls = [];
   const open = async (switchOn) => {
     const live = await browser.newPage();
     await live.route(`${LIVE_BACKEND}/**`, r => r.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' }));
     await liveUnlockedStub(live);
+    await live.route(`${LIVE_BACKEND}/functions/v1/desk-options`, r => { optCalls.push(Date.now()); return r.fulfill({ status: 503, headers: CORS, contentType: 'application/json', body: '{}' }); });
     await live.route(`${LIVE_BACKEND}/functions/v1/desk-layers`, r => {
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: { ...CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' } });
       calls.push(Date.now());
@@ -13104,6 +13155,7 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
       const res = await r.fetch();
       const shipped = await res.text();
       expect(shipped, 'the switch is in config.js, on as shipped').toContain('const DESK_LAYERS_LIVE = true;');
+      expect(shipped, 'the options feed\'s switch ships OFF (step 2b: not deployed yet)').toContain('const DESK_OPTIONS_LIVE = false;');
       await r.fulfill({ response: res, body: switchOn ? shipped : shipped.replace('const DESK_LAYERS_LIVE = true;', 'const DESK_LAYERS_LIVE = false;') });
     });
     await live.goto(new URL('./', page.url()).href);
@@ -13141,6 +13193,15 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   expect(await live.evaluate(() => lyData.source)).toBe('live');
   const notYet = live.locator('#layersNotYet');
   await expect(notYet).toContainText('QQQ (a fund)');
+  // The options feed ships switched OFF: never asked, and the write-up and the not-yet list say the feed is not connected (no made-up reading in live).
+  expect(optCalls.length, 'desk-options is never called while its switch is off').toBe(0);
+  await expect(notYet).toContainText('No readings: its feed (desk-options) is not connected yet.');
+  await live.locator('#layersGrid .ly-tile').first().click();
+  await expect(live.locator('#layersDetailBody .ly-options .ly-optstate')).toHaveText('No options readings: its feed (desk-options) is not connected yet.');
+  await expect(live.locator('#layersDetailBody .ly-options .ly-optrow')).toHaveCount(0);
+  expect(await live.evaluate(() => lyOpt)).toBeNull();
+  await live.keyboard.press('Escape');
+  await expect(live.locator('#layersDetailBackdrop')).toBeHidden();
   await expect(notYet).not.toContainText('this is the demo');
   await expect(notYet).not.toContainText('Fear & Greed');
   // The Trading signals panel (S86) reads the same payload: shown, the same lamp and stamp, the watchlist ETF's rows in it.

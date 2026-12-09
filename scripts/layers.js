@@ -787,6 +787,79 @@ function layersDecode(p) {
   };
 }
 
+/* ── the options-market readings (redesign step 2b, ruling L): what desk-options serves, read by the page ──
+   The feed GATHERS (one row a stock: the day's readings and a ring of its last 60 sessions) and the page READS today
+   against the stock's own past here. Nothing in this block is a scoring rule: the options lean stays RESERVED until
+   its rule is ruled (rules file, section 4), so these are readings only, printed in a stock's write-up. */
+const lyFin = v => (Number.isFinite(lyNum(v)) ? lyNum(v) : null);
+function layersOptionsDecode(p) {
+  if (!p || typeof p !== 'object' || p.ok !== true || !LY_ISO.test(String(p.asOf))) throw new Error('not an options payload');
+  const hist = a => (Array.isArray(a) ? a : []).filter(h => Array.isArray(h) && LY_ISO.test(String(h[0])))
+    .map(h => ({ d: h[0], pc: lyFin(h[1]), iv: lyFin(h[2]), vol: lyFin(h[3]) }));
+  const stocks = new Map();
+  for (const s of Array.isArray(p.stocks) ? p.stocks : []) {
+    if (!s || typeof s.s !== 'string') continue;
+    if (s.missed) { stocks.set(s.s, { sym: s.s, missed: true, hist: hist(s.hist) }); continue; }
+    const r = s.read && typeof s.read === 'object' ? s.read : null;
+    if (!r) continue;
+    const un = (Array.isArray(r.un) ? r.un : []).filter(u => u && (u.t === 'C' || u.t === 'P') && lyNum(u.k) > 0 && LY_ISO.test(String(u.e)))
+      .map(u => ({ t: u.t, k: lyNum(u.k), e: u.e, d: lyFin(u.d), v: lyFin(u.v) || 0, oi: lyFin(u.oi) || 0, pm: lyFin(u.pm) || 0, ask: u.ask === true ? true : u.ask === false ? false : null }));
+    const read = { cv: lyFin(r.cv) || 0, pv: lyFin(r.pv) || 0, co: lyFin(r.co) || 0, po: lyFin(r.po) || 0, cp: lyFin(r.cp) || 0, pp: lyFin(r.pp) || 0,
+      iv: lyFin(r.iv), ivM: lyFin(r.ivM), skew: lyFin(r.skew), move: lyFin(r.move), moveExp: LY_ISO.test(String(r.moveExp)) ? r.moveExp : null,
+      moveDays: lyFin(r.moveDays), n: lyFin(r.n) || 0, exps: (Array.isArray(r.exps) ? r.exps : []).filter(e => LY_ISO.test(String(e))), un };
+    stocks.set(s.s, { sym: s.s, spot: lyFin(s.spot), read, hist: hist(s.hist) });
+  }
+  const idx = {};
+  for (const [k, arr] of Object.entries(p.idx && typeof p.idx === 'object' ? p.idx : {})) {
+    idx[k] = (Array.isArray(arr) ? arr : []).filter(r => Array.isArray(r) && LY_ISO.test(String(r[0])) && Number.isFinite(lyNum(r[1]))).map(r => ({ d: r[0], v: lyNum(r[1]) }));
+  }
+  return { asOf: p.asOf, source: 'live', built: p.built || null, n: lyFin(p.n) || 0, missed: lyFin(p.missed) || 0, stocks, idx };
+}
+/* Today's readings against the stock's own past: the put/call and the volume against the average of its last ten
+   sessions — of the sessions in that window that HAVE the reading (a session with no call volume stores no ratio), at
+   least five of them, and `pcN` / `volN` say how many the average is of — the ATM IV's percentile over its ring (at
+   least twenty). Pure; null for anything unknown. */
+function layersOptionsRead(row, asOf) {
+  if (!row || row.missed || !row.read) return null;
+  const r = row.read, past = (row.hist || []).filter(h => h.d < asOf), last10 = past.slice(-10);
+  const have = k => last10.map(h => h[k]).filter(Number.isFinite);
+  const avg = xs => xs.length >= 5 ? xs.reduce((s, v) => s + v, 0) / xs.length : null;
+  const r2 = x => Math.round(x * 100) / 100;
+  const pcs = have('pc'), vols = have('vol');
+  const pc = r.cv > 0 ? r2(r.pv / r.cv) : null, pc10 = avg(pcs);
+  const vol = r.cv + r.pv, vol10 = avg(vols);
+  const ivs = past.map(h => h.iv).filter(Number.isFinite);
+  const ivPct = r.iv != null && ivs.length >= 20 ? Math.round(ivs.filter(v => v <= r.iv).length / ivs.length * 100) : null;
+  return { pc, pc10: pc10 == null ? null : r2(pc10), pcN: pcs.length, pcX: pc != null && pc10 ? r2(pc / pc10) : null, vol, vol10: vol10 == null ? null : Math.round(vol10),
+    volN: vols.length, volX: vol10 ? r2(vol / vol10) : null, iv: r.iv, ivPct, ivM: r.ivM, skew: r.skew, move: r.move, moveExp: r.moveExp, moveDays: r.moveDays,
+    cp: r.cp, pp: r.pp, un: r.un, exps: r.exps, n: r.n, days: past.length };
+}
+const lyAddDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+/* ?demo=1: made-up readings on the demo stocks (deterministic), one stock MISSED, a few unusual strikes. */
+function buildDemoOptions(input) {
+  const asOf = input.asOf, dates = ((input.market || {}).spy || {}).t || [], days = dates.slice(-61);
+  const r2 = x => Math.round(x * 100) / 100, r4 = x => Math.round(x * 10000) / 10000;
+  const stocks = new Map();
+  (input.stocks || []).forEach((s, i) => {
+    const rnd = lcg(4242 + i * 17 + s.sym.length), c = s.bars.c, spot = c[c.length - 1];
+    if (i === 5) { stocks.set(s.sym, { sym: s.sym, missed: true, hist: days.slice(0, -1).map(d => ({ d, pc: r2(0.7 + rnd() * 0.6), iv: r4(0.25 + rnd() * 0.2), vol: Math.round(8000 + rnd() * 20000) })) }); return; }
+    const hist = days.map(d => ({ d, pc: r2(0.5 + rnd() * 0.9), iv: r4(0.18 + rnd() * 0.35), vol: Math.round(4000 + rnd() * 60000) }));
+    const h = hist[hist.length - 1], cv = Math.round(h.vol / (1 + h.pc)), pv = h.vol - cv;
+    const near = lyAddDays(asOf, 10), exps = [lyAddDays(asOf, 3), near, lyAddDays(asOf, 31)];
+    const un = [];
+    if (i % 4 === 0) un.push({ t: rnd() < 0.6 ? 'C' : 'P', k: Math.round(spot * 1.05), e: near, d: 10, v: 2500 + Math.round(rnd() * 6000), oi: 300 + Math.round(rnd() * 500), pm: 0, ask: rnd() < 0.7 });
+    if (i % 9 === 0) un.push({ t: 'P', k: Math.round(spot * 0.95), e: exps[2], d: 31, v: 1800 + Math.round(rnd() * 2000), oi: 120, pm: 0, ask: false });
+    un.forEach(u => { u.pm = Math.round(u.v * spot * 0.025 * 100); });
+    const read = { cv, pv, co: cv * 7, po: pv * 6, cp: Math.round(cv * spot * 0.02 * 100), pp: Math.round(pv * spot * 0.018 * 100), iv: h.iv, ivM: r4(h.iv * 0.96),
+      skew: r2((rnd() - 0.3) * 9), move: r2(h.iv * Math.sqrt(7 / 252) * 100), moveExp: near, moveDays: 10, n: 3 * 2 * 40, exps, un: un.sort((a, b) => b.pm - a.pm) };
+    stocks.set(s.sym, { sym: s.sym, spot, read, hist });
+  });
+  const rnd = lcg(99);
+  const idx = {};
+  [['^VIX9D', 14, 6], ['^VVIX', 88, 20], ['^SKEW', 135, 15]].forEach(([k, base, span]) => { idx[k] = days.map(d => ({ d, v: r2(base + rnd() * span) })); });
+  return { asOf, source: 'demo', built: null, n: stocks.size - 1, missed: 1, stocks, idx };
+}
+
 /* ── everything ───────────────────────────────────────────────────────────── */
 function layersScore(input, R = LAYERS_RULES) {
   const asOf = input.asOf;

@@ -976,22 +976,28 @@ async function deskFeed(name, params) {
    session is wanted (`x-layers-target`) and how far today's sweep has got (`x-layers-done` / `x-layers-total`), and a
    request ADVANCES that sweep, so the page asks again while it is behind. Throws on any failure: the caller keeps its
    last good render (real data or nothing). */
-async function deskLayers() {
-  const res = await deskPost('/functions/v1/desk-layers', {});
-  if (!res.ok) throw new Error('desk-layers → HTTP ' + res.status);
-  const num = k => { const v = Number(res.headers.get(k)); return Number.isFinite(v) ? v : null; };
+async function deskLayers() { return deskGzFeed('desk-layers', 'x-layers-'); }
+/* desk-options (the Strategies Chart's options-market readings, redesign step 2b, 2026-12-09): the same protocol —
+   a gzip body once a day's sweep is done, `{ok, ready:false, …}` before, the headers `x-options-target/done/total/
+   failed` — and the same promise: it throws on any failure, the caller keeps its last good render. */
+async function deskOptions() { return deskGzFeed('desk-options', 'x-options-'); }
+/* The two daily sweep feeds share one reader: `name` is the function, `hdr` its header prefix. */
+async function deskGzFeed(name, hdr) {
+  const res = await deskPost('/functions/v1/' + name, {});
+  if (!res.ok) throw new Error(name + ' → HTTP ' + res.status);
+  const num = k => { const v = Number(res.headers.get(hdr + k)); return Number.isFinite(v) ? v : null; };
   // `failed`: the server could not move its sweep and served its LAST body anyway — shown, but STALE.
-  const out = { target: res.headers.get('x-layers-target'), done: num('x-layers-done'), total: num('x-layers-total'),
-    failed: res.headers.get('x-layers-failed') === '1', payload: null };
+  const out = { target: res.headers.get(hdr + 'target'), done: num('done'), total: num('total'),
+    failed: res.headers.get(hdr + 'failed') === '1', payload: null };
   if (/octet-stream/.test(res.headers.get('content-type') || '')) {
-    if (typeof DecompressionStream !== 'function') throw new Error('desk-layers: this browser cannot inflate the feed');
+    if (typeof DecompressionStream !== 'function') throw new Error(name + ': this browser cannot inflate the feed');
     const text = await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).text();
     out.payload = JSON.parse(text);
-    if (!out.payload || out.payload.ok !== true) throw new Error('desk-layers: not a payload');
+    if (!out.payload || out.payload.ok !== true) throw new Error(name + ': not a payload');
     return out;
   }
   const j = await res.json().catch(() => null);
-  if (!j || j.ok !== true) throw new Error('desk-layers → ' + (j && j.error ? j.error : 'unreadable reply'));
+  if (!j || j.ok !== true) throw new Error(name + ' → ' + (j && j.error ? j.error : 'unreadable reply'));
   return out;
 }
 

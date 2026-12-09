@@ -866,3 +866,48 @@ test('pictures on the demo: every letter of every stock, every ledger box and ev
   const h = d.layersSignalHistory(input), r = h.rows[0], s = [...input.stocks, ...input.etfs].find(x => x.sym === r.sym);
   check(J_(d.layersPicSignal(s.bars, d.stochSeries(s.bars, d.WSTOCH), s.bars.t.indexOf(r.d))), 'signal');
 });
+
+test('layersOptionsRead reads today against the stock\'s own ring with its floors; buildDemoOptions is deterministic and complete', () => {
+  const d = loadData({ now: Date.parse('2026-12-09T02:00:00Z'), also: ['scripts/layers.js'] });
+  const T = '2026-12-08';
+  const hist = Array.from({ length: 30 }, (_, i) => ({ d: '2026-10-' + String(1 + i).padStart(2, '0'), pc: 0.8 + (i % 5) * 0.1, iv: 0.2 + i * 0.01, vol: 10000 }));
+  const row = { sym: 'AAA', spot: 100, read: { cv: 2000, pv: 1500, co: 1, po: 1, cp: 1, pp: 1, iv: 0.40, ivM: 0.38, skew: 2.5, move: 4.2, moveExp: '2026-12-19', moveDays: 11, n: 10, exps: ['2026-12-19'], un: [] }, hist: hist.concat([{ d: T, pc: 0.75, iv: 0.4, vol: 3500 }]) };
+  const r = d.layersOptionsRead(row, T);
+  assert.equal(r.pc, 0.75);
+  assert.equal(r.pc10, 1);           // the last ten of 0.8,0.9,1.0,1.1,1.2 repeating average 1.0
+  assert.equal(r.pcX, 0.75);
+  assert.equal(r.vol, 3500);
+  assert.equal(r.vol10, 10000);
+  assert.equal(r.volX, 0.35);
+  assert.equal(r.ivPct, 70);         // past IVs 0.20…0.49: 21 of 30 are at or under 0.40
+  assert.equal(r.days, 30);
+  // the floors: four past sessions give no averages; nineteen give no percentile
+  assert.equal(d.layersOptionsRead({ ...row, hist: hist.slice(0, 4) }, T).pc10, null);
+  assert.equal(d.layersOptionsRead({ ...row, hist: hist.slice(0, 19) }, T).ivPct, null);
+  assert.equal(d.layersOptionsRead({ ...row, hist: hist.slice(0, 19) }, T).pc10, 1);
+  // the floor counts the sessions that HAVE the reading (Codex P2, PR #391): ten past sessions with one ratio give no average;
+  // five ratios among ten average those five and say so
+  const gappy = hist.slice(0, 10).map((h, i) => ({ ...h, pc: i === 9 ? 2 : null }));
+  const g1 = d.layersOptionsRead({ ...row, hist: gappy }, T);
+  assert.equal(g1.pc10, null); assert.equal(g1.pcN, 1); assert.equal(g1.pcX, null); assert.equal(g1.days, 10);
+  assert.equal(g1.vol10, 10000); assert.equal(g1.volN, 10);
+  const g5 = d.layersOptionsRead({ ...row, hist: hist.slice(0, 10).map((h, i) => ({ ...h, pc: i % 2 ? 2 : null })) }, T);
+  assert.equal(g5.pc10, 2); assert.equal(g5.pcN, 5); assert.equal(g5.pcX, 0.38);
+  assert.equal(r.pcN, 10); assert.equal(r.volN, 10);
+  assert.equal(d.layersOptionsRead({ sym: 'B', missed: true, hist: [] }, T), null);
+  assert.equal(d.layersOptionsRead(null, T), null);
+  // the demo
+  const input = d.buildDemoLayersInput(new Date(Date.parse('2026-12-09T02:00:00Z')));
+  const o1 = d.buildDemoOptions(input), o2 = d.buildDemoOptions(input);
+  assert.equal(o1.source, 'demo');
+  assert.equal(o1.asOf, input.asOf);
+  assert.equal(o1.stocks.size, input.stocks.length);
+  assert.equal([...o1.stocks.values()].filter(s => s.missed).length, 1);
+  assert.ok([...o1.stocks.values()].some(s => s.read && s.read.un.length));
+  assert.deepEqual(JSON.parse(JSON.stringify([...o1.stocks.values()])), JSON.parse(JSON.stringify([...o2.stocks.values()])));
+  const any = [...o1.stocks.values()].find(s => s.read);
+  const rr = d.layersOptionsRead(any, o1.asOf);
+  assert.ok(rr.pc10 > 0 && rr.ivPct !== null && rr.move > 0 && rr.days === 60);
+  assert.deepEqual(Object.keys(o1.idx), ['^VIX9D', '^VVIX', '^SKEW']);
+  assert.equal(o1.idx['^VIX9D'].length, 61);
+});
