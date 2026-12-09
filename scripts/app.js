@@ -11112,6 +11112,72 @@ let lyData = null;
 let lyInput = null;
 const lySgCache = new Map();   /* sym → { b, wk, name } for a signal row's card, built on first hover, dropped with the input */
 function lySetInput(input) { lyInput = input || null; lySgCache.clear(); }
+
+/* ── the tier measurement (ruling K, 2026-12-09): the same scorer over the payload's own past, in a BACKGROUND WORKER ──
+   The server gathers and the browser scores (the rules live only in scripts/layers.js), so the hit rates behind the
+   horizon tiers are measured where the rules are: scripts/layers-worker.js loads the same config.js / data.js /
+   layers.js under the page's own ?v token and runs layersTierMeasure over the day's payload once, off the main thread
+   (about 12 s in Node for the live feed at every 5th session; the demo's few dozen stocks take about a second). A LIVE
+   result is kept in localStorage under its session and rules version, so a reload or a second tab measures nothing
+   again; the demo keeps nothing. A browser without workers, or a worker that fails, leaves the tiers as ranks and the
+   write-up says so — never an invented rate. A new payload ends a run still going (its reply is ignored by id). */
+const LY_MEASURE_KEY = 'ly_measure_v1';
+let lyMeasure = null, lyMeasureState = 'idle', lyMeasureWhy = '', lyMeasureWorker = null, lyMeasureId = 0, lyDetailSt = null;
+/* The page's shared cache-bust token, read off its own layers.js tag so the worker loads the same files. */
+function lyAssetQuery() {
+  const s = document.querySelector('script[src*="scripts/layers.js"]'), src = s ? s.getAttribute('src') || '' : '';
+  const i = src.indexOf('?');
+  return i >= 0 ? src.slice(i) : '';
+}
+function lyMeasureFits(m, input) {
+  const H = LAYERS_RULES.horizons;
+  return !!m && m.asOf === input.asOf && m.version === LAYERS_RULES.version && m.stride === H.measure.stride
+    && !!m.per && H.order.every(h => m.per[h] && typeof m.per[h] === 'object');
+}
+function lyMeasureFor(input) {
+  if (lyMeasureWorker) { lyMeasureWorker.terminate(); lyMeasureWorker = null; }
+  const id = ++lyMeasureId, live = input.source === 'live';
+  lyMeasure = null; lyMeasureWhy = '';
+  if (live) {
+    try { const c = JSON.parse(localStorage.getItem(LY_MEASURE_KEY) || 'null'); if (lyMeasureFits(c, input)) { lyMeasure = c; lyMeasureState = 'done'; lyMeasurePaint(); return; } }
+    catch { /* storage blocked or junk: measured afresh */ }
+  }
+  const fail = why => { lyMeasureState = 'failed'; lyMeasureWhy = why; lyMeasurePaint(); };
+  if (typeof Worker !== 'function') { fail('this browser has no background workers'); return; }
+  let w;
+  try { w = new Worker('scripts/layers-worker.js' + lyAssetQuery()); } catch (e) { fail('the worker could not start'); return; }
+  lyMeasureWorker = w; lyMeasureState = 'running'; lyMeasurePaint();
+  const settle = (state, why) => {
+    if (id !== lyMeasureId) return;   /* a newer payload took over */
+    if (lyMeasureWorker === w) { w.terminate(); lyMeasureWorker = null; }
+    lyMeasureState = state; lyMeasureWhy = why || '';
+    lyMeasurePaint();
+  };
+  w.onmessage = ev => {
+    const d = ev.data || {};
+    if (d.id !== id) return;
+    if (!d.ok || !lyMeasureFits(d.measure, input)) { settle('failed', d.error || 'the measurement did not fit this payload'); return; }
+    lyMeasure = d.measure;
+    if (live) { try { localStorage.setItem(LY_MEASURE_KEY, JSON.stringify(d.measure)); } catch { /* storage full or blocked: measured again next load */ } }
+    settle('done');
+  };
+  w.onerror = ev => { if (ev && ev.preventDefault) ev.preventDefault(); settle('failed', (ev && ev.message) || 'the worker failed'); };
+  w.postMessage({ id, input, stride: LAYERS_RULES.horizons.measure.stride });
+}
+/* A measurement landing repaints what shows it: the not-yet list and an open write-up's Horizons block, in place. */
+function lyMeasurePaint() {
+  renderLayersNotYet();
+  const body = document.getElementById('layersDetailBody'), old = body && lyDetailSt ? body.querySelector('.ly-horizons') : null;
+  if (old) old.replaceWith(lyHorizonBlock(lyDetailSt));
+}
+/* A tier's measured record in words for the page's state: the floors' words once measured, else what is happening. */
+function lyMeasureWords(cell, tier) {
+  if (lyMeasureState === 'done') return layersTierWord(cell, tier);
+  if (lyMeasureState === 'running') return 'measuring the hit rate…';
+  if (lyMeasureState === 'failed') return 'hit rate not measured: ' + lyMeasureWhy;
+  return 'hit rate not measured yet';
+}
+const lyNth = n => n === 1 ? 'every session' : 'every ' + n + (n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : n % 10 === 1 && n % 100 !== 11 ? 'st' : 'th') + ' session';
 const lyState = { mode: 'lean', view: 'tiles', sort: 'vd', dir: -1, sec: -1, q: '', sig: false, wl: 'all', card: null, hover: true };
 let lyWired = false;
 let lyLeftObs = null;
@@ -11563,7 +11629,13 @@ function renderLayersNotYet() {
   add('Earnings dates (flag L): the earnings calendar is not connected yet.');
   add('Economic release dates (flag N) and a sector leader\'s report date (flag O): no confirmed source yet.');
   add('The Fed and AAII labels: each needs a real source first. The Labels box shows the S&P 500 level only.');
-  add('The measured hit rate of each horizon tier: the nightly measurement is the redesign\'s next step, so a tier is a rank, not yet a tested likelihood. The options market layer is reserved and its weight is spread over the others until its feed exists.');
+  if (lyMeasureState !== 'done') add('The measured hit rate of each horizon tier: ' + (lyMeasureState === 'running' ? 'being measured in this browser now (a background worker over the feed\'s own past sessions).' : lyMeasureState === 'failed' ? 'not measured (' + lyMeasureWhy + '), so a tier is a rank only.' : 'not measured yet.'));
+  else {
+    const M = LAYERS_RULES.horizons, m = lyMeasure;
+    const thin = M.order.reduce((k, h) => k + [-2, -1, 1, 2].filter(t => !m.per[h][t] || m.per[h][t].n < M.measure.minCases).length, 0);
+    if (thin) add('Hit rates under ' + M.measure.minCases + ' cases (' + thin + ' of the 16 Likely and Lean cells) read "not enough history": the feed keeps about a year of sessions and the measurement cuts it ' + lyNth(m.stride) + ' (' + m.cuts + ' cuts), so the long horizons have few cases until a deeper history is pulled (the redesign\'s later step).');
+  }
+  add('The options market layer is reserved and its weight is spread over the others until its feed exists.');
   const ex = lyData.excluded;
   if (ex.length) add('Left out: ' + ex.map(e => e.sym + ' (' + e.why + ')').join(', ') + '. The letters are built for single stocks priced in dollars with at least ' + LAYERS_RULES.minSessions + ' sessions of history.');
   add('Every Nasdaq and Dow stock outside the S&P 500 (the owner\'s "not now, but later").');
@@ -11948,6 +12020,7 @@ function startLayers() {
     const input = buildDemoLayersInput(new Date());
     lyData = layersScore(input);
     lySetInput(input);
+    lyMeasureFor(input);   /* the tier hit rates, in a worker (ruling K) */
     const lamp = document.getElementById('layersLamp'), stamp = document.getElementById('layersStamp');
     if (lamp) { lamp.className = 'lamp lamp--demo'; lamp.textContent = 'Demo'; }
     if (stamp) stamp.textContent = 'Demo data · close of ' + lyDay(lyData.asOf);
@@ -11994,7 +12067,7 @@ async function lyLivePoll() {
     try {
       input = layersDecode(r.payload);
       const scored = layersScore(input);
-      if (scored.stocks.length) { lyData = scored; lySetInput(input); lyLive.fgLast = input.fgLast; fresh = true; }
+      if (scored.stocks.length) { lyData = scored; lySetInput(input); lyLive.fgLast = input.fgLast; fresh = true; lyMeasureFor(input); }
     } catch (e) { console.warn('Layers: the feed did not decode', e && e.message); }
   }
   lyLive = { ...lyLive, ok: !!r && !r.failed, answered: !!r, target: r ? r.target : lyLive.target, done: r ? r.done : null, total: r ? r.total : null };
@@ -12216,8 +12289,9 @@ function lyLetterBlock(st, k) {
   return d;
 }
 /* The Horizons block (rulings J and K, 2026-12-09): one row per horizon — its name, the tier in words on the heat colour
-   of its score, the score — and a muted line saying what a tier is. The measured hit rates come with the nightly step
-   (step 2 of the redesign); until then the line says so instead of printing a number nothing measured. */
+   of its score, the score, and under it the tier's MEASURED record (lyMeasureWords: the hit rate against the S&P 500
+   over the feed's own past under the honesty floors, or what the measurement is doing) — and a muted line saying what
+   a tier is and how the record was measured. Nothing here is a number nothing measured. */
 function lyHorizonBlock(st) {
   const hz = lyData.horizons, b = el('div', 'ly-block ly-horizons');
   const h = el('div', 'ly-layer-h');
@@ -12229,11 +12303,17 @@ function lyHorizonBlock(st) {
     const chip = el('span', 'ly-leanchip ly-hzchip', lyTierWord(x.tier));
     chip.style.background = lyHeat(x.score / 50);
     chip.title = 'Tier at ' + hz.names[k] + ': ' + lyTierWord(x.tier) + ', score ' + lyHzNum(x.score);
-    row.append(el('span', null, hz.names[k]), chip, el('span', 'ly-num', lyHzNum(x.score)));
+    const cell = lyMeasure && lyMeasure.per && lyMeasure.per[k] ? lyMeasure.per[k][x.tier] : null;
+    row.append(el('span', null, hz.names[k]), chip, el('span', 'ly-num', lyHzNum(x.score)), el('span', 'ly-hzrec', lyMeasureWords(cell, x.tier)));
     b.appendChild(row);
   }
-  b.appendChild(el('p', 'ly-muted', 'A tier is a rank across the ' + hz.n + ' scored stocks: Likely is the top or bottom ' + Math.round(LAYERS_RULES.horizons.tiers.likely * 100) + '%, Lean the next '
-    + Math.round(LAYERS_RULES.horizons.tiers.lean * 100) + '%. The score weighs the stock\'s own letters, its sector and the market differently at each horizon; the measured hit rate of each tier is not in yet.'));
+  const M = LAYERS_RULES.horizons, m = lyMeasure;
+  const how = lyMeasureState === 'done' && m
+    ? ' The record under each tier: the same scorer run on ' + lyNth(m.stride) + (m.cuts ? ' from ' + lyDay(m.from) + ' to ' + lyDay(m.to) + ' (' + m.cuts + ' cuts)' : '') + ' of this feed\'s own history, each stock against the S&P 500 over the horizon; a rate is printed only on '
+      + M.measure.minCases + ' or more cases and reads "no measured edge" under ' + M.measure.minBeat + '%.'
+    : ' The record under each tier is measured in this browser from the feed\'s own history; until it is in, a tier is a rank only.';
+  b.appendChild(el('p', 'ly-muted', 'A tier is a rank across the ' + hz.n + ' scored stocks: Likely is the top or bottom ' + Math.round(M.tiers.likely * 100) + '%, Lean the next '
+    + Math.round(M.tiers.lean * 100) + '%. The score weighs the stock\'s own letters, its sector and the market differently at each horizon.' + how));
   return b;
 }
 const LY_LAYERS = [['Global', 'Same for every stock', ['A', 'B']], ['National (US)', 'Same for every stock', ['C', 'D']],
@@ -12241,6 +12321,7 @@ const LY_LAYERS = [['Global', 'Same for every stock', ['A', 'B']], ['National (U
 function openLayersDetail(st, opener) {
   const back = document.getElementById('layersDetailBackdrop'), body = document.getElementById('layersDetailBody');
   if (!st || !back || !body) return;
+  lyDetailSt = st;   /* a measurement landing while the write-up is open repaints its Horizons block */
   const sec = lyData.sectors[st.sec], on = lyOnLists(st, lyLists());
   document.getElementById('layersDetailTitle').textContent = st.sym;
   document.getElementById('layersDetailName').textContent = st.name;

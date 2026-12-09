@@ -187,9 +187,15 @@ test('layersTierMeasure counts cases, hits and excess over SPY per horizon and t
   assert.ok(Number.isFinite(ex));
   assert.ok(m.per.w1[2].n >= 1);
   // words
+  // the stride is a rule (measure.stride, weekly cuts) and the default when the caller names none
+  assert.equal(d.LAYERS_RULES.horizons.measure.stride, 5);
+  const m5 = d.layersTierMeasure(d.layersInputAt(inp, inp.market.spy.t[inp.market.spy.t.length - 1]), d.LAYERS_RULES, { from: inp.market.spy.t.length - 140 });
+  assert.equal(m5.stride, 5);
   assert.equal(d.layersTierWord({ n: 12, hits: 9, sum: 10 }, 2), 'not enough history (12 cases)');
   assert.equal(d.layersTierWord(null, 2), 'not enough history');
   assert.equal(d.layersTierWord({ n: 600, hits: 330, sum: 900 }, 2), '55% beat the S&P 500 · +1.5 pts · 600 cases');
+  assert.equal(d.layersTierWord({ n: 23279, hits: 12200, sum: 2327.9 }, 0), '52% beat the S&P 500 · +0.1 pts · 23,279 cases');
+  assert.equal(d.layersTierWord({ n: 1200, hits: 9, sum: 10 }, 2, { horizons: { measure: { minCases: 5000, minBeat: 52 } } }), 'not enough history (1,200 cases)');
   assert.equal(d.layersTierWord({ n: 600, hits: 330, sum: -900 }, -2), '55% lagged the S&P 500 · −1.5 pts · 600 cases');
   assert.equal(d.layersTierWord({ n: 600, hits: 300, sum: 60 }, 1), 'no measured edge (50% beat the S&P 500 · +0.1 pts · 600 cases)');
 });
