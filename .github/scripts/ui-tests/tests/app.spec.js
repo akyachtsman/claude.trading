@@ -13805,13 +13805,29 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
 // with its LONG and SHORT lists; the rows are exactly layersSignalHistory() over the demo input (the rules themselves are
 // tools/unit/layers.test.mjs); "Jump to week" scrolls the list to that week and follows a scroll; the side and rule
 // filters narrow it; a ticker charts the stock; nothing scrolls sideways. Live it rides on the Strategies Chart's feed (S83).
+// Since 2026-12-09 (owner: "Can you make it close? The switch off and on.") the body starts COLLAPSED behind a Show / Hide
+// switch in the head (the title, lamp and stamp stay), remembered per browser (sig_open_v1) like the heatmap's.
 test('S86: the Trading signals panel lists a year of rule signals, newest week first, with jump, filters and charting', async ({ page, renderWitness }, testInfo) => {
   renderWitness();
   test.setTimeout(90_000);
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
-  await gotoDemo(page, '#sigList .sig-row', 20000);
+  await gotoDemo(page, '#sigToggle', 20000);
   const panel = page.locator('#sigPanel');
+
+  // 0. Collapsed by default: the head shows, the body (sub-line, filters, rows) is hidden; Show opens it.
+  const toggle = page.locator('#sigToggle');
+  await expect(toggle).toHaveText('Show');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#sigLamp')).toBeVisible();
+  await expect(page.locator('#sigBody')).toBeHidden();
+  await expect(page.locator('#sigList'), 'the rows are hidden with the body').toBeHidden();
+  expect(await page.evaluate(() => document.querySelectorAll('#sigList .sig-row').length), 'rendered while closed, so Show costs no work').toBeGreaterThan(50);
+  await toggle.click();
+  await expect(toggle).toHaveText('Hide');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#sigList .sig-row').first()).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('sig_open_v1')), 'the open is remembered').toBe('1');
 
   // 1. Place, lamp, stamp.
   expect(await panel.evaluate(p => [p.previousElementSibling && p.previousElementSibling.id, p.nextElementSibling && p.nextElementSibling.classList.contains('area-charts')]),
@@ -13912,6 +13928,18 @@ test('S86: the Trading signals panel lists a year of rule signals, newest week f
   const over = await page.evaluate(() => { const l = document.getElementById('sigList'); return [l.scrollWidth, l.clientWidth, document.documentElement.scrollWidth, document.documentElement.clientWidth]; });
   expect(over[0], 'the list does not scroll sideways').toBeLessThanOrEqual(over[1] + 1);
   expect(over[2], 'the page does not scroll sideways').toBeLessThanOrEqual(over[3] + 1);
+
+  // 7. The switch is remembered: a reload opens on the body; Hide closes it and the next load starts closed again.
+  await page.reload();
+  await expect(page.locator('#sigList .sig-row').first(), 'a deliberate open survives a reload').toBeVisible({ timeout: 20000 });
+  await expect(toggle).toHaveText('Hide');
+  await toggle.click();
+  await expect(page.locator('#sigBody')).toBeHidden();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(await page.evaluate(() => localStorage.getItem('sig_open_v1'))).toBe('0');
+  await page.reload();
+  await expect(page.locator('#sigToggle')).toHaveText('Show', { timeout: 20000 });
+  await expect(page.locator('#sigBody')).toBeHidden();
   expect(errs, 'no page errors').toEqual([]);
 });
 

@@ -1554,6 +1554,10 @@
 .sig-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .sig-head .panel-title { color: var(--ly-ink); overflow: visible; }
 .sig-head .stamp { color: var(--ly-ink-2); }
+/* the Show / Hide switch (owner 2026-12-09): the Strategies Chart's own button, after the lamp like the heatmap's */
+.sig-toggle { margin-left: var(--space-1); }
+.sig-body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.sig-body[hidden] { display: none; }
 .sig-sub { margin: 0; font: 400 var(--font-2xs)/1.4 var(--font-mono); color: var(--ly-ink-2); }
 .sig-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .sig-controls select {
