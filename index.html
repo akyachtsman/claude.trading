@@ -9,10 +9,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles/tokens.css?v=20261209b">
-<link rel="stylesheet" href="styles/components.css?v=20261209b">
-<link rel="stylesheet" href="styles/legacy.css?v=20261209b">
-<link rel="stylesheet" href="styles/layout.css?v=20261209b">
+<link rel="stylesheet" href="styles/tokens.css?v=20261209c">
+<link rel="stylesheet" href="styles/components.css?v=20261209c">
+<link rel="stylesheet" href="styles/legacy.css?v=20261209c">
+<link rel="stylesheet" href="styles/layout.css?v=20261209c">
 </head>
 <body>
 <div class="shell legacy-screen">
@@ -48,6 +48,10 @@
   </section>
 
   <main id="main">
+
+  <!-- The panel strip (dashboard review U3, owner 2026-12-09): one link per panel with a dot mirroring its lamp, sticky
+       at the top while the page scrolls. Built and kept in step by wirePanelStrip() / stripUpdate() in app.js. -->
+  <nav class="panel-strip" id="panelStrip" aria-label="Jump to a panel"></nav>
 
   <!-- Top row: the Markets panel (shrunk 10%) beside News, Ask-the-desk and the
        Economy column. Accounts are the LAST block on the page, below the heatmap.
@@ -790,10 +794,10 @@
 
 </div>
 
-<script src="scripts/config.js?v=20261209b"></script>
-<script src="scripts/data.js?v=20261209b"></script>
-<script src="scripts/layers.js?v=20261209b"></script>
-<script src="scripts/sim.js?v=20261209b"></script>
-<script src="scripts/app.js?v=20261209b"></script>
+<script src="scripts/config.js?v=20261209c"></script>
+<script src="scripts/data.js?v=20261209c"></script>
+<script src="scripts/layers.js?v=20261209c"></script>
+<script src="scripts/sim.js?v=20261209c"></script>
+<script src="scripts/app.js?v=20261209c"></script>
 </body>
 </html>

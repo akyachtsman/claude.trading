@@ -1117,6 +1117,7 @@ const NAV_SKIP = [
   '.wl-band-head', '.wl-trash', '.wl-tray',            // roster mutation
   '.wl-tile', '.mkt-tile', '.hm-tile', '.mk-sec',      // inert today — see above
   '.seg', '[role=tab]',                                // re-render, never drill
+  '.panel-strip',                                      // jumps down the page (dashboard review U3), never drills
 ];
 const navSkippable = (page, el) => page.evaluate(({ sel, index, skip }) => {
   const node = document.querySelectorAll(sel)[index];
@@ -13545,6 +13546,39 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   });
   expect(flipped, 'forced live: no demo trade kept, drawn or priced').toEqual({ trades: 0, rows: 0, asked: [] });
 
+  // A trade's daily bars are read ONCE per New York day (dashboard review E5, owner 2026-12-09: they only give the closes
+  // before the week, month and year began); the price (`info`) is read on every poll. A forced refresh reads both, a new
+  // day reads the bars again, and a failed read keeps the bars it had and is asked again on the next poll.
+  const dailyRounds = await page.evaluate(async () => {
+    const asked = [], real = window.deskQuote;
+    let dailyOk = true;
+    window.deskQuote = (sym, kind) => {
+      asked.push(kind);
+      if (kind === 'info') return Promise.resolve({ ok: true, info: { price: 10, change: 1 } });
+      return Promise.resolve(dailyOk ? { ok: true, series: { t: ['2026-11-02'], c: [9] } } : { ok: false, error: 'down' });
+    };
+    DESK.mode = 'live';
+    const out = [];
+    try {
+      for (const step of ['first', 'again', 'force', 'newday-fails', 'retry', 'after']) {
+        asked.length = 0;
+        dailyOk = step !== 'newday-fails';
+        if (step === 'newday-fails') simQuotes.get('ZZQA').seriesDay = '2000-01-03';
+        const q = await simQuote('ZZQA', step === 'force');
+        out.push({ step, asked: asked.slice().sort().join('+'), price: q.price, bars: !!(q.series && q.series.c.length) });
+      }
+    } finally { DESK.mode = 'demo'; window.deskQuote = real; simQuotes.delete('ZZQA'); }
+    return out;
+  });
+  expect(dailyRounds, 'daily bars once a New York day, the price every poll').toEqual([
+    { step: 'first', asked: 'daily+info', price: 10, bars: true },
+    { step: 'again', asked: 'info', price: 10, bars: true },
+    { step: 'force', asked: 'daily+info', price: 10, bars: true },
+    { step: 'newday-fails', asked: 'daily+info', price: 10, bars: true },
+    { step: 'retry', asked: 'daily+info', price: 10, bars: true },
+    { step: 'after', asked: 'info', price: 10, bars: true },
+  ]);
+
   expect(errs, 'no page errors').toEqual([]);
 
   // Live, through the REAL boot of an unlocked desk with the table's doors stubbed in the browser (nothing reaches
@@ -13738,5 +13772,113 @@ test('S86: the Trading signals panel lists a year of rule signals, newest week f
   const over = await page.evaluate(() => { const l = document.getElementById('sigList'); return [l.scrollWidth, l.clientWidth, document.documentElement.scrollWidth, document.documentElement.clientWidth]; });
   expect(over[0], 'the list does not scroll sideways').toBeLessThanOrEqual(over[1] + 1);
   expect(over[2], 'the page does not scroll sideways').toBeLessThanOrEqual(over[3] + 1);
+  expect(errs, 'no page errors').toEqual([]);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S87 — Dashboard review, page-only batch (owner 2026-12-09, "Yes to all"): U3, E6, E8.
+// U3: a strip at the top of <main> with one link per panel and a dot mirroring that panel's lamp; it stays at the top
+// while the page scrolls, a click brings the panel up BELOW it with focus on its title, a hidden panel has no link, and
+// a STALE panel says so in the strip. E6: a live boot starts the charts, watchlists and economy BESIDE the Markets and
+// News fetches, not after them. E8: the heatmap is read only when it is open — "Refresh now" with it collapsed reads
+// nothing and the next open asks for it fresh. (E5, the simulated trades' daily bars once a day, is in S85.)
+// ─────────────────────────────────────────────────────────────────────────────
+test('S87: the panel strip mirrors every lamp and jumps to its panel; live panels start beside Markets and News; the heatmap is read only when open', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(90_000);
+  const errs = [];
+  page.on('pageerror', e => { if (!benignPageError(String(e))) errs.push(String(e)); });
+
+  // U3 on the demo: every panel has a link, in page order, its dot in its lamp's state.
+  await gotoDemo(page, '#panelStrip a', 20000);
+  const STATE = (cls) => (['live', 'eod', 'demo', 'locked', 'stale'].find(k => cls.includes('lamp--' + k)) || 'wait');
+  const strip = await page.evaluate(() => {
+    const nav = document.getElementById('panelStrip');
+    return {
+      first: nav.parentElement.id === 'main' && nav.parentElement.firstElementChild === nav,
+      sticky: getComputedStyle(nav).position,
+      links: [...nav.querySelectorAll('a')].map(a => ({ key: a.dataset.strip, href: a.getAttribute('href'), hidden: a.hidden, state: a.dataset.state, dot: a.querySelector('.strip-dot').className, title: a.title })),
+      lamps: [...nav.querySelectorAll('a')].map(a => { const t = document.getElementById(a.getAttribute('href').slice(1)); const l = (t.closest('section, aside') || t).querySelector('.lamp'); return l ? l.className : ''; }),
+      order: [...nav.querySelectorAll('a')].map(a => document.getElementById(a.getAttribute('href').slice(1))).every((t, i, all) => i === 0 || (all[i - 1].compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      dotsAreNotLamps: nav.querySelectorAll('.lamp').length === 0,
+    };
+  });
+  expect(strip.first, 'the strip is the first thing in <main>').toBe(true);
+  expect(strip.sticky).toBe('sticky');
+  expect(strip.links.map(l => l.key)).toEqual(['markets', 'news', 'ask', 'econ', 'layers', 'sim', 'signals', 'charts', 'watchlists', 'heatmap', 'accounts']);
+  expect(strip.order, 'the links follow the page order').toBe(true);
+  expect(strip.dotsAreNotLamps, 'its dots are not .lamp elements (S5 counts every lamp)').toBe(true);
+  for (const [i, l] of strip.links.entries()) {
+    expect(l.hidden, `${l.key} is shown in demo`).toBe(false);
+    expect(l.state, `${l.key}'s dot follows its lamp`).toBe(STATE(strip.lamps[i]));
+    expect(l.dot).toContain('strip-dot--' + l.state);
+    expect(l.title, `${l.key}'s tooltip says what Demo means`).toContain('made-up data for the demo');
+  }
+
+  // A click brings the panel up below the strip (not under it), focus on its title; the strip stays at the top.
+  for (const key of ['watchlists', 'econ', 'accounts']) {
+    await page.locator(`#panelStrip a[data-strip="${key}"]`).click();
+    const href = await page.locator(`#panelStrip a[data-strip="${key}"]`).getAttribute('href');
+    await expect(page.locator(href)).toBeFocused();
+    await expect.poll(async () => page.evaluate((id) => {
+      const nav = document.getElementById('panelStrip').getBoundingClientRect(), t = document.getElementById(id).getBoundingClientRect();
+      return t.top >= nav.bottom - 1 && t.top < innerHeight && nav.top <= 1;
+    }, href.slice(1)), { message: `${key}: its title is in view, below the strip, and the strip is at the top` }).toBe(true);
+    expect(page.url(), 'a jump does not change the address').not.toContain('#');
+  }
+  // A panel whose lamp goes STALE says so in the strip; one that is hidden has no link.
+  const changed = await page.evaluate(async () => {
+    const lamp = document.getElementById('newsLamp');
+    lamp.className = 'lamp lamp--stale'; lamp.textContent = 'STALE';
+    document.getElementById('sigPanel').hidden = true;
+    await new Promise(r => setTimeout(r, 50));
+    const a = document.querySelector('#panelStrip a[data-strip="news"]'), w = a.querySelector('.strip-word');
+    return { state: a.dataset.state, word: w.hidden ? '' : w.textContent, title: a.title, sig: document.querySelector('#panelStrip a[data-strip="signals"]').hidden, demoWord: document.querySelector('#panelStrip a[data-strip="markets"] .strip-word').hidden };
+  });
+  expect(changed.state).toBe('stale');
+  expect(changed.word, 'STALE is said in the strip').toBe('STALE');
+  expect(changed.title).toContain('the last refresh failed or is overdue');
+  expect(changed.sig, 'a hidden panel has no link').toBe(true);
+  expect(changed.demoWord, 'a healthy panel is its dot alone').toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1), 'the page does not scroll sideways').toBe(true);
+
+  // E6 + E8, live: the real boot of an unlocked desk with every backend call stubbed in the browser; Markets and News
+  // are held open.
+  const live = await page.context().newPage();
+  live.on('pageerror', e => { if (!benignPageError(String(e))) errs.push('live: ' + String(e)); });
+  const asked = [];
+  let release;
+  const held = new Promise(r => { release = r; });
+  const fn = (r) => new URL(r.request().url()).pathname.split('/').pop();
+  const fail = (r) => r.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' });
+  await live.route(`${LIVE_BACKEND}/**`, r => { asked.push({ fn: fn(r), body: r.request().postData() || '' }); return fail(r); });
+  await live.route(/cnbc\.com/, r => r.abort());   /* the optional CNBC feeds answer at once instead of after 8 s */
+  await liveUnlockedStub(live);
+  await live.route(/\/functions\/v1\/desk-(market|news)$/, async r => { asked.push({ fn: fn(r), body: r.request().postData() || '' }); await held; return fail(r); });
+  await live.goto('./');
+  await expect(live.locator('#main')).toBeVisible({ timeout: 15000 });
+  await expect.poll(() => ['desk-charts', 'desk-watchlist', 'desk-econ'].filter(f => asked.some(a => a.fn === f)),
+    { message: 'charts, watchlists and economy are asked while Markets and News are still out', timeout: 15000 }).toEqual(['desk-charts', 'desk-watchlist', 'desk-econ']);
+  expect(asked.some(a => a.fn === 'desk-market') && asked.some(a => a.fn === 'desk-news'), 'Markets and News were asked too').toBe(true);
+  expect(asked.filter(a => a.fn === 'desk-heatmap'), 'the collapsed heatmap is not read').toEqual([]);
+  release();
+  await expect(live.locator('#refreshNowBtn')).toBeVisible({ timeout: 15000 });
+  // the failed Markets fetch lamps it STALE, and the strip says so
+  await expect(live.locator('#panelStrip a[data-strip="markets"] .strip-word')).toHaveText(/stale/i, { timeout: 15000 });
+
+  // "Refresh now" with the heatmap collapsed reads no heatmap; the next open reads it FRESH, a later open plainly.
+  asked.length = 0;
+  await live.evaluate(() => refreshNowClicked());
+  expect(asked.some(a => a.fn === 'desk-market'), 'Refresh now ran').toBe(true);
+  expect(asked.filter(a => a.fn === 'desk-heatmap'), 'no heatmap read while collapsed').toEqual([]);
+  asked.length = 0;
+  await live.locator('#heatToggle').click();
+  const firstHeat = () => asked.filter(a => a.fn === 'desk-heatmap' && a.body).slice(0, 1).map(a => JSON.parse(a.body).force === true);
+  await expect.poll(firstHeat, { message: 'the open asks fresh' }).toEqual([true]);
+  await live.locator('#heatToggle').click();
+  asked.length = 0;
+  await live.locator('#heatToggle').click();
+  await expect.poll(firstHeat, { message: 'a later open asks plainly' }).toEqual([false]);
+  await live.close();
   expect(errs, 'no page errors').toEqual([]);
 });
