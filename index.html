@@ -9,10 +9,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles/tokens.css?v=20261209g">
-<link rel="stylesheet" href="styles/components.css?v=20261209g">
-<link rel="stylesheet" href="styles/legacy.css?v=20261209g">
-<link rel="stylesheet" href="styles/layout.css?v=20261209g">
+<link rel="stylesheet" href="styles/tokens.css?v=20261209h">
+<link rel="stylesheet" href="styles/components.css?v=20261209h">
+<link rel="stylesheet" href="styles/legacy.css?v=20261209h">
+<link rel="stylesheet" href="styles/layout.css?v=20261209h">
 </head>
 <body>
 <div class="shell legacy-screen">
@@ -413,68 +413,60 @@
   <!-- The Strategies Chart (the Layers Heat Map until the owner renamed it, 2026-11-15) and, beside it, the Simulated trades
        panel (owner 2026-11-15), one row: the row carries the 0.5in inset the Layers panel had alone. -->
   <div class="ly-row" id="layersRow">
-  <!-- Layers Heat Map (owner rulings A–H, 2026-11-13; the rules: specs/layers-heat-map/LAYERS_HEAT_MAP.md). Right above the
-       Stochastic charts. STEP 1: drawn only under ?demo=1; `hidden` stays on in live until its daily feed exists. -->
+  <!-- The Strategies Chart (owner rulings A–L; the rules: specs/layers-heat-map/LAYERS_HEAT_MAP.md): three decks since the
+       2026-12-09 redesign — Picks, Weather, and the stock card (#layersDetailBackdrop above). Right above the Stochastic
+       charts. `hidden` stays on in live until its daily feed has served a payload (real data or nothing). -->
   <section class="panel area-layers ly-scope" id="layersPanel" aria-labelledby="layersTitle" hidden>
-    <div class="ly-frame">
-      <div class="ly-half ly-a" id="layersLeft">
-        <div class="ly-head">
-          <div class="ly-title">
-            <h2 class="panel-title" id="layersTitle">Strategies Chart</h2>
-            <span class="ly-draft">Draft scoring</span>
-            <span class="lamp" id="layersLamp">Loading</span>
-            <span class="stamp" id="layersStamp">—</span>
-          </div>
-          <p class="ly-sub" id="layersSub"></p>
-          <div class="ly-info">
-            <button type="button" class="ly-btn ly-hover" id="layersHover" aria-pressed="true" title="Turn the hover-over readings on or off">Hover on</button>
-            <span class="ly-note"><button type="button" class="ly-btn" aria-expanded="false" aria-controls="layersNoteRead">How to read it</button><span class="ly-pop" id="layersNoteRead" role="note">
-              <span class="ly-pp">Is today the right time for this stock? Each stock is scored for a BUY and for a SELL on eleven letters. Hover over a box, tile or cell for the reading behind it. Click a stock for its full write-up.</span>
-              <span class="ly-li">Every stock gets two scores from 0 to 100: one for a BUY, one for a SELL. They are scored separately because the tests showed they are not mirror images.</span>
-              <span class="ly-li">Bias is the BUY score minus the SELL score: BUY 52 and SELL 34 is a bias of +18. Green favours a BUY, red a SELL, slate means neither stands out.</span>
-              <span class="ly-li">The verdict puts the bias in words: Strong BUY at +25 or more, Mild BUY from +10, No edge today in between, and the same on the SELL side. Those cut-offs are a first guess, not tested.</span>
-              <span class="ly-li">Horizons: each stock also carries a score and a tier for 1 week, 1 month, 3 months and 6 months, in its write-up and hover card. Likely is the top or bottom 2% of scores, Lean the next 5%, the rest a toss-up. The weights differ by horizon: the stock's own letters and its sector carry most, the market little at a week and more at six months.</span>
-              <span class="ly-li">The boxes on the left are the layers every stock shares (letters A to D, 25 points). Each stock's sector is the Sector column (letters E and F, 15 points, the same for every stock in that sector). Letters G to K are the stock itself (60 points).</span>
-              <span class="ly-li">A dot beside a ticker means rule 1, 2 or 3 fired this week.</span>
-            </span></span>
-            <span class="ly-note"><button type="button" class="ly-btn" aria-expanded="false" aria-controls="layersNoteCaution">Cautions</button><span class="ly-pop" id="layersNoteCaution" role="note">
-              <span class="ly-li">The scoring is a draft and has not been approved.</span>
-              <span class="ly-li">The scores were tested only on days a rule fired. For a stock with no signal the score is an untested ranking.</span>
-              <span class="ly-li">Red marks the least bad setting for a SELL. In the test the best SELL settings were about a coin flip.</span>
-              <span class="ly-li">A score is a ranking aid. A signal is a watch alert, never an order.</span>
-            </span></span>
-            <span class="ly-note"><button type="button" class="ly-btn" aria-expanded="false" aria-controls="layersNoteYet">Not in yet</button><span class="ly-pop" id="layersNoteYet" role="note">
-              <span class="ly-ul" id="layersNotYet"></span>
-            </span></span>
-          </div>
-        </div>
-        <div class="ly-lscroll" id="layersLScroll">
-          <div class="ly-ledger" id="layersLedger"></div>
-          <div class="ly-card" id="layersCard" hidden></div>
-        </div>
-        <div class="ly-foot">
-          <div class="ly-legend" aria-hidden="true"><span>Favours a SELL</span><span class="ly-bar"></span><span>Favours a BUY</span></div>
-          <p class="ly-fnote">Colour is the bias, BUY minus SELL. A dot marks a rule that fired this week. A score is a ranking aid, never an order.</p>
-        </div>
+    <div class="ly-head">
+      <div class="ly-title">
+        <h2 class="panel-title" id="layersTitle">Strategies Chart</h2>
+        <span class="ly-draft">Draft scoring</span>
+        <span class="lamp" id="layersLamp">Loading</span>
+        <span class="stamp" id="layersStamp">—</span>
       </div>
-      <div class="ly-half ly-b">
-        <div class="ly-controls">
-          <span class="ly-search"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><input type="search" id="layersQ" placeholder="Search stocks…" aria-label="Search stocks by ticker or name" autocomplete="off"></span>
-          <select id="layersSec" aria-label="Sector"><option value="-1">All sectors</option></select>
-          <select id="layersWl" aria-label="Watchlist"><option value="all">All stocks</option></select>
-          <div class="seg ly-seg" role="group" aria-label="What the colour shows" id="layersMode">
-            <button type="button" data-m="lean" aria-pressed="true">Bias</button><button type="button" data-m="buy" aria-pressed="false">BUY points</button><button type="button" data-m="sell" aria-pressed="false">SELL points</button>
-          </div>
-          <div class="seg ly-seg" role="group" aria-label="View" id="layersView">
-            <button type="button" data-v="tiles" aria-pressed="true">Tiles</button><button type="button" data-v="table" aria-pressed="false">Table</button>
-          </div>
-          <label class="ly-check"><input type="checkbox" id="layersSig"> Signals this week only <span id="layersNSig"></span></label>
+      <div class="ly-controls">
+        <div class="seg ly-seg" role="group" aria-label="Horizon" id="layersHz"></div>
+        <div class="seg ly-seg" role="group" aria-label="Stocks or options" id="layersKind">
+          <button type="button" data-kind="stocks" aria-pressed="true">Stocks</button><button type="button" data-kind="options" aria-pressed="false">Options</button>
+        </div>
+        <select id="layersWl" aria-label="Watchlist"><option value="all">All stocks</option></select>
+        <span class="ly-search"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><input type="search" id="layersQ" placeholder="Search stocks…" aria-label="Search stocks by ticker or name; Enter opens the first match's card" autocomplete="off"></span>
+      </div>
+      <div class="ly-info">
+        <button type="button" class="ly-btn ly-hover" id="layersHover" aria-pressed="true" title="Turn the hover-over readings on or off">Hover on</button>
+        <span class="ly-note"><button type="button" class="ly-btn" aria-expanded="false" aria-controls="layersNoteRead">How to read it</button><span class="ly-pop" id="layersNoteRead" role="note">
+          <span class="ly-pp">Which stocks are most likely to beat or lag the market over the weeks ahead, and why. Pick a horizon: 1 week, 1 month, 3 months or 6 months. Click a stock for its card; hover a row, a tile or a sector for the reading behind it.</span>
+          <span class="ly-li">Picks: every scored stock gets a score from −100 to +100 at each horizon. The top 2% are Likely up and the next 5% Lean up; the bottom 2% Likely down, the next 5% Lean down. The rest are a toss-up and are not listed (search finds any of them). Beside each tier is its measured record: how often that tier beat or lagged the S&amp;P 500 over this feed's own past, printed only on 500 or more cases.</span>
+          <span class="ly-li">Each pick shows its price and the readings pulling its score, strongest first; a rule that fired this week comes first. Options mode shows the expected move by the nearest expiry past a week and the day's options flow instead.</span>
+          <span class="ly-li">Weather: the market readings every stock shares, the sectors ranked by their own readings (click one to filter the picks), and the options market across every stock read. Each block says what it weighs at the horizon: the stock's own readings and its sector carry most, the market little at a week and more at six months.</span>
+          <span class="ly-li">The stock card: a ladder of the four horizons with its tier, score and record at each, and Why — the score split into its layers and each layer into its readings, in words with their points. Hover a row for the series it was read on.</span>
+          <span class="ly-li">Green favours a BUY, red a SELL, in this panel only.</span>
+        </span></span>
+        <span class="ly-note"><button type="button" class="ly-btn" aria-expanded="false" aria-controls="layersNoteCaution">Cautions</button><span class="ly-pop" id="layersNoteCaution" role="note">
+          <span class="ly-li">The scoring is a draft and has not been approved.</span>
+          <span class="ly-li">A tier is a rank. Its record is measured on about a year of this feed's own sessions; where a tier has fewer than 500 cases, or beat the market under 52% of the time, the panel says so instead of printing an edge.</span>
+          <span class="ly-li">The options market is readings only: how they become points is not ruled yet, and its weight is spread over the other layers until it is.</span>
+          <span class="ly-li">A score is a ranking aid. A signal is a watch alert, never an order.</span>
+        </span></span>
+        <span class="ly-note"><button type="button" class="ly-btn" aria-expanded="false" aria-controls="layersNoteYet">Not in yet</button><span class="ly-pop" id="layersNoteYet" role="note">
+          <span class="ly-ul" id="layersNotYet"></span>
+        </span></span>
+      </div>
+      <p class="ly-sub" id="layersSub"></p>
+      <p class="ly-cal" id="layersCal"></p>
+    </div>
+    <div class="ly-decks">
+      <div class="ly-picks">
+        <div class="ly-pickbar">
           <span class="ly-count" id="layersCount"></span>
           <button type="button" class="ly-link is-off" id="layersClear">Clear filters</button>
+          <button type="button" class="ly-btn ly-wxbtn" id="layersWxBtn" aria-expanded="false" aria-controls="layersWeather">Market weather ▸</button>
         </div>
         <div class="ly-grid" id="layersGrid"><p class="ly-loading">Loading…</p></div>
       </div>
+      <div class="ly-weather" id="layersWeather"></div>
     </div>
+    <p class="ly-fnote">A tier ranks; it never orders a trade. Records are measured on this feed's own history and move after every close. Every reading behind a pick is in its card.</p>
   </section>
 
   <!-- Simulated trades (owner 2026-11-15: "a non-funded testing of our strategies, both options and stock purchases").
@@ -794,10 +786,10 @@
 
 </div>
 
-<script src="scripts/config.js?v=20261209g"></script>
-<script src="scripts/data.js?v=20261209g"></script>
-<script src="scripts/layers.js?v=20261209g"></script>
-<script src="scripts/sim.js?v=20261209g"></script>
-<script src="scripts/app.js?v=20261209g"></script>
+<script src="scripts/config.js?v=20261209h"></script>
+<script src="scripts/data.js?v=20261209h"></script>
+<script src="scripts/layers.js?v=20261209h"></script>
+<script src="scripts/sim.js?v=20261209h"></script>
+<script src="scripts/app.js?v=20261209h"></script>
 </body>
 </html>

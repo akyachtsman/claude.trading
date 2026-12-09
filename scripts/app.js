@@ -11064,7 +11064,7 @@ async function loadWatchlist(force) {
     try {
       const cfg = await fetchPublic('config/watchlists.json');
       renderWatchlist(buildDemoWatchlist(cfg.lists || [], wlTf), { cls: 'lamp--demo', text: 'Demo' });
-      if (lyData) renderLayersControls(lyRows());   /* the Layers Heat Map's watchlist filter reads these lists */
+      if (lyData) renderLayers();   /* the Strategies Chart's watchlist picker reads these lists */
     } catch {
       renderWatchlist({ ok: true, lists: [] }, { cls: 'lamp--demo', text: 'Demo' });
     }
@@ -11187,8 +11187,12 @@ function lyMeasureWanted() { if (lyMeasureState === 'idle' && lyInput && lyInput
 /* A measurement landing repaints what shows it: the not-yet list and an open write-up's Horizons block, in place. */
 function lyMeasurePaint() {
   renderLayersNotYet();
+  if (!lyData) return;
+  const cal = document.getElementById('layersCal');
+  if (cal) cal.textContent = lyCalText();
+  document.querySelectorAll('#layersGrid .ly-tierh .ly-hzrec').forEach(r => r.replaceWith(lyTierRec(lyState.h, Number(r.dataset.tier))));
   const body = document.getElementById('layersDetailBody'), old = body && lyDetailSt ? body.querySelector('.ly-horizons') : null;
-  if (old) old.replaceWith(lyHorizonBlock(lyDetailSt));
+  if (old) old.replaceWith(lyLadder(lyDetailSt));
 }
 /* A tier's measured record in words for the page's state: the floors' words once measured, else what is happening. */
 function lyMeasureWords(cell, tier) {
@@ -11242,6 +11246,7 @@ async function lyOptPoll() {
 /* A payload landing repaints what shows it: the not-yet list and an open write-up's Options market block, in place. */
 function lyOptPaint() {
   renderLayersNotYet();
+  if (lyData) renderLayers();
   const body = document.getElementById('layersDetailBody'), old = body && lyDetailSt ? body.querySelector('.ly-options') : null;
   if (old) old.replaceWith(lyOptionsBlock(lyDetailSt));
 }
@@ -11302,20 +11307,29 @@ function lyOptionsBlock(st) {
     + (lyOpt.source === 'demo' ? ' · demo: made-up numbers' : '') + '.'));
   return b;
 }
-const lyState = { mode: 'lean', view: 'tiles', sort: 'vd', dir: -1, sec: -1, q: '', sig: false, wl: 'all', card: null, hover: true };
+/* ── the panel: three decks (redesign step 3, owner "Yes to all" 2026-12-09; specs/layers-heat-map/LAYERS_HEAT_MAP.md
+   section 6). Picks — the Likely and Lean stocks on each side at the horizon showing, each row its price and the
+   readings that pull its score, in words (no letters: owner 2026-12-08, "I don't need the lettering back"); Weather —
+   the market readings (A–D), the sectors ranked (E+F) and the options market, each block with its weight at the
+   horizon; the Stock card — the horizon ladder and WHY, layer by layer, each row a one-word label, the reading and its
+   points, with the evidence card on hover. A horizon switch (1W/1M/3M/6M), Stocks or Options mode, the watchlist
+   picker and a search that opens any stock's card. The panel never changes size on a click (owner 2026-11-15): the
+   picks scroll inside a box the Weather deck's height sets (lyMatchWeather); under 900px of panel the two decks share
+   one box and a button swaps them. */
+const lyState = { h: 'w1', kind: 'stocks', hover: true, wl: 'all', sec: -1, q: '', more: {}, wx: false, cardH: null };
 let lyWired = false;
-let lyLeftObs = null;
+let lyWxObs = null;
 
 function lyLoadPrefs() {
   try {
     const v = JSON.parse(localStorage.getItem(LY_STORE) || '{}') || {};
-    if (['lean', 'buy', 'sell'].includes(v.mode)) lyState.mode = v.mode;
-    if (['tiles', 'table'].includes(v.view)) lyState.view = v.view;
+    if (LAYERS_RULES.horizons.order.includes(v.h)) lyState.h = v.h;
+    if (['stocks', 'options'].includes(v.kind)) lyState.kind = v.kind;
     if (v.hover === false) lyState.hover = false;
   } catch { /* storage blocked: the defaults stand */ }
 }
 function lySavePrefs() {
-  try { localStorage.setItem(LY_STORE, JSON.stringify({ mode: lyState.mode, view: lyState.view, hover: lyState.hover })); } catch { /* not kept */ }
+  try { localStorage.setItem(LY_STORE, JSON.stringify({ h: lyState.h, kind: lyState.kind, hover: lyState.hover })); } catch { /* not kept */ }
 }
 /* The dashboard's own seven heat stops (HEAT.stops), t in −1…+1 spread over −3…+3. */
 function lyHeat(t) {
@@ -11331,7 +11345,7 @@ const lyShortDay = iso => { const [, m, d] = String(iso).split('-').map(Number);
 const lyMax = k => LAYERS_RULES.max[k];
 function lyGet(st, k) {
   if ('ABCD'.includes(k)) return lyData.outer[k];
-  if (k === 'E' || k === 'F') return lyData.sectors[st.sec][k];
+  if ('EF'.includes(k)) return lyData.sectors[st.sec][k];
   return st.g[k];
 }
 function lyTiming(st) {
@@ -11341,15 +11355,19 @@ function lyTiming(st) {
 }
 /* A trade saved before 2026-11-17 recorded "Leans BUY/SELL"; it reads in today's words (owner: "Mild"). */
 const lyVerdictWords = v => (typeof v === 'string' ? v.replace(/^Leans (BUY|SELL)$/, 'Mild $1') : v);
-/* Horizon tiers (rulings J and K, 2026-12-09): the tier's words for one horizon, and the four in one line for a hover card. */
 const lyTierWord = t => LAYERS_TIER_WORDS[t] || 'Toss-up';
 const lyHzNum = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1);   /* one decimal, always: +4.0, not +4 */
+const lyHzPts = v => Number.isFinite(v) ? lyHzNum(v) : '—';
 function lyHzLine(st) {
   const hz = lyData && lyData.horizons;
   if (!hz || !st.hz) return '—';
-  return hz.order.map(h => hz.short[h] + '\u00a0' + lyTierWord(st.hz[h].tier).replace('-', '\u2011')).join(' · ');   /* a pair never breaks inside itself */
+  return hz.order.map(h => hz.short[h] + ' ' + lyTierWord(st.hz[h].tier).replace('-', '‑')).join(' · ');   /* a pair never breaks inside itself */
 }
 const lySigBuy = g => g[0].includes('BUY');
+const lyHzName = h => LAYERS_RULES.horizons.names[h] || h;
+/* The layer weights in force at the horizon: the options share is spread over the others until the options lean is ruled (ruling L). */
+const lyWeights = h => lyHzWeights(h, LAYERS_RULES, !!(lyData && lyData.horizons && lyData.horizons.options));
+const lyWPct = w => Math.round(w) + '%';
 
 /* Watchlist membership comes from the watchlists panel's own roster (wlState), read when drawn. */
 function lyLists() {
@@ -11363,126 +11381,42 @@ function lyLists() {
   return { titles: lists.map(l => l.title), by };
 }
 const lyOnLists = (st, L) => L.by.get(st.sym) || [];
-
-function lyRows() {
-  const q = lyState.q.trim().toLowerCase(), L = lyLists(), w = lyState.wl;
-  const r = lyData.stocks.filter(s => {
-    const on = lyOnLists(s, L);
-    if (w === 'sp' && !s.sp) return false;
-    if (w === 'any' && !on.length) return false;
-    if (w.startsWith('wl:') && !on.includes(w.slice(3))) return false;
-    if (lyState.sec >= 0 && s.sec !== lyState.sec) return false;
-    if (lyState.sig && !s.sig.length) return false;
-    return !q || s.sym.toLowerCase().startsWith(q) || s.name.toLowerCase().includes(q);
-  });
-  const key = lyState.sort, d = lyState.dir;
-  const val = s => key === 'vd' ? layersBand(s.eff) * 1000 + s.lean : key === 'lean' ? s.lean : key === 'L' ? s.L : key === 'S' ? s.S
-    : key === 'tk' ? s.sym : key === 'sec' ? lySecCell(s.sec)[0] : layersCell(s.g[key].L, s.g[key].S, lyMax(key), lyState.mode)[0];
-  /* the desk's one comparator (sortCompare); the ticker breaks a tie, always A–Z */
-  r.sort((a, b) => sortCompare(val(a), val(b), key !== 'tk') * d || sortCompare(a.sym, b.sym, false));
-  return r;
+/* The filters on the Picks deck: the watchlist picker, a sector chosen in the Weather deck, the search box. */
+function lyPasses(st, L) {
+  const w = lyState.wl, on = lyOnLists(st, L), q = lyState.q.trim().toLowerCase();
+  if (w === 'sp' && !st.sp) return false;
+  if (w === 'any' && !on.length) return false;
+  if (w.startsWith('wl:') && !on.includes(w.slice(3))) return false;
+  if (lyState.sec >= 0 && st.sec !== lyState.sec) return false;
+  return !q || st.sym.toLowerCase().startsWith(q) || st.name.toLowerCase().includes(q);
 }
-
-/* ── the ledger: what every stock shares (A–D, Labels) ── */
-const lyParen = v => { const m = /\(([^)]*)\)/.exec(v); return m ? m[1].split(';')[0] : v; };
-const lyHead = v => v.split(' (')[0];
-const LY_SHORT = {
-  A: [['Oil', lyParen], ['Dollar', lyParen]], B: [['World vs 200-day', lyHead], ['vs 50-day', lyHead]],
-  C: [['10-year', lyParen], ['Core CPI', lyParen], ['Jobs', lyParen]], D: [['VIX', lyHead], ['Above 50-day', lyHead], ['Fear & Greed', lyHead]],
-};
-/* A sector's E + F, one reading for every stock in it (15 points): [value, tone] in the colour mode showing. */
+const lyFiltered = () => !!(lyState.q.trim() || lyState.sec >= 0 || lyState.wl !== 'all');
+function lyClearFilters() { lyState.q = ''; lyState.sec = -1; lyState.wl = 'all'; renderLayers(); }
 const LY_SEC_ABBR = { 'Information Technology': 'Tech', 'Communication Services': 'Comm', 'Consumer Discretionary': 'Disc',
-  'Consumer Staples': 'Stap', 'Health Care': 'Hlth', 'Financials': 'Fin', 'Industrials': 'Ind', 'Energy': 'Enrg',
+  'Consumer Staples': 'Staples', 'Health Care': 'Health', 'Financials': 'Fin', 'Industrials': 'Ind', 'Energy': 'Energy',
   'Utilities': 'Util', 'Real Estate': 'RE', 'Materials': 'Mat' };
-const lySecAbbr = i => { const n = lyData.sectors[i].name; return LY_SEC_ABBR[n] || n.slice(0, 4); };
-function lySecCell(i) {
-  const s = lyData.sectors[i];
-  return layersCell(s.E.L + s.F.L, s.E.S + s.F.S, LAYERS_RULES.colour.sectorMax, lyState.mode);
-}
-const lySecText = i => { const v = lySecCell(i)[0]; return lyState.mode === 'lean' ? lySgn(v) : String(v); };
-function lyBox(attrs, tone, lines) {
-  const b = el('button', 'ly-box');
-  b.type = 'button';
-  for (const [k, v] of Object.entries(attrs)) b.setAttribute(k, v);
-  if (tone != null) b.style.background = lyHeat(tone);
-  lines.forEach(([cls, text]) => b.appendChild(el('span', cls, text)));
-  return b;
-}
-function renderLayersLedger() {
-  const box = document.getElementById('layersLedger');
-  if (!box) return;
-  box.textContent = '';
-  const o = lyData.outer;
-  box.appendChild(el('p', 'ly-lh', 'Global and national · the same for every stock · tap for detail'));
-  const outer = el('div', 'ly-outer');
-  for (const k of ['A', 'B', 'C', 'D']) {
-    const x = o[k];
-    outer.appendChild(lyBox({ 'data-out': k, 'aria-expanded': String(lyState.card === k), 'aria-controls': 'layersCard' }, (x.L - x.S) / x.max, [
-      ['ly-bn', k + ' · ' + x.name], ['ly-bv', 'B ' + x.L + ' · S ' + x.S + ' of ' + x.max],
-      ['ly-bm', x.comps.map((c, i) => LY_SHORT[k][i][0] + ' ' + LY_SHORT[k][i][1](c[1])).join(' · ')],
-    ]));
-  }
-  // The sector is each stock's own (owner 2026-11-17): it is a column of the table and a line on each Tiles
-  // heading, not a box here. The ledger keeps what every stock shares, one box a row from 900px of panel up.
-  outer.appendChild(lyBox({ 'data-out': 'labels', 'aria-expanded': String(lyState.card === 'labels'), 'aria-controls': 'layersCard', class: 'ly-box ly-box--labels' }, null,
-    [['ly-bn', 'Labels'], ['ly-bv', 'No points'], ['ly-bm', 'S&P 500 ' + (lyData.outer.labels[0] && /^[\d,.]+/.exec(lyData.outer.labels[0][1]) || ['—'])[0]]]));
-  box.appendChild(outer);
-  renderLayersCard();
-}
-function lyChips(L, S, max) {
-  const w = el('span', 'ly-chips');
-  w.append(el('span', 'ly-chip ly-chip--buy', 'BUY ' + L + '/' + max), el('span', 'ly-chip ly-chip--sell', 'SELL ' + S + '/' + max));
-  return w;
-}
-function lyCompTable(comps) {
-  const t = el('table', 'ly-ctab'), head = t.createTHead().insertRow();
-  ['Reading', 'BUY', 'SELL'].forEach(h => { const th = el('th', null, h); th.scope = 'col'; head.appendChild(th); });
-  const body = t.createTBody();
-  for (const c of comps) {
-    const tr = body.insertRow(), a = tr.insertCell();
-    a.append(el('span', null, c[0]), el('span', 'ly-v', c[1]));
-    tr.insertCell().append(el('span', 'ly-p ly-p--buy', String(c[2])));
-    tr.insertCell().append(el('span', 'ly-p ly-p--sell', String(c[3])));
-  }
-  return t;
-}
-function renderLayersCard() {
-  const card = document.getElementById('layersCard');
-  if (!card) return;
-  card.textContent = '';
-  const k = lyState.card;
-  card.hidden = !k;
-  if (!k) return;
-  const h = el('div', 'ly-card-h');
-  const x = el('button', 'ly-card-x', '×');
-  x.type = 'button';
-  x.dataset.close = k;
-  x.setAttribute('aria-label', 'Close the ' + (k === 'labels' ? 'Labels' : k + ' · ' + lyData.outer[k].name) + ' card');
-  if (k === 'labels') {
-    h.append(el('b', null, 'Labels'), el('span', 'ly-muted', 'Shown for context, no points'), x);
-    card.appendChild(h);
-    const ul = el('ul', 'ly-labels');
-    for (const [a, b] of lyData.outer.labels) { const li = el('li'); li.append(el('b', null, a + '. '), document.createTextNode(b)); ul.appendChild(li); }
-    ul.appendChild(el('li', 'ly-muted', 'The Fed and AAII labels are not in yet: each needs a real source first.'));
-    card.appendChild(ul);
-    return;
-  }
-  const o = lyData.outer[k];
-  const t = el('span');
-  t.append(el('span', 'ly-badge', k), el('b', null, ' ' + o.name + ' '), el('span', 'ly-muted', 'Same for every stock'));
-  h.append(t, lyChips(o.L, o.S, o.max), x);
-  card.append(h, lyCompTable(o.comps), el('p', 'ly-ev', LAYERS_EVIDENCE[k]));
-}
+const lySecAbbr = i => { const n = lyData.sectors[i].name; return LY_SEC_ABBR[n] || n.slice(0, 7); };
+/* The options readings of a stock at the close showing, or null (no feed, missed, not gathered). */
+function lyOptRead(st) { return lyOpt && lyOpt.stocks ? layersOptionsRead(lyOpt.stocks.get(st.sym), lyOpt.asOf) : null; }
+const lyKind = () => (lyState.kind === 'options' && lyOpt ? 'options' : 'stocks');
 
-/* ── filters ── */
-function renderLayersControls(list) {
-  const sel = document.getElementById('layersSec');
-  if (sel && sel.options.length !== lyData.sectors.length + 1) {
-    sel.textContent = '';
-    sel.appendChild(new Option('All sectors', '-1'));
-    lyData.sectors.forEach((s, i) => sel.appendChild(new Option(s.name + ' (' + lyData.stocks.filter(x => x.sec === i).length + ')', String(i))));
+/* ── the head: the horizon switch, Stocks / Options, the watchlist picker, the weights line ── */
+function renderLayersControls() {
+  const hz = lyData.horizons, H = LAYERS_RULES.horizons;
+  const seg = document.getElementById('layersHz');
+  if (seg && !seg.children.length) {
+    for (const h of H.order) { const b = el('button', null, H.names[h]); b.type = 'button'; b.dataset.h = h; b.title = 'Score and tiers for the next ' + H.sessions[h] + ' sessions'; seg.appendChild(b); }
   }
-  if (sel) sel.value = String(lyState.sec);
+  if (seg) seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.h === lyState.h)));
+  const kind = lyKind();
+  document.querySelectorAll('#layersKind button').forEach(b => {
+    b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
+    if (b.dataset.kind === 'options') {
+      const why = lyOptState();
+      b.disabled = !!why;
+      b.title = why ? 'No options readings: ' + why : 'Each pick with its expected move and options flow';
+    }
+  });
   const wl = document.getElementById('layersWl');
   if (wl) {
     const L = lyLists();
@@ -11497,151 +11431,123 @@ function renderLayersControls(list) {
     if (![...wl.options].some(o => o.value === lyState.wl)) lyState.wl = 'all';
     wl.value = lyState.wl;
   }
-  document.querySelectorAll('#layersMode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === lyState.mode)));
-  document.querySelectorAll('#layersView button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === lyState.view)));
   const q = document.getElementById('layersQ');
   if (q && q.value !== lyState.q) q.value = lyState.q;
-  const sg = document.getElementById('layersSig');
-  if (sg) sg.checked = lyState.sig;
-  const nsig = lyData.stocks.filter(s => s.sig.length).length;
-  const ns = document.getElementById('layersNSig');
-  if (ns) ns.textContent = '(' + nsig + ')';
-  const cnt = document.getElementById('layersCount');
-  if (cnt) {
-    cnt.textContent = list.length + ' of ' + lyData.stocks.length + ' stocks';
-    cnt.title = 'Showing ' + list.length + ' of ' + lyData.stocks.length + ' stocks · ' + nsig + ' with a rule signal this week';
+  const cal = document.getElementById('layersCal');
+  if (cal) cal.textContent = lyCalText();
+  const sub = document.getElementById('layersSub');
+  if (sub) {
+    const sp = lyData.stocks.filter(s => s.sp).length, ex = lyData.stocks.length - sp;
+    sub.textContent = sp + ' S&P 500 + ' + ex + ' watchlist stocks · close of ' + lyDay(lyData.asOf) + ' · rules ' + lyData.version + (hz ? ' · ' + hz.n + ' ranked' : '');
   }
-  const clr = document.getElementById('layersClear');
-  // Kept in its place while off (visibility, not [hidden], which the house sheet forces to display:none): a filter
-  // never re-wraps the controls row (owner 2026-11-15: no resize on a click).
-  if (clr) clr.classList.toggle('is-off', !lyFiltered());
 }
-const lyFiltered = () => !!(lyState.q.trim() || lyState.sec >= 0 || lyState.wl !== 'all' || lyState.sig);
-function lyClearFilters() { lyState.q = ''; lyState.sec = -1; lyState.wl = 'all'; lyState.sig = false; renderLayers(); }
+/* What the horizon weighs and what its Likely tiers have done (ruling K's measured record), in one line. */
+function lyCalText() {
+  const h = lyState.h, w = lyWeights(h), M = LAYERS_RULES.horizons;
+  let t = 'At ' + lyHzName(h) + ' the score weighs the stock ' + lyWPct(w.stock) + ', its sector ' + lyWPct(w.sector) + ' and the market ' + lyWPct(w.macro);
+  t += w.options ? ' and the options market ' + lyWPct(w.options) + '.' : '; the options market\'s ' + M.layers[h].options + '% is spread over them until its rule is ruled.';
+  const rec = tier => { const cell = lyMeasure && lyMeasure.per && lyMeasure.per[h] ? lyMeasure.per[h][tier] : null; return lyMeasureWords(cell, tier); };
+  t += ' Likely up: ' + rec(2) + '. Likely down: ' + rec(-2) + '.';
+  return t;
+}
 
-/* ── tiles and table ── */
-function lyDot(st) {
-  if (!st.sig.length) return null;
-  const g = st.sig[st.sig.length - 1], d = el('span', 'ly-dot ' + (lySigBuy(g) ? 'ly-dot--buy' : 'ly-dot--sell'));
-  d.title = st.sig.map(x => x[0] + ' ' + lyDay(x[1])).join('; ');
+/* ── the Picks deck ── */
+const LY_PICK_ROWS = 6;   /* rows shown a tier before "N more" */
+function lyPickRow(st, h, L) {
+  const b = el('button', 'ly-tile'), kind = lyKind();
+  b.type = 'button'; b.dataset.sym = st.sym;
+  const x = st.hz && st.hz[h];
+  b.setAttribute('aria-label', st.sym + ', ' + st.name + ', ' + (x ? lyTierWord(x.tier) + ' at ' + lyHzName(h) + ', score ' + lyHzNum(x.score) : '') + '. Opens the stock card.');
+  const who = el('span', 'ly-who');
+  who.append(el('span', 'ly-tk', st.sym), el('span', 'ly-nm', st.name));
+  const px = el('span', 'ly-px');
+  const o = kind === 'options' ? lyOptRead(st) : null;
+  if (kind === 'options') {
+    px.append(el('span', 'ly-num', fmtUsd(st.px)), el('span', 'ly-mv', o && o.move != null ? '±' + o.move.toFixed(1) + '% by ' + lyShortDay(o.moveExp) : o ? 'no straddle read' : 'no options read'));
+  } else {
+    const c = el('span', 'ly-num ly-chg' + (st.chg > 0 ? ' ly-p--buy' : st.chg < 0 ? ' ly-p--sell' : ''), fmtPct(st.chg));
+    px.append(el('span', 'ly-num', fmtUsd(st.px)), c);
+  }
+  const chips = el('span', 'ly-chips');
+  const add = (cls, text, title) => { const c = el('span', 'ly-chip' + (cls ? ' ly-chip--' + cls : ''), text); if (title) c.title = title; chips.appendChild(c); };
+  if (st.sig.length) { const g = st.sig[st.sig.length - 1]; add('rule', g[0] + ' · ' + lyShortDay(g[1]), st.sig.map(s => s[0] + ' fired ' + lyDay(s[1])).join('; ')); }
+  const n = kind === 'options' ? 2 : 3;
+  for (const c of layersPickChips(st, lyData, h, n + 1).filter(c => c.k !== 'rule').slice(0, n)) add(c.pts > 0 ? 'buy' : 'sell', c.word + ' · ' + c.short, c.word + ': ' + lyHzPts(c.pts) + ' pts toward the ' + lyHzName(h) + ' score');
+  if (kind === 'options' && o) {
+    if (o.pc != null) add('opt', o.pc < 1 ? 'Calls ' + (1 / o.pc).toFixed(1) + '× puts' : 'Puts ' + o.pc.toFixed(1) + '× calls', 'Put/call by volume ' + o.pc.toFixed(2) + (o.pc10 != null ? ' · ten-session average ' + o.pc10.toFixed(2) : ''));
+    if (o.un.length) add('opt', o.un.length + ' unusual strike' + (o.un.length === 1 ? '' : 's'), o.un.map(u => (u.t === 'C' ? 'CALL ' : 'PUT ') + u.k + ' ' + lyDay(u.e)).join('; '));
+    if (o.iv != null && o.ivPct != null) add('opt', 'IV ' + lyOptPct(o.iv) + (o.ivPct >= 75 ? ', dear' : o.ivPct <= 25 ? ', cheap' : ''), 'At-the-money implied volatility, ' + o.ivPct + 'th percentile of its last ' + o.days + ' sessions');
+  }
+  const on = lyOnLists(st, L);
+  if (on.length) b.title = 'On your ' + on.join(', ') + ' list' + (on.length > 1 ? 's' : '');
+  b.append(who, px, chips);
+  return b;
+}
+/* The record of a tier at the horizon, for a tier heading; repainted in place when the measurement lands (lyMeasurePaint). */
+function lyTierRec(h, tier) {
+  const cell = lyMeasure && lyMeasure.per && lyMeasure.per[h] ? lyMeasure.per[h][tier] : null;
+  const s = el('span', 'ly-hzrec', lyMeasureWords(cell, tier));
+  s.dataset.tier = tier;
+  return s;
+}
+function lyTierHead(h, tier, n) {
+  const M = LAYERS_RULES.horizons, d = el('div', 'ly-tierh ly-tierh--' + (tier > 0 ? 'up' : 'down'));
+  const t = el('span', 'ly-tiern', lyTierWord(tier));
+  t.append(el('span', 'ly-muted', ' · ' + (Math.abs(tier) === 2 ? 'top ' + Math.round(M.tiers.likely * 100) + '%' : 'next ' + Math.round(M.tiers.lean * 100) + '%') + ' · ' + n + (n === 1 ? ' stock' : ' stocks')));
+  d.append(t, lyTierRec(h, tier));
   return d;
 }
-function lyTileValue(st) {
-  if (lyState.mode === 'buy') return String(st.L);
-  if (lyState.mode === 'sell') return String(st.S);
-  return lySgn(st.lean);
-}
-function lyAria(st) {
-  return st.sym + ', ' + st.name + ', ' + layersVerdict(st.eff) + ', bias ' + lySgn(st.lean) + ', BUY ' + st.L + ', SELL ' + st.S
-    + (st.sig.length ? ', ' + st.sig.map(g => g[0]).join(' and ') + ' this week' : '');
-}
-function renderLayersTiles(grid, list) {
-  const by = new Map();
-  list.forEach(s => { if (!by.has(s.sec)) by.set(s.sec, []); by.get(s.sec).push(s); });
-  const wrap = el('div', 'ly-tiles');
-  lyData.sectors.forEach((sec, i) => {
-    const l = by.get(i);
-    if (!l) return;
-    const g = el('section', 'ly-tsec');
-    const h = el('h3', 'ly-th', sec.name);
-    h.dataset.sec = String(i);
-    h.appendChild(el('span', 'ly-muted', ' · ' + l.length + (l.length === 1 ? ' stock' : ' stocks')));
-    const sv = el('span', 'ly-thv', 'Sector B ' + (sec.E.L + sec.F.L) + ' · S ' + (sec.E.S + sec.F.S) + ' of ' + LAYERS_RULES.colour.sectorMax);
-    sv.style.background = lyHeat(lySecCell(i)[1]);
-    h.appendChild(sv);
-    const tg = el('div', 'ly-tgrid');
-    for (const s of l) {
-      const b = el('button', 'ly-tile');
-      b.type = 'button';
-      b.dataset.sym = s.sym;
-      b.style.background = lyHeat(layersTone(s, lyState.mode));
-      b.setAttribute('aria-label', lyAria(s));
-      b.append(el('b', 'ly-tk', s.sym), el('span', 'ly-tv', lyTileValue(s)));
-      const d = lyDot(s);
-      if (d) { d.setAttribute('aria-hidden', 'true'); b.appendChild(d); }
-      tg.appendChild(b);
-    }
-    g.append(h, tg);
-    wrap.appendChild(g);
-  });
-  grid.appendChild(wrap);
-}
-const LY_COLS = [['tk', 'Stock', 'signals and flags', 'Sort by ticker'], ['vd', 'Verdict', 'today', 'Strong BUY first, then by bias within each verdict'],
-  ['lean', 'Bias', 'B − S', 'Bias: the BUY score minus the SELL score'], ['L', 'BUY', 'of 100', 'BUY score'], ['S', 'SELL', 'of 100', 'SELL score']];
-const LY_SHORTN = { G: 'Avgs', H: 'Vol.', I: 'Days', J: 'Stoch', K: 'Str.' };
-function lyFlagPills(st) {
-  const out = [];
-  if (st.tm) out.push(['', 'Daily ' + (st.tm === 'peak' ? 'peaking' : 'bottoming') + ' ' + Math.round(st.dk)]);
-  st.sig.forEach(g => out.push([lySigBuy(g) ? 'ly-pill--buy' : 'ly-pill--sell', g[0].replace('Rule ', 'R') + ' ' + lyShortDay(g[1])]));
-  if (st.thin) out.push(['', 'Thin']);
-  // Flag P is the market's, not the stock's, so it sits beside every ticker while it is on (section 4, Flags).
-  if (lyData && lyData.outer && lyData.outer.panic) out.push(['', 'Panic']);
-  return out;
-}
-function renderLayersTable(grid, list) {
-  const scroll = el('div', 'ly-scroll');
-  const t = el('table', 'ly-table');
-  const cg = el('colgroup');
-  ['ly-c-st', 'ly-c-vd', 'ly-c-n', 'ly-c-n', 'ly-c-n', 'ly-c-sec', 'ly-c-l', 'ly-c-l', 'ly-c-l', 'ly-c-l', 'ly-c-l'].forEach(c => cg.appendChild(el('col', c)));
-  t.appendChild(cg);
-  const head = t.createTHead();
-  const grp = head.insertRow();
-  grp.className = 'ly-grp';
-  [['', 1], ['Today', 4], ['Its sector', 1], ['This stock', 5]].forEach(([txt, n]) => { const th = el('th', null, txt); th.colSpan = n; th.scope = 'colgroup'; grp.appendChild(th); });
-  const hr = head.insertRow();
-  const cols = LY_COLS.concat([['sec', 'Sector', 'E + F', 'Its sector\'s letters E and F, ' + LAYERS_RULES.colour.sectorMax + ' points, the same for every stock in it']], 'GHIJK'.split('').map(k => [k, k, LY_SHORTN[k], LAYERS_NAMES[k] + ', ' + lyMax(k) + ' points']));
-  for (const [key, label, small, title] of cols) {
-    const th = el('th');
-    th.scope = 'col';
-    const on = lyState.sort === key;
-    th.setAttribute('aria-sort', on ? (lyState.dir < 0 ? 'descending' : 'ascending') : 'none');
-    const b = el('button', 'ly-sort', label + (on ? (lyState.dir < 0 ? ' ▼' : ' ▲') : ''));
-    b.type = 'button';
-    b.dataset.sort = key;
-    b.title = title;
-    b.appendChild(el('small', null, small));
-    th.appendChild(b);
-    hr.appendChild(th);
-  }
-  const body = t.createTBody();
-  for (const s of list) {
-    const tr = body.insertRow();
-    tr.dataset.sym = s.sym;
-    const st = tr.insertCell();
-    st.className = 'ly-st';
-    const top = el('span', 'ly-st-top');
-    const nb = el('button', 'ly-name', s.sym);
-    nb.type = 'button';
-    nb.dataset.sym = s.sym;
-    nb.setAttribute('aria-label', 'Open the write-up for ' + s.sym + ', ' + s.name);
-    top.appendChild(nb);
-    const d = lyDot(s);
-    if (d) top.appendChild(d);
-    for (const [cls, txt] of lyFlagPills(s)) top.appendChild(el('span', 'ly-pill' + (cls ? ' ' + cls : ''), txt));
-    st.append(top, el('span', 'ly-nm', s.name));
-    st.querySelector('.ly-nm').title = s.name;
-    const cell = (k, text, tone, extra) => {
-      const c = tr.insertCell();
-      c.className = 'ly-h' + (extra ? ' ' + extra : '');
-      c.dataset.k = k;
-      c.style.background = lyHeat(tone);
-      c.textContent = text;
-      return c;
-    };
-    const vd = cell('lean', layersVerdict(s.eff), s.eff / LAYERS_RULES.colour.lean, 'ly-vd');
-    cell('lean', lySgn(s.lean), s.eff / LAYERS_RULES.colour.lean);
-    cell('L', String(s.L), layersTone(s, 'buy'));
-    cell('S', String(s.S), layersTone(s, 'sell'));
-    const sc = cell('sec', '', lySecCell(s.sec)[1], 'ly-secc');
-    sc.append(el('span', 'ly-secn', lySecAbbr(s.sec)), el('span', 'ly-secv', lySecText(s.sec)));
-    sc.setAttribute('aria-label', lyData.sectors[s.sec].name + ', ' + lySecText(s.sec));
-    for (const k of 'GHIJK') {
-      const g = s.g[k], c = layersCell(g.L, g.S, lyMax(k), lyState.mode);
-      cell(k, lyState.mode === 'lean' ? lySgn(c[0]) : String(c[0]), c[1], k === 'G' ? 'ly-gl' : '');
+function lyPickColumn(side, picks, h, L, full) {
+  const col = el('div', 'ly-col ly-col--' + side), up = side === 'up';
+  col.appendChild(el('h3', 'ly-colh', up ? 'Likely up' : 'Likely down'));
+  let shown = 0, hidden = 0;
+  const key = side + ':' + h, more = !!lyState.more[key];
+  for (const [tier, list] of [[up ? 2 : -2, picks.likely], [up ? 1 : -1, picks.lean]]) {
+    if (!list.length) continue;
+    col.appendChild(lyTierHead(h, tier, list.length));
+    for (const st of list) {
+      if (!more && shown >= LY_PICK_ROWS) { hidden++; continue; }
+      col.appendChild(lyPickRow(st, h, L)); shown++;
     }
   }
-  scroll.appendChild(t);
-  grid.appendChild(scroll);
+  if (!shown && !hidden) col.appendChild(el('p', 'ly-muted ly-none', (full ? 'No stock is Likely or Lean ' + (up ? 'up' : 'down') : 'None of the filtered stocks is Likely or Lean ' + (up ? 'up' : 'down')) + ' at ' + lyHzName(h) + '.'));
+  if (hidden) {
+    const b = el('button', 'ly-link ly-more', hidden + ' more ▸'); b.type = 'button'; b.dataset.side = side;
+    col.appendChild(b);
+  }
+  return col;
+}
+function renderLayersPicks(grid) {
+  const h = lyState.h, L = lyLists(), all = layersPicks(lyData, h);
+  const keep = l => l.filter(s => lyPasses(s, L));
+  const picks = { up: { likely: keep(all.up.likely), lean: keep(all.up.lean) }, down: { likely: keep(all.down.likely), lean: keep(all.down.lean) } };
+  const nAll = [all.up.likely, all.up.lean, all.down.likely, all.down.lean].reduce((s, l) => s + l.length, 0);
+  const nShown = [picks.up.likely, picks.up.lean, picks.down.likely, picks.down.lean].reduce((s, l) => s + l.length, 0);
+  const q = lyState.q.trim();
+  const inPicks = new Set([...picks.up.likely, ...picks.up.lean, ...picks.down.likely, ...picks.down.lean].map(s => s.sym));
+  const others = q ? lyData.stocks.filter(s => !inPicks.has(s.sym) && lyPasses(s, L)).sort((a, b) => (a.sym.toLowerCase().startsWith(q.toLowerCase()) ? 0 : 1) - (b.sym.toLowerCase().startsWith(q.toLowerCase()) ? 0 : 1) || (a.sym < b.sym ? -1 : 1)) : [];
+  grid.textContent = '';
+  if (q && !nShown && !others.length) { lyEmpty(grid); }
+  else {
+    const cols = el('div', 'ly-cols');
+    cols.append(lyPickColumn('up', picks.up, h, L, !lyFiltered()), lyPickColumn('down', picks.down, h, L, !lyFiltered()));
+    grid.appendChild(cols);
+    if (others.length) {
+      const o = el('div', 'ly-others');
+      o.appendChild(el('h3', 'ly-colh', 'Other matches · toss-up at ' + lyHzName(h)));
+      others.slice(0, 12).forEach(st => o.appendChild(lyPickRow(st, h, L)));
+      if (others.length > 12) o.appendChild(el('p', 'ly-muted ly-none', (others.length - 12) + ' more match: type more of the name.'));
+      grid.appendChild(o);
+    }
+  }
+  const cnt = document.getElementById('layersCount');
+  if (cnt) {
+    cnt.textContent = (lyFiltered() ? nShown + ' of ' + nAll + ' picks' : nAll + ' picks') + ' · ' + lyData.stocks.length + ' stocks';
+    cnt.title = nAll + ' Likely and Lean stocks of ' + lyData.stocks.length + ' at ' + lyHzName(h) + (lyFiltered() ? ' · ' + nShown + ' pass the filters' : '');
+  }
+  const clr = document.getElementById('layersClear');
+  // Kept in its place while off (visibility, not [hidden]): a filter never re-wraps the row (owner 2026-11-15: no resize on a click).
+  if (clr) clr.classList.toggle('is-off', !lyFiltered());
 }
 function lyEmpty(grid) {
   const p = el('div', 'ly-empty');
@@ -11653,69 +11559,120 @@ function lyEmpty(grid) {
   grid.appendChild(p);
 }
 
-function renderLayers() {
-  const sec = document.getElementById('layersPanel'), grid = document.getElementById('layersGrid');
-  if (!sec || !grid || !lyData) return;
-  const list = lyRows();
-  const table = lyState.view === 'table';
-  const sub = document.getElementById('layersSub');
-  if (sub) {
-    const sp = lyData.stocks.filter(s => s.sp).length, ex = lyData.stocks.length - sp;
-    sub.textContent = sp + ' S&P 500 + ' + ex + ' watchlist stocks · close of ' + lyDay(lyData.asOf) + ' · rules ' + lyData.version;
+/* ── the Weather deck: the market (A–D), the sectors ranked (E+F), the options market ── */
+function lyWxHead(name, note) {
+  const h = el('h3', 'ly-wh', name);
+  h.appendChild(el('span', 'ly-muted', note));
+  return h;
+}
+function lyWxTile(k, word, value, pts, title) {
+  const t = el(k ? 'button' : 'div', 'ly-wtile');
+  if (k) { t.type = 'button'; t.dataset.out = k; }
+  t.append(el('span', 'ly-wk', word), el('span', 'ly-wv ly-num', value));
+  if (pts !== undefined) t.appendChild(el('span', 'ly-wp ly-num' + (pts > 0 ? ' ly-p--buy' : pts < 0 ? ' ly-p--sell' : ''), lyHzPts(pts) + ' pts'));
+  if (title) t.title = title;
+  return t;
+}
+function renderLayersWeather(box) {
+  const h = lyState.h, w = lyWeights(h), M = LAYERS_RULES.horizons, hz = lyData.horizons;
+  box.textContent = '';
+  /* Market: one tile a reading of letters A to D (the rows of the macro layer, the same for every stock), its points toward the horizon score */
+  const bd = layersHzBreakdown(lyData.stocks[0], lyData, h), mac = bd.layers.macro;
+  const mb = el('div', 'ly-wb ly-wb--market');
+  mb.appendChild(lyWxHead('Market', 'counts ' + lyWPct(w.macro) + ' at ' + lyHzName(h)));
+  const tiles = el('div', 'ly-wtiles');
+  for (const r of mac.rows) tiles.appendChild(lyWxTile(r.k, r.word, layersShortReading(r), r.pts, r.label + ': ' + r.value));
+  mb.appendChild(tiles);
+  const macroMax = Math.round(w.macro * 10) / 10, net = el('div', 'ly-net');
+  net.append(el('span', null, 'Market, net'), lyNetBar(mac.pts, macroMax), el('span', 'ly-num' + (mac.pts > 0 ? ' ly-p--buy' : mac.pts < 0 ? ' ly-p--sell' : ''), lyHzPts(mac.pts) + ' of ±' + macroMax));
+  mb.appendChild(net);
+  box.appendChild(mb);
+  /* Sectors: ranked by E + F, best first; a bar on the heat scale; a click filters the picks to that sector */
+  const sb = el('div', 'ly-wb ly-wb--sectors');
+  sb.appendChild(lyWxHead('Sectors', 'count ' + lyWPct(w.sector) + ' at ' + lyHzName(h) + ' · click one to filter the picks'));
+  const list = el('div', 'ly-secs'), secMax = lyMax('E') + lyMax('F');
+  layersSectorRank(lyData, h).forEach((s, i) => {
+    const b = el('button', 'ly-sec'); b.type = 'button'; b.dataset.sec = s.i;
+    b.setAttribute('aria-pressed', String(lyState.sec === s.i));
+    b.title = s.name + ' (' + s.fund + '): sector letters E + F ' + lySgn(s.lean) + ' of ±' + secMax + ' · ' + lyHzPts(s.pts) + ' pts toward every ' + s.name + ' stock\'s ' + lyHzName(h) + ' score · ' + s.n + ' stocks';
+    const bar = el('span', 'ly-secbar'), fill = el('i');
+    fill.style.width = Math.round(Math.abs(s.lean) / secMax * 100) + '%';
+    fill.style.background = lyHeat(s.lean / secMax);
+    bar.appendChild(fill);
+    b.append(el('span', 'ly-rank ly-num', String(i + 1)), el('span', 'ly-secn', lySecAbbr(s.i)), bar, el('span', 'ly-num ly-secv' + (s.lean > 0 ? ' ly-p--buy' : s.lean < 0 ? ' ly-p--sell' : ''), lySgn(s.lean)));
+    list.appendChild(b);
+  });
+  sb.appendChild(list);
+  box.appendChild(sb);
+  /* Options market: the feed's readings across every stock it read (no points until the options lean is ruled) */
+  const ob = el('div', 'ly-wb ly-wb--options');
+  /* one short line at every horizon (a second line would move the panel's height on a horizon click, owner 2026-11-15) */
+  const oh = lyWxHead('Options market', w.options ? 'counts ' + lyWPct(w.options) + ' at ' + lyHzName(h) : M.layers[h].options + '% at ' + lyHzName(h) + ', reserved');
+  if (!w.options) oh.title = 'The options market\'s ' + M.layers[h].options + '% of the ' + lyHzName(h) + ' score is spread over the other layers until its rule (the options lean) is ruled.';
+  ob.appendChild(oh);
+  const om = layersOptionsMarket(lyOpt), state = lyOptState();
+  if (state || !om || !om.n) ob.appendChild(el('p', 'ly-muted ly-optstate', 'No options readings: ' + (state || 'nothing was read') + '.'));
+  else {
+    const ot = el('div', 'ly-wtiles ly-wtiles--opt');
+    ot.appendChild(lyWxTile(null, 'Put/call', om.pc == null ? '—' : om.pc.toFixed(2), undefined, 'Puts traded over calls traded across ' + om.n + ' stocks today' + (om.pc10 != null ? '; the same stocks averaged ' + om.pc10.toFixed(2) + ' over their last ' + om.pcDays + ' sessions' : '')));
+    ot.lastChild.appendChild(el('span', 'ly-ws', om.pc == null ? 'no volume read' : om.pc10 == null ? 'by volume · no average yet' : (om.pc > om.pc10 * 1.1 ? 'puts heavier than usual' : om.pc < om.pc10 * 0.9 ? 'calls heavier than usual' : 'about usual') + ' · 10-day ' + om.pc10.toFixed(2)));
+    const vix = lyData.outer.vix, ratio = om.vix9d != null && Number.isFinite(vix) && vix > 0 ? om.vix9d / vix : null;
+    ot.appendChild(lyWxTile(null, 'VIX9D / VIX', ratio == null ? '—' : ratio.toFixed(2), undefined, '9-day implied volatility over the 30-day: over 1 the next days are priced rougher than the month'));
+    ot.lastChild.appendChild(el('span', 'ly-ws', ratio == null ? 'not read' : ratio > 1.05 ? 'near-term stress' : ratio < 0.9 ? 'calm week priced' : 'in line'));
+    ot.appendChild(lyWxTile(null, 'SKEW', om.skew == null ? '—' : String(Math.round(om.skew)), undefined, 'CBOE SKEW: how dearly far out-of-the-money S&P puts are priced; about 100 is flat, 150 very steep'));
+    ot.lastChild.appendChild(el('span', 'ly-ws', om.skew == null ? 'not read' : om.skew >= 140 ? 'tail puts bid' : om.skew <= 115 ? 'tail risk cheap' : 'ordinary'));
+    ot.appendChild(lyWxTile(null, 'VVIX', om.vvix == null ? '—' : String(Math.round(om.vvix)), undefined, 'The volatility of the VIX itself'));
+    ot.lastChild.appendChild(el('span', 'ly-ws', om.vvix == null ? 'not read' : om.vvix >= 110 ? 'hedging demand high' : om.vvix <= 85 ? 'quiet' : 'ordinary'));
+    ob.appendChild(ot);
+    const un = el('div', 'ly-net ly-unus');
+    un.append(el('span', null, 'Unusual strikes today'), el('span', 'ly-num', ''));
+    un.lastChild.append(el('b', 'ly-p--buy', String(om.callHeavy)), document.createTextNode(' call-heavy · '), el('b', 'ly-p--sell', String(om.putHeavy)), document.createTextNode(' put-heavy · ' + om.n + ' stocks read'));
+    ob.appendChild(un);
+    ob.appendChild(el('p', 'ly-muted ly-wnote', 'Readings at the close of ' + lyDay(lyOpt.asOf) + (lyOpt.source === 'demo' ? ' · demo: made-up numbers' : '') + '. They score nothing until the options lean is ruled.'));
   }
-  renderLayersLedger();
-  renderLayersControls(list);
-  grid.textContent = '';
-  if (!list.length) lyEmpty(grid);
-  else if (table) renderLayersTable(grid, list);
-  else renderLayersTiles(grid, list);
+  box.appendChild(ob);
+}
+/* A centred bar: zero in the middle, the fill to the right for BUY points and to the left for SELL. */
+function lyNetBar(v, max) {
+  const bar = el('span', 'ly-netbar'), fill = el('i');
+  const f = max > 0 ? Math.max(-1, Math.min(1, v / max)) : 0;
+  fill.style.left = (f >= 0 ? 50 : 50 + f * 50) + '%';
+  fill.style.width = Math.abs(f) * 50 + '%';
+  fill.className = f > 0 ? 'ly-fill--buy' : f < 0 ? 'ly-fill--sell' : '';
+  bar.appendChild(fill);
+  return bar;
+}
+
+function renderLayers() {
+  const sec = document.getElementById('layersPanel'), grid = document.getElementById('layersGrid'), wx = document.getElementById('layersWeather');
+  if (!sec || !grid || !lyData) return;
+  if (lyState.kind === 'options' && !lyOpt) lyState.kind = 'stocks';
+  renderLayersControls();
+  renderLayersPicks(grid);
+  if (wx) renderLayersWeather(wx);
+  sec.classList.toggle('ly-wx-open', lyState.wx);
+  const wb = document.getElementById('layersWxBtn');
+  if (wb) { wb.setAttribute('aria-expanded', String(lyState.wx)); wb.textContent = lyState.wx ? '◂ Back to the picks' : 'Market weather ▸'; }
   lySyncHover();
   lyAlignAsk();
-  lyMatchHeight();
+  lyMatchWeather();
 }
-/* Both views: the LEFT half sets the height and the tiles or the table scroll inside the right one, so the panel is
-   the same size in either (section 6; owner 2026-11-13). The height is the left half's SMALLEST: its head, ledger and
-   foot with NO detail card open (owner 2026-11-15: "I don't want the panel to resize when clicking buttons. Keep it
-   the same length in the smallest configuration"). A card opened from a ledger box scrolls inside the ledger's own
-   box (#layersLScroll) instead of growing the panel. So the measure is the left half less the scroll box plus the
-   ledger alone (and the box's padding), never the left half as drawn. */
-function lyMatchHeight() {
-  const sec = document.getElementById('layersPanel'), left = document.getElementById('layersLeft');
-  const box = document.getElementById('layersLScroll'), ledger = document.getElementById('layersLedger');
-  if (!sec || !left || !box || !ledger) return;
-  if (!lyLeftObs && typeof ResizeObserver === 'function') {
-    // The left half's own box no longer follows its content (it is held at --ly-left-h), so what can change the
-    // smallest height is watched instead: the head (its stamp and wrapping), the ledger and the foot. Never the left
-    // half itself: its height is what this callback writes, and a write that resizes an observed box SHALLOWER than
-    // the one just delivered is a "ResizeObserver loop" error, which WebKit raises on the page (S42 on the iPad).
-    lyLeftObs = new ResizeObserver(() => lyMatchHeight());
-    for (const n of [left.querySelector('.ly-head'), ledger, left.querySelector('.ly-foot')]) if (n) lyLeftObs.observe(n);
+/* Side by side (a panel of 900px or more) the Weather deck sets the height and the picks scroll inside a box of the
+   same height (--ly-wx-h), so no horizon, filter or mode changes the panel's size (owner 2026-11-15). The weather's
+   own box is what is observed: its height follows its content and the panel's width only, never the property this
+   writes, so the write cannot re-size an observed box (a "ResizeObserver loop", which WebKit raises on the page). */
+function lyMatchWeather() {
+  const sec = document.getElementById('layersPanel'), wx = document.getElementById('layersWeather');
+  if (!sec || !wx) return;
+  if (!lyWxObs && typeof ResizeObserver === 'function') {
+    lyWxObs = new ResizeObserver(() => lyMatchWeather());
+    lyWxObs.observe(wx);
   }
-  const cs = getComputedStyle(box);
-  const h = left.getBoundingClientRect().height - box.getBoundingClientRect().height
-    + ledger.getBoundingClientRect().height + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-  lySetVar(sec, '--ly-left-h', Math.round(h) + 'px');
-}
-/* A detail card just opened sits over the chart (beside the ledger, or under it when stacked: layout.css). Where it
-   runs below the screen the PAGE moves as little as it takes to show it, never past its top. */
-function lyRevealCard() {
-  const card = document.getElementById('layersCard');
-  if (!card || card.hidden) return;
-  const c = card.getBoundingClientRect(), H = window.innerHeight;
-  const down = Math.min(c.top - 8, c.bottom - H + 8);
-  if (down > 0) window.scrollBy(0, down);
-}
-function lyCloseCard() {
-  const k = lyState.card;
-  if (!k) return false;
-  lyState.card = null;
-  renderLayers();
-  const nb = document.querySelector('#layersLedger [data-out="' + k + '"]');
-  if (nb) nb.focus({ preventScroll: true });
-  return true;
+  const h = Math.round(wx.getBoundingClientRect().height);
+  lySetVar(sec, '--ly-wx-h', h > 0 ? h + 'px' : '');
 }
 /* Writes a layout property on the panel ONLY when its value changes: a custom property is inherited, so every write
-   restyles the whole panel (hundreds of tiles), and WebKit pays for it even when the value is the same. */
+   restyles the whole panel, and WebKit pays for it even when the value is the same. */
 function lySetVar(sec, name, v) {
   if (sec.style.getPropertyValue(name) === v) return;
   if (v) sec.style.setProperty(name, v);
@@ -11752,8 +11709,8 @@ function renderLayersNotYet() {
   const add = t => ul.appendChild(el('span', 'ly-li', t));
   add('Earnings dates (flag L): the earnings calendar is not connected yet.');
   add('Economic release dates (flag N) and a sector leader\'s report date (flag O): no confirmed source yet.');
-  add('The Fed and AAII labels: each needs a real source first. The Labels box shows the S&P 500 level only.');
-  if (lyMeasureState !== 'done') add('The measured hit rate of each horizon tier: ' + (lyMeasureState === 'running' ? 'being measured in this browser now (a background worker over the feed\'s own past sessions).' : lyMeasureState === 'failed' ? 'not measured (' + lyMeasureWhy + '), so a tier is a rank only.' : DESK.mode === 'demo' ? 'the demo measures its made-up numbers when a stock\'s write-up is first opened.' : 'not measured yet.'));
+  add('The Fed and AAII labels: each needs a real source first.');
+  if (lyMeasureState !== 'done') add('The measured hit rate of each horizon tier: ' + (lyMeasureState === 'running' ? 'being measured in this browser now (a background worker over the feed\'s own past sessions).' : lyMeasureState === 'failed' ? 'not measured (' + lyMeasureWhy + '), so a tier is a rank only.' : DESK.mode === 'demo' ? 'the demo measures its made-up numbers when the panel is first used.' : 'not measured yet.'));
   else {
     const M = LAYERS_RULES.horizons, m = lyMeasure;
     const thin = M.order.reduce((k, h) => k + [-2, -1, 1, 2].filter(t => !m.per[h][t] || m.per[h][t].n < M.measure.minCases).length, 0);
@@ -11768,8 +11725,8 @@ function renderLayersNotYet() {
   if (lyData.source === 'demo') add('Real data: this is the demo, made-up numbers. The live panel waits for its daily feed.');
   if (lyData.source === 'live') {
     const fg = lyLive.fgLast;
-    if (!fg) add('CNN Fear & Greed: no reading came with the feed, so its line in letter D is not available.');
-    else if ((Date.parse(lyData.asOf) - Date.parse(fg)) / 86400000 > 7) add('CNN Fear & Greed is STALE: its history file stopped on ' + lyDay(fg) + ', and letter D still uses that last reading.');
+    if (!fg) add('CNN Fear & Greed: no reading came with the feed, so its line in the Mood tile is not available.');
+    else if ((Date.parse(lyData.asOf) - Date.parse(fg)) / 86400000 > 7) add('CNN Fear & Greed is STALE: its history file stopped on ' + lyDay(fg) + ', and the Mood reading still uses that last reading.');
   }
 }
 
@@ -12038,61 +11995,52 @@ function wireLayers() {
   lyWired = true;
   const sec = document.getElementById('layersPanel');
   if (!sec) return;
-  sec.addEventListener('pointermove', ev => {
-    if (ev.pointerType === 'touch' || !lyData) return;
-    if (!lyState.hover) { lyHideTip(); return; }
-    const t = ev.target;
+  /* what a hover (or a keyboard focus) on the panel resolves to: a pick's card, a market tile's reading, a sector's */
+  const resolve = t => {
+    if (!lyData) return false;
     const tile = t.closest('.ly-tile');
-    if (tile) { lyTipStock(lyStock(tile.dataset.sym), 'tile'); lyPlaceTip(ev.clientX, ev.clientY); return; }
-    const box = t.closest('.ly-box');
-    if (box) {
-      lyTipOuter(box.dataset.out);
-      lyPlaceTip(ev.clientX, ev.clientY); return;
-    }
-    const th = t.closest('.ly-thv');
-    if (th) { lyTipSector(Number(th.parentNode.dataset.sec)); lyPlaceTip(ev.clientX, ev.clientY); return; }
-    const td = t.closest('td[data-k]'), tr = t.closest('tr[data-sym]');
-    if (td && tr) { lyTipStock(lyStock(tr.dataset.sym), td.dataset.k); lyPlaceTip(ev.clientX, ev.clientY); return; }
-    lyHideTip();
-  });
-  sec.addEventListener('pointerleave', lyHideTip);
-  /* keyboard: focus on a tile shows its card under it (ruling 15: hover paired with focus; touch still opens the write-up);
-     only a focus the keyboard brought (`lyFocusShows`), never a tap's or a dialog handing focus back after one */
-  sec.addEventListener('focusin', ev => {
-    const tile = ev.target.closest && ev.target.closest('.ly-tile');
-    if (!tile || !lyFocusShows() || !lyData) return;
-    const st = lyStock(tile.dataset.sym);
-    if (st) { lyTipStock(st, 'tile'); lyPlaceTipAt(tile); }
-  });
-  sec.addEventListener('focusout', lyHideTip);
+    if (tile) { const st = lyStock(tile.dataset.sym); if (!st) return false; lyTipStock(st, 'tile'); return true; }
+    const wt = t.closest('.ly-wtile[data-out]');
+    if (wt) { lyTipOuter(wt.dataset.out); return true; }
+    const sb = t.closest('.ly-sec[data-sec]');
+    if (sb) { lyTipSector(Number(sb.dataset.sec)); return true; }
+    return false;
+  };
+  lyHoverOn(sec, resolve, '.ly-tile, .ly-wtile[data-out], .ly-sec[data-sec]');
+  /* the demo's tier measurement starts on the panel's first use (a worker at every demo load cost the WebKit suite its budgets) */
+  const wanted = () => { lyMeasureWanted(); sec.removeEventListener('pointerdown', wanted); sec.removeEventListener('keydown', wanted); };
+  sec.addEventListener('pointerdown', wanted);
+  sec.addEventListener('keydown', wanted);
   sec.addEventListener('click', ev => {
     const t = ev.target;
-    const box = t.closest('.ly-box');
-    if (box) {
-      lyHideTip();
-      lyState.card = lyState.card === box.dataset.out ? null : box.dataset.out;
-      renderLayers();
-      lyRevealCard();
-      const nb = document.querySelector('#layersLedger [data-out="' + box.dataset.out + '"]');
-      if (nb) nb.focus({ preventScroll: true });
-      return;
-    }
-    if (t.closest('.ly-card-x')) { lyCloseCard(); return; }
-    const sb = t.closest('[data-sort]');
-    if (sb) {
-      const k = sb.dataset.sort;
-      if (lyState.sort === k) lyState.dir = -lyState.dir; else { lyState.sort = k; lyState.dir = k === 'tk' ? 1 : -1; }
-      renderLayers();
-      const nb = document.querySelector('#layersGrid [data-sort="' + k + '"]');
-      if (nb) nb.focus({ preventScroll: true });
-      return;
-    }
-    const open = t.closest('.ly-tile, .ly-name');
+    const open = t.closest('.ly-tile');
     if (open) { lyHideTip(); openLayersDetail(lyStock(open.dataset.sym), open); return; }
-    const mode = t.closest('#layersMode button');
-    if (mode) { lyState.mode = mode.dataset.m; lySavePrefs(); renderLayers(); return; }
-    const view = t.closest('#layersView button');
-    if (view) { lyState.view = view.dataset.v; lySavePrefs(); renderLayers(); return; }
+    const more = t.closest('.ly-more');
+    if (more) {
+      lyState.more[more.dataset.side + ':' + lyState.h] = true;
+      renderLayers();
+      const first = document.querySelector('#layersGrid .ly-col--' + more.dataset.side + ' .ly-tile:nth-of-type(' + (LY_PICK_ROWS + 1) + ')') || document.querySelector('#layersGrid .ly-col--' + more.dataset.side + ' .ly-tile');
+      if (first) first.focus({ preventScroll: true });
+      return;
+    }
+    const hz = t.closest('#layersHz button');
+    if (hz) {
+      if (lyState.h !== hz.dataset.h) { lyState.h = hz.dataset.h; lyState.more = {}; lySavePrefs(); renderLayers(); }
+      return;
+    }
+    const kind = t.closest('#layersKind button');
+    if (kind && !kind.disabled) { lyState.kind = kind.dataset.kind; lySavePrefs(); renderLayers(); return; }
+    const sb = t.closest('.ly-sec[data-sec]');
+    if (sb) {
+      lyHideTip();
+      const i = Number(sb.dataset.sec);
+      lyState.sec = lyState.sec === i ? -1 : i;
+      renderLayers();
+      const nb = document.querySelector('#layersWeather .ly-sec[data-sec="' + i + '"]');
+      if (nb) nb.focus({ preventScroll: true });
+      return;
+    }
+    if (t.closest('#layersWxBtn')) { lyState.wx = !lyState.wx; renderLayers(); return; }
     const note = t.closest('.ly-note > button');
     if (note) {
       const was = note.getAttribute('aria-expanded') === 'true';
@@ -12110,22 +12058,47 @@ function wireLayers() {
     const open = sec.querySelector('.ly-note > button[aria-expanded="true"]');
     if (open) { open.setAttribute('aria-expanded', 'false'); open.focus(); return; }
     lyHideTip();
-    lyCloseCard();
   });
   const hov = document.getElementById('layersHover');
   if (hov) hov.addEventListener('click', () => { lyState.hover = !lyState.hover; lySavePrefs(); lySyncHover(); });
   const q = document.getElementById('layersQ');
-  if (q) q.addEventListener('input', () => { lyState.q = q.value; renderLayers(); });
-  const s = document.getElementById('layersSec');
-  if (s) s.addEventListener('change', () => { lyState.sec = Number(s.value); renderLayers(); });
+  if (q) {
+    q.addEventListener('input', () => { lyState.q = q.value; renderLayers(); });
+    /* Enter opens the first match's card (owner: "search/click opens any stock's card") */
+    q.addEventListener('keydown', ev => {
+      if (ev.key !== 'Enter' || !lyState.q.trim()) return;
+      ev.preventDefault();
+      const first = document.querySelector('#layersGrid .ly-tile');
+      if (first) openLayersDetail(lyStock(first.dataset.sym), q);
+    });
+  }
   const w = document.getElementById('layersWl');
   if (w) w.addEventListener('change', () => { lyState.wl = w.value; renderLayers(); });
-  const g = document.getElementById('layersSig');
-  if (g) g.addEventListener('change', () => { lyState.sig = g.checked; renderLayers(); });
   const c = document.getElementById('layersClear');
   if (c) c.addEventListener('click', () => { lyClearFilters(); const qq = document.getElementById('layersQ'); if (qq) qq.focus(); });
   const close = document.getElementById('layersDetailClose');
   if (close) close.addEventListener('click', () => closeModal(document.getElementById('layersDetailBackdrop')));
+  /* the stock card: a Why row's evidence on hover or keyboard focus (the row names the letter it came from), the ladder switches the horizon */
+  const dlg = document.getElementById('layersDetailPanel');
+  if (dlg) {
+    lyHoverOn(dlg, t => {
+      const ln = t.closest('.ly-ln[data-k]');
+      if (!ln || !lyDetailSt || !lyData) return false;
+      const k = ln.dataset.k;
+      if (k === 'rule') lyTipStock(lyDetailSt, 'J');
+      else if ('ABCD'.includes(k)) lyTipOuter(k);
+      else lyTipStock(lyDetailSt, k);
+      return true;
+    }, '.ly-ln[data-k]');
+    dlg.addEventListener('click', ev => {
+      const lad = ev.target.closest('.ly-lad[data-h]');
+      if (!lad || !lyDetailSt) return;
+      lyState.cardH = lad.dataset.h;
+      lyCardPaintH();
+      const nb = dlg.querySelector('.ly-lad[data-h="' + lad.dataset.h + '"]');
+      if (nb) nb.focus({ preventScroll: true });
+    });
+  }
 }
 
 /* Demo draws made-up data at once; live shows the section only once the daily feed (desk-layers) has served a real payload. */
@@ -12378,24 +12351,6 @@ function sgWireOnce() {
 }
 
 /* ── the write-up (ruling E: a dialog through openModal, like the symbol window) ── */
-function lyReadText(st) {
-  const sec = lyData.sectors[st.sec], p = [], side = st.lean >= 0 ? 'BUY' : 'SELL', own = side === 'BUY' ? st.sl : st.ss;
-  p.push('A BUY scores ' + st.L + ' of 100 and a SELL ' + st.S + '. The outer layers (global, national, sector) give a BUY ' + (st.L - st.sl) + ' of 40 and a SELL ' + (st.S - st.ss)
-    + '. The stock\'s own letters give a BUY ' + st.sl + ' of 60 and a SELL ' + st.ss + '.');
-  const dk = Math.round(st.dk);
-  if (st.tm === 'peak') p.push('Timing: the daily stochastic is at ' + dk + ', over 80, so the stock has already run in the short term. In six years of prices this was a small drag, not a reversal.');
-  if (st.tm === 'trough') p.push('Timing: the daily stochastic is at ' + dk + ', under 20, so the stock has already dropped in the short term. In six years of prices a bounce was a little more likely than usual.');
-  const best = 'GHIJK'.split('').map(k => [k, (side === 'BUY' ? st.g[k].L : st.g[k].S) / lyMax(k)]);
-  const hi = best.filter(b => b[1] >= 0.7).map(b => LAYERS_NAMES[b[0]].toLowerCase()), lo = best.filter(b => b[1] <= 0.2).map(b => LAYERS_NAMES[b[0]].toLowerCase());
-  if (Math.abs(st.lean) >= LAYERS_RULES.verdict.leans) p.push('For a ' + side + ', ' + (hi.length ? 'the strong stock readings are ' + hi.join(', ') : 'no stock reading is strong') + (lo.length ? '; the weak ones are ' + lo.join(', ') : '') + '.');
-  if (Number.isFinite(sec.breadth) && Number.isFinite(sec.rs5)) p.push(sec.name + ': ' + Math.round(sec.breadth) + '% of its stocks are above their 50-day, and the sector fund ' + (sec.rs5 > 0 ? 'beat' : 'lagged') + ' the S&P 500 by ' + Math.abs(sec.rs5).toFixed(2) + ' points over five sessions.');
-  if (st.sig.length) {
-    const g = st.sig[st.sig.length - 1], buy = lySigBuy(g), lean = LAYERS_RULES.verdict.leans;
-    p.push(g[0] + ' fired on ' + lyDay(g[1]) + '. ' + ((buy && st.eff >= lean) || (!buy && st.eff <= -lean) ? 'The layers agree with it.' : (buy && st.eff <= -lean) || (!buy && st.eff >= lean) ? 'The layers lean the other way, so treat it with care.' : 'The layers do not take a side.'));
-  } else p.push('No rule has fired this week, so this score is a ranking that has not been back-tested.');
-  if (Math.abs(st.lean) >= LAYERS_RULES.verdict.leans && own < 20) p.push('The stock\'s own letters earn under 20 of 60 for a ' + side + '. A weak stock subtotal should rule a trade out whatever the outer layers say.');
-  return p;
-}
 function lyFlagList(st) {
   const ul = el('ul', 'ly-flags');
   const add = (k, on, text) => { const li = el('li', on ? 'is-on' : ''); li.append(el('span', 'ly-badge', k), el('span', null, text)); ul.appendChild(li); };
@@ -12409,47 +12364,82 @@ function lyFlagList(st) {
   if (st.tm) add('·', true, lyTiming(st) + '.');
   return ul;
 }
-function lyLetterBlock(st, k) {
-  const g = lyGet(st, k), d = el('div', 'ly-letter'), h = el('div', 'ly-card-h'), t = el('span');
-  t.append(el('span', 'ly-badge', k), el('b', null, ' ' + LAYERS_NAMES[k]));
-  h.append(t, lyChips(g.L, g.S, lyMax(k)));
-  d.append(h, lyCompTable(g.comps), el('p', 'ly-ev', LAYERS_EVIDENCE[k]));
-  return d;
-}
-/* The Horizons block (rulings J and K, 2026-12-09): one row per horizon — its name, the tier in words on the heat colour
+/* The horizon ladder (rulings J and K, 2026-12-09): one rung per horizon — its name, the tier in words on the heat colour
    of its score, the score, and under it the tier's MEASURED record (lyMeasureWords: the hit rate against the S&P 500
-   over the feed's own past under the honesty floors, or what the measurement is doing) — and a muted line saying what
-   a tier is and how the record was measured. Nothing here is a number nothing measured. */
-function lyHorizonBlock(st) {
-  const hz = lyData.horizons, b = el('div', 'ly-block ly-horizons');
+   over the feed's own past under the honesty floors, or what the measurement is doing). A rung is a button: it picks
+   the horizon the Why block explains (the panel's horizon when the card opens). Nothing here is a number nothing measured. */
+const lyCardH = () => (lyState.cardH && LAYERS_RULES.horizons.order.includes(lyState.cardH) ? lyState.cardH : lyState.h);
+function lyLadder(st) {
+  const hz = lyData.horizons, b = el('div', 'ly-block ly-horizons'), cur = lyCardH();
   const h = el('div', 'ly-layer-h');
-  h.append(el('h3', null, 'Horizons'), el('span', 'ly-muted', 'Where this stock ranks for the weeks ahead'));
+  h.append(el('h3', null, 'Horizons'), el('span', 'ly-muted', 'Where this stock ranks for the weeks ahead · pick one for its Why'));
   b.appendChild(h);
   if (!hz || !st.hz) { b.appendChild(el('p', 'ly-muted', 'Not scored for the horizons.')); return b; }
+  const lad = el('div', 'ly-ladder');
   for (const k of hz.order) {
-    const x = st.hz[k], row = el('div', 'ly-hzrow');
+    const x = st.hz[k], row = el('button', 'ly-lad');
+    row.type = 'button'; row.dataset.h = k; row.setAttribute('aria-pressed', String(k === cur));
     const chip = el('span', 'ly-leanchip ly-hzchip', lyTierWord(x.tier));
     chip.style.background = lyHeat(x.score / 50);
-    chip.title = 'Tier at ' + hz.names[k] + ': ' + lyTierWord(x.tier) + ', score ' + lyHzNum(x.score);
+    row.title = 'Tier at ' + hz.names[k] + ': ' + lyTierWord(x.tier) + ', score ' + lyHzNum(x.score) + '. Shows why.';
     const cell = lyMeasure && lyMeasure.per && lyMeasure.per[k] ? lyMeasure.per[k][x.tier] : null;
-    row.append(el('span', null, hz.names[k]), chip, el('span', 'ly-num', lyHzNum(x.score)), el('span', 'ly-hzrec', lyMeasureWords(cell, x.tier)));
-    b.appendChild(row);
+    row.append(el('span', 'ly-ladh', hz.names[k]), chip, el('span', 'ly-num', lyHzNum(x.score)), el('span', 'ly-hzrec', lyMeasureWords(cell, x.tier)));
+    lad.appendChild(row);
   }
+  b.appendChild(lad);
   const M = LAYERS_RULES.horizons, m = lyMeasure;
   const how = lyMeasureState === 'done' && m
     ? ' The record under each tier: the same scorer run on ' + lyNth(m.stride) + (m.cuts ? ' from ' + lyDay(m.from) + ' to ' + lyDay(m.to) + ' (' + m.cuts + ' cuts)' : '') + ' of this feed\'s own history, each stock against the S&P 500 over the horizon; a rate is printed only on '
       + M.measure.minCases + ' or more cases and reads "no measured edge" under ' + M.measure.minBeat + '%.'
     : ' The record under each tier is measured in this browser from the feed\'s own history; until it is in, a tier is a rank only.';
   b.appendChild(el('p', 'ly-muted', 'A tier is a rank across the ' + hz.n + ' scored stocks: Likely is the top or bottom ' + Math.round(M.tiers.likely * 100) + '%, Lean the next '
-    + Math.round(M.tiers.lean * 100) + '%. The score weighs the stock\'s own letters, its sector and the market differently at each horizon.' + how));
+    + Math.round(M.tiers.lean * 100) + '%. The score weighs the stock\'s own readings, its sector and the market differently at each horizon.' + how));
   return b;
 }
-const LY_LAYERS = [['Global', 'Same for every stock', ['A', 'B']], ['National (US)', 'Same for every stock', ['C', 'D']],
-  ['Sector', 'Same for every stock in the sector', ['E', 'F']], ['Stock', 'This stock only', ['G', 'H', 'I', 'J', 'K']]];
+/* WHY the stock scores what it scores at the horizon (owner 2026-12-08: readings in words with their points, no letters;
+   a one-word label a row; the evidence card on hover): the score split into its four layers, each with its weight and
+   its points, and each layer into its rows. The options layer carries its weight and no rows until its lean is ruled. */
+function lyWhyBlock(st) {
+  const h = lyCardH(), bd = layersHzBreakdown(st, lyData, h), b = el('div', 'ly-block ly-why');
+  const hd = el('div', 'ly-layer-h');
+  hd.append(el('h3', null, 'Why, at ' + lyHzName(h)), el('span', 'ly-muted', bd.score == null ? 'not scored' : 'score ' + lyHzNum(bd.score) + ' · ' + lyNthRank(bd.rank) + ' of ' + bd.n + ' · ' + lyTierWord(bd.tier)));
+  b.appendChild(hd);
+  const grid = el('div', 'ly-lays');
+  for (const name of ['stock', 'options', 'sector', 'macro']) {
+    const L = bd.layers[name], lay = el('div', 'ly-lay ly-lay--' + name), lh = el('div', 'ly-lh');
+    const title = LAYERS_LAYER_NAMES[name] + (name === 'sector' ? ': ' + lyData.sectors[st.sec].name : '');
+    lh.append(el('b', null, title), el('span', 'ly-muted', L.w ? lyWPct(L.w) + ' of the score' : LAYERS_RULES.horizons.layers[h].options + '% reserved'));
+    if (L.rows.length) lh.appendChild(el('span', 'ly-num ly-lpts' + (L.pts > 0 ? ' ly-p--buy' : L.pts < 0 ? ' ly-p--sell' : ''), lyHzPts(L.pts)));
+    lay.appendChild(lh);
+    const bar = el('div', 'ly-wbar'), fill = el('i'); fill.style.width = Math.round(L.w) + '%'; bar.appendChild(fill); lay.appendChild(bar);
+    if (name === 'options') lay.appendChild(el('p', 'ly-muted ly-lnote', (bd.haveOptions ? 'Its weight is in the score; ' : 'Its weight is spread over the other layers; ') + 'how the readings above become points is a scoring rule awaiting its ruling (ruling L), so no row here carries points yet.'));
+    for (const r of L.rows) {
+      const ln = el('button', 'ly-ln'); ln.type = 'button'; ln.dataset.k = r.k; ln.dataset.i = r.i;
+      ln.title = r.label + ' — the evidence behind it on hover';
+      ln.append(el('em', 'ly-lb', r.word), el('span', 'ly-lv', r.value), el('b', 'ly-lp ly-num' + (r.pts > 0 ? ' ly-p--buy' : r.pts < 0 ? ' ly-p--sell' : ''), lyHzPts(r.pts)));
+      lay.appendChild(ln);
+    }
+    grid.appendChild(lay);
+  }
+  b.appendChild(grid);
+  b.appendChild(el('p', 'ly-muted', 'Points are on the horizon score\'s scale (−100 to +100): each row\'s BUY points less its SELL points, scaled by its layer\'s weight. The rows of a layer add up to the layer, the layers to the score. Hover a row for the series it was read on.'));
+  return b;
+}
+const lyNthRank = n => n == null ? '—' : n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');
+/* The ladder's pick changed: the ladder's pressed rung and the Why block, in place (the card keeps its scroll). */
+function lyCardPaintH() {
+  const body = document.getElementById('layersDetailBody');
+  if (!body || !lyDetailSt) return;
+  const cur = lyCardH();
+  body.querySelectorAll('.ly-lad[data-h]').forEach(r => r.setAttribute('aria-pressed', String(r.dataset.h === cur)));
+  const old = body.querySelector('.ly-why');
+  if (old) old.replaceWith(lyWhyBlock(lyDetailSt));
+}
 function openLayersDetail(st, opener) {
   const back = document.getElementById('layersDetailBackdrop'), body = document.getElementById('layersDetailBody');
   if (!st || !back || !body) return;
-  lyDetailSt = st;   /* a measurement landing while the write-up is open repaints its Horizons block */
+  lyDetailSt = st;   /* a measurement landing while the card is open repaints its ladder */
+  lyState.cardH = lyState.h;
   lyMeasureWanted();
   const sec = lyData.sectors[st.sec], on = lyOnLists(st, lyLists());
   document.getElementById('layersDetailTitle').textContent = st.sym;
@@ -12462,7 +12452,12 @@ function openLayersDetail(st, opener) {
     el('p', null, (st.sp ? 'S&P 500' : 'Not in the S&P 500') + (on.length ? ' · on your ' + on.join(', ') + ' list' + (on.length > 1 ? 's' : '') : '')),
     el('p', 'ly-num', fmtUsd(st.px) + ' · ' + fmtPct(st.chg) + ' on ' + lyDay(lyData.asOf)));
   body.appendChild(meta);
+  body.appendChild(lyLadder(st));
+  body.appendChild(lyWhyBlock(st));
+  body.appendChild(lyOptionsBlock(st));
+  /* today's BUY and SELL scores (rules v21, the verdict a simulated trade records in its snapshot) */
   const vb = el('div', 'ly-block ly-verdict');
+  const vh = el('div', 'ly-layer-h'); vh.append(el('h3', null, 'Today'), el('span', 'ly-muted', 'the BUY and SELL scores every letter adds up to')); vb.appendChild(vh);
   const vt = el('p', 'ly-vline', layersVerdict(st.eff) + ' ');
   const chip = el('span', 'ly-leanchip', lySgn(st.lean));
   chip.style.background = lyHeat(st.eff / LAYERS_RULES.colour.lean);
@@ -12477,11 +12472,6 @@ function openLayersDetail(st, opener) {
     vb.appendChild(row);
   }
   body.appendChild(vb);
-  body.appendChild(lyHorizonBlock(st));
-  body.appendChild(lyOptionsBlock(st));
-  const rd = el('div', 'ly-block ly-read');
-  lyReadText(st).forEach(t => rd.appendChild(el('p', null, t)));
-  body.appendChild(rd);
   const fb = el('div', 'ly-block');
   const fh = el('div', 'ly-layer-h'); fh.append(el('h3', null, 'Flags'), el('span', 'ly-muted', 'No points; named in every write-up'));
   fb.append(fh, lyFlagList(st));
@@ -12491,15 +12481,6 @@ function openLayersDetail(st, opener) {
   const charts = el('div', 'ly-charts');
   cb.append(ch, charts);
   body.appendChild(cb);
-  for (const [name, note, letters] of LY_LAYERS) {
-    let L = 0, S = 0, mx = 0;
-    letters.forEach(k => { const g = lyGet(st, k); L += g.L; S += g.S; mx += lyMax(k); });
-    const b = el('div', 'ly-block'), h = el('div', 'ly-layer-h');
-    h.append(el('h3', null, name + (name === 'Sector' ? ': ' + sec.name : '')), el('span', 'ly-muted', note), lyChips(L, S, mx));
-    b.appendChild(h);
-    letters.forEach(k => b.appendChild(lyLetterBlock(st, k)));
-    body.appendChild(b);
-  }
   openModal(back, { initialFocus: document.getElementById('layersDetailClose'), restoreFocusTo: opener && opener.isConnected ? opener : null });
   body.scrollTop = 0;
   lyDrawCharts(charts, st);

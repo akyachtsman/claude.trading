@@ -954,6 +954,121 @@ function layersHorizons(scored, R = LAYERS_RULES, haveOptions = false) {
   return scored;
 }
 
+/* ── the three decks (redesign step 3, 2026-12-09): what the page draws, as pure data ─────────────────────────────
+   One short label for every reading a letter carries (owner 2026-12-08: "one-word label per Why row"; the letters
+   themselves are not shown — "I don't need the lettering back"), in the order of each letter's comps. */
+const LAYERS_WORDS = {
+  A: ['Oil', 'Dollar'], B: ['World', 'World'], C: ['Rates', 'Inflation', 'Jobs'], D: ['Fear', 'Breadth', 'Mood'],
+  E: ['Driver'], F: ['Breadth', 'Relative', 'Trend'], G: ['200-day', '50-day', '25-day'], H: ['Volume', 'Pressure', 'Build'],
+  I: ['Streak'], J: ['Stochastic', 'Daily'], K: ['Sector 3M', 'Sector 1W', 'S&P 3M', 'S&P 1W'],
+};
+const LAYERS_LAYER_NAMES = { stock: 'Stock', options: 'Options', sector: 'Sector', macro: 'Macro' };
+const layersWord = (k, i) => (LAYERS_WORDS[k] && LAYERS_WORDS[k][i]) || LAYERS_NAMES[k] || k;
+/* Why a stock scores what it scores at horizon `h`: the score split into its layers (weight, lean, points) and each
+   layer into rows, one per reading — label, the reading in words, its points toward the horizon score (−100…+100 scale,
+   one decimal) and the letter it came from (for the hover card). The rows of a layer sum to its points and the layers
+   to the score (to rounding). The options layer carries its weight and no rows until its lean is ruled (ruling L). */
+function layersHzBreakdown(st, scored, h, R = LAYERS_RULES) {
+  const H = R.horizons, hz = scored.horizons, haveOptions = !!(hz && hz.options);
+  const w = lyHzWeights(h, R, haveOptions), sw = H.stock[h], outer = scored.outer, sec = scored.sectors[st.sec];
+  const r1 = x => Math.round(x * 10) / 10;
+  const macroMax = ['A', 'B', 'C', 'D'].reduce((s, k) => s + R.max[k], 0), secMax = R.max.E + R.max.F;
+  const rows = (ks, scale, get) => {
+    const out = [];
+    for (const k of ks) {
+      const g = get(k);
+      (g.comps || []).forEach((c, i) => out.push({ k, i, word: layersWord(k, i), label: c[0], value: c[1], text: c[0] + ': ' + c[1], b: c[2], s: c[3], pts: r1(scale(k) * (c[2] - c[3])) }));
+    }
+    return out;
+  };
+  const stockRows = rows(['G', 'H', 'I', 'J', 'K'].filter(k => sw[k] > 0), k => w.stock * sw[k] / 100 / R.max[k], k => st.g[k]);
+  const sign = lyHzSignal(st.sig), sigPts = r1(w.stock * sw.signal / 100 * sign);
+  const fired = (st.sig || []).filter(g => g[0].startsWith('Rule 3'));
+  const ruleText = fired.length ? fired.map(g => g[0] + ' fired ' + g[1]).join('; ') : 'No rule 3 signal this week';
+  stockRows.push({ k: 'rule', i: 0, word: 'Rule 3', label: 'Rule 3 this week', value: ruleText, text: 'Rule 3 this week: ' + ruleText, b: sign > 0 ? 1 : 0, s: sign < 0 ? 1 : 0, pts: sigPts });
+  const layers = {
+    stock: { w: w.stock, rows: stockRows },
+    options: { w: w.options, rows: [] },
+    sector: { w: w.sector, rows: rows(['E', 'F'], () => w.sector / secMax, k => sec[k]) },
+    macro: { w: w.macro, rows: rows(['A', 'B', 'C', 'D'], () => w.macro / macroMax, k => outer[k]) },
+  };
+  for (const L of Object.values(layers)) L.pts = r1(L.rows.reduce((s, r) => s + r.pts, 0));
+  const x = st.hz && st.hz[h];
+  const rank = x ? scored.stocks.filter(o => o.hz[h].score > x.score || (o.hz[h].score === x.score && o.sym < st.sym)).length + 1 : null;
+  return { h, score: x ? x.score : null, tier: x ? x.tier : 0, rank, n: scored.stocks.length, layers, haveOptions };
+}
+/* The Picks deck at horizon `h`: the Likely and Lean stocks on each side, best first (the toss-up is not listed). */
+function layersPicks(scored, h) {
+  const by = t => scored.stocks.filter(s => s.hz && s.hz[h] && s.hz[h].tier === t)
+    .sort((a, b) => (t > 0 ? b.hz[h].score - a.hz[h].score : a.hz[h].score - b.hz[h].score) || (a.sym < b.sym ? -1 : 1));
+  return { up: { likely: by(2), lean: by(1) }, down: { likely: by(-2), lean: by(-1) } };
+}
+/* The strongest readings behind a pick, for its chips: the rows pulling the score the tier's way, largest first,
+   each in a few words (label and the reading's short form), at most `max`. */
+function layersPickChips(st, scored, h, max = 3, R = LAYERS_RULES) {
+  const bd = layersHzBreakdown(st, scored, h, R), dir = bd.score >= 0 ? 1 : -1;
+  const all = [];
+  for (const [name, L] of Object.entries(bd.layers)) for (const r of L.rows) all.push(Object.assign({ layer: name }, r));
+  return all.filter(r => r.pts * dir > 0).sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts)).slice(0, max)
+    .map(r => ({ word: r.word, k: r.k, pts: r.pts, short: layersShortReading(r) }));
+}
+/* A reading's short form for a pick's chip, by letter (the row's full words stay in the card and the hover card). */
+function layersShortReading(r) {
+  const v = r.value || '', paren = /\(([^)]*)\)/.exec(v), inP = paren ? paren[1] : '', noP = v.replace(/\s*\([^)]*\)/g, '').trim();
+  const num = /^[−+-]?[\d.,]+%?/.exec(noP), first = noP.split(/[;,]/)[0].trim();
+  switch (r.k) {
+    case 'rule': return v.replace(/ fired \d{4}-\d{2}-\d{2}/g, '').replace(/^No rule 3 signal.*/, 'no rule 3 signal');
+    case 'J': { const m = /^(\d+), (.*)$/.exec(noP); if (!m) return first; const dir = /rising|above/.test(m[2]) ? ' ↑' : /falling|below/.test(m[2]) ? ' ↓' : ''; return '%K ' + m[1] + dir; }
+    case 'G': return first.replace(/ within \d+ sessions/, '') + (inP ? ' ' + inP.split(/[;,]/)[0] : '');
+    case 'H': return r.i === 0 ? (num ? num[0] + '× normal' : first) : r.i === 1 ? (inP || first) : (num ? num[0] + '× normal' : first);
+    case 'I': return first === 'flat today' ? first : first + ' in a row';
+    case 'K': return (num ? num[0].replace(' points', '') + ' pts' : first) + (inP ? ', ' + inP : '');
+    case 'E': return /No single driver/.test(v) ? 'no single driver' : (r.label || '').replace(/^Sector driver: /, '') + (inP ? ', ' + inP.split(';')[0] : '');
+    case 'F': return r.i === 0 ? first.replace(/ of \d+$/, '') + ' above 50-day' : r.i === 1 ? (num ? num[0] + ' pts vs S&P' : first) : (num ? num[0] + ' vs 50-day' : first);
+    case 'A': { const pct = /\(([−+-][\d.]+%)\)/.exec(v); return pct ? pct[1] + ' in 21 sessions' : first; }
+    case 'B': return (num ? num[0] : first) + (r.i === 0 ? ' vs 200-day' : ' vs 50-day');
+    case 'C': return r.i === 0 ? (/\(([−+-][\d.]+)\)/.exec(v) || [, first])[1] + ' in 21 sessions' : r.i === 1 ? (inP.split(';')[0] || first) : (inP.split(';')[0] || first);
+    case 'D': return r.i === 0 ? 'VIX ' + first : r.i === 1 ? first + ' above 50-day' : first + (inP ? ' (' + inP.split(';')[0] + ')' : '');
+    default: return first;
+  }
+}
+/* The Weather deck's sector ranking at `h`: every sector by its E + F lean, best first, with its weight-scaled points. */
+function layersSectorRank(scored, h, R = LAYERS_RULES) {
+  const hz = scored.horizons, w = lyHzWeights(h, R, !!(hz && hz.options)), secMax = R.max.E + R.max.F;
+  return scored.sectors.map((s, i) => {
+    const lean = s.E.L + s.F.L - s.E.S - s.F.S;
+    return { i, name: s.name, fund: s.fund, lean, pts: Math.round(w.sector * lean / secMax * 10) / 10, n: scored.stocks.filter(x => x.sec === i).length };
+  }).sort((a, b) => b.lean - a.lean || (a.name < b.name ? -1 : 1));
+}
+/* The options market across every stock the options feed read (step 2b readings, no points): the day's put/call by
+   volume against the same stocks' ten-session average, how many names are call-heavy or put-heavy on their unusual
+   strikes, and the volatility indexes' last closes. Pure; null fields where nothing was read. */
+function layersOptionsMarket(opt) {
+  if (!opt || !opt.stocks) return null;
+  let cv = 0, pv = 0, n = 0, callHeavy = 0, putHeavy = 0;
+  const byDay = new Map();
+  for (const row of opt.stocks.values()) {
+    if (row.missed || !row.read) continue;
+    n++; cv += row.read.cv || 0; pv += row.read.pv || 0;
+    let c = 0, p = 0;
+    for (const u of row.read.un || []) { if (u.t === 'C') c += u.pm || 0; else p += u.pm || 0; }
+    if (c > p && c > 0) callHeavy++; else if (p > c && p > 0) putHeavy++;
+    for (const hd of row.hist || []) {
+      if (!(hd.d < opt.asOf) || !Number.isFinite(hd.pc) || !Number.isFinite(hd.vol) || hd.vol <= 0) continue;
+      const d = byDay.get(hd.d) || { cv: 0, pv: 0 };
+      const dc = hd.vol / (1 + hd.pc);
+      d.cv += dc; d.pv += hd.vol - dc;
+      byDay.set(hd.d, d);
+    }
+  }
+  const days = [...byDay.keys()].sort().slice(-10);
+  const avgs = days.map(d => byDay.get(d)).filter(d => d.cv > 0).map(d => d.pv / d.cv);
+  const last = k => { const a = (opt.idx || {})[k] || []; return a.length ? a[a.length - 1].v : null; };
+  const r2 = x => Math.round(x * 100) / 100;
+  return { n, pc: cv > 0 ? r2(pv / cv) : null, pc10: avgs.length >= 5 ? r2(avgs.reduce((s, v) => s + v, 0) / avgs.length) : null, pcDays: avgs.length,
+    callHeavy, putHeavy, vix9d: last('^VIX9D'), vvix: last('^VVIX'), skew: last('^SKEW') };
+}
+
 /* ── the same scorer on an earlier day: the tier measurement (ruling K) ───── */
 /* Cuts one series ({ t, c, a?, … } or a bars object) to the sessions at or before `asOf`: every array as long as `t` is
    sliced with it, anything else is kept. */
