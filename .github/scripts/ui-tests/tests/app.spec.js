@@ -12765,9 +12765,9 @@ test('S81: the owner changes the desk PIN to a passphrase — only while unlocke
 // sector dropdown, search, signals only), the BUY / SELL views, the sortable table, the hover card, a note and
 // the write-up dialog (through openModal: focus in, Escape out, focus back) — and nothing scrolls the page sideways.
 // In live it stays HIDDEN until its feed is deployed (real data or nothing).
-test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its write-up, and stays hidden in live', async ({ page, renderWitness, browser }, testInfo) => {
+test('S82: the Strategies Chart draws its three decks on the demo — picks by horizon, the weather, the stock card — filters, searches, and stays hidden in live', async ({ page, renderWitness, browser }, testInfo) => {
   renderWitness();
-  test.setTimeout(120_000);
+  test.setTimeout(150_000);
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   // A "ResizeObserver loop" is a pageerror in WebKit only (S42 on the iPad went red on one, PR #375): Chromium fires it
@@ -12782,8 +12782,17 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
     const w = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
     expect(w[0], what + ': the page does not scroll sideways').toBeLessThanOrEqual(w[1] + 1);
   };
+  const lyH = () => page.evaluate(() => Math.round(document.getElementById('layersPanel').getBoundingClientRect().height));
+  // the picks the page should list at a horizon, worked from the scored data through the pure helper the page itself calls
+  const picksAt = (h) => page.evaluate(h => {
+    const p = layersPicks(lyData, h), syms = l => l.map(s => s.sym);
+    return { upL: syms(p.up.likely), upN: syms(p.up.lean), dnL: syms(p.down.likely), dnN: syms(p.down.lean), n: p.up.likely.length + p.up.lean.length + p.down.likely.length + p.down.lean.length };
+  }, h);
+  const tiles = () => page.locator('#layersGrid .ly-tile').evaluateAll(ts => ts.map(t => t.dataset.sym));
+  const REC = /^(\d+% (beat|lagged) the S&P 500 · [+−]\d+\.\d pts · [\d,]+ cases|no measured edge \(.*\)|not enough history( \([\d,]+ cases\))?)$/;
 
-  // 1. Place, lamp, stamp.
+  // 1. Place, lamp, stamp; the picks deck at the default horizon (1 week): Likely up and Likely down columns, each its
+  // Likely and Lean tiers headed by their measured record, best first; the count line; the weights line.
   // since 2026-11-15 it shares a row with the simulated trades (.ly-row); the ROW sits right above the charts
   // since 2026-11-17 the Trading signals panel sits between the row and the charts (S86)
   expect(await panel.evaluate(p => { const r = p.closest('.ly-row') || p; let n = r.nextElementSibling; if (n && n.id === 'sigPanel') n = n.nextElementSibling; return !!n && n.classList.contains('area-charts'); }), 'right above the charts').toBe(true);
@@ -12791,99 +12800,159 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
   await expect(page.locator('#layersStamp')).toContainText('Demo data · close of');
   const total = await page.evaluate(() => lyData.stocks.length);
   expect(total).toBeGreaterThan(40);
-  await expect(page.locator('#layersGrid .ly-tile')).toHaveCount(total);
-  await expect(page.locator('#layersCount')).toHaveText(`${total} of ${total} stocks`);
+  await expect(page.locator('#layersHz button')).toHaveText(['1 week', '1 month', '3 months', '6 months']);
+  await expect(page.locator('#layersHz button[data-h="w1"]')).toHaveAttribute('aria-pressed', 'true');
+  const w1 = await picksAt('w1');
+  expect(w1.upL.length + w1.dnL.length, 'the demo has Likely stocks on both sides').toBeGreaterThan(1);
+  // the demo's few dozen stocks give at most 6 a side (2% + 5% of ~54), so every pick is drawn; the live roster's 560 fold past LY_PICK_ROWS
+  expect(await tiles(), 'the picks, best first: up Likely, up Lean, down Likely, down Lean').toEqual([...w1.upL, ...w1.upN, ...w1.dnL, ...w1.dnN]);
+  await expect(page.locator('#layersGrid .ly-col--up .ly-tile')).toHaveCount(w1.upL.length + w1.upN.length);
+  await expect(page.locator('#layersGrid .ly-more'), 'nothing folded away on the demo').toHaveCount(0);
+  await expect(page.locator('#layersCount')).toHaveText(`${w1.n} picks · ${total} stocks`);
+  await expect(page.locator('#layersGrid .ly-tierh--up').first()).toContainText(/^Likely up · top 2% · \d+ stocks?/);
+  await expect(page.locator('#layersGrid .ly-tierh--down').first()).toContainText(/^Likely down · top 2% · \d+ stocks?/);
+  await expect(page.locator('#layersGrid .ly-tierh .ly-hzrec')).toHaveCount(await page.locator('#layersGrid .ly-tierh').count());
+  await expect(page.locator('#layersCal')).toHaveText(/^At 1 week the score weighs the stock 64%, its sector 29% and the market 7%; the options market's 30% is spread over them until its rule is ruled\. Likely up: .+\. Likely down: .+\.$/);
+  // a pick: ticker and name, price and day change, the readings pulling its score the tier's way (a rule chip first where
+  // one fired this week), in words — no letters anywhere (owner 2026-12-08: "I don't need the lettering back")
+  const rowOk = await page.evaluate(() => [...document.querySelectorAll('#layersGrid .ly-col .ly-tile')].every(t => {
+    const st = lyData.stocks.find(s => s.sym === t.dataset.sym), up = !!t.closest('.ly-col--up');
+    const chips = [...t.querySelectorAll('.ly-chip')], rule = chips.filter(c => c.classList.contains('ly-chip--rule')), rest = chips.filter(c => !c.classList.contains('ly-chip--rule'));
+    return t.querySelector('.ly-tk').textContent === st.sym && t.querySelector('.ly-nm').textContent === st.name
+      && t.querySelector('.ly-px .ly-num').textContent === fmtUsd(st.px) && t.querySelector('.ly-chg').textContent === fmtPct(st.chg)
+      && rule.length === (st.sig.length ? 1 : 0) && (!rule.length || chips[0] === rule[0])
+      && rest.length >= 1 && rest.length <= 3 && rest.every(c => c.classList.contains(up ? 'ly-chip--buy' : 'ly-chip--sell') && / · /.test(c.textContent))
+      && !/\b[A-K]\b/.test([...t.querySelectorAll('.ly-chip')].map(c => c.textContent).join(' ').replace(/S&P|%K/g, ''));   // %K is the stochastic's own name, not a letter
+  }));
+  expect(rowOk, 'each pick: ticker, name, price, change, its chips the tier\'s way, no letters').toBe(true);
+  await noSideways('picks');
 
-  // 2. The ledger: A–D and Labels and nothing else (owner 2026-11-17: "every stock has its own sector"); a box opens its
-  // detail; the sector dropdown filters. Beside the table (a panel of 900px or more) the left half is 236px, one box a row.
-  await expect(page.locator('#layersLedger [data-out]')).toHaveCount(5);
-  await expect(page.locator('#layersLedger [data-sec], #layersLedger .ly-secs')).toHaveCount(0);
-  const leftW = await page.evaluate(() => {
-    const p = document.getElementById('layersPanel').getBoundingClientRect().width, l = document.getElementById('layersLeft').getBoundingClientRect().width;
-    const xs = [...document.querySelectorAll('#layersLedger [data-out]')].map(b => Math.round(b.getBoundingClientRect().left));
-    return { p: Math.round(p), l: Math.round(l), cols: new Set(xs).size };
-  });
-  if (leftW.p >= 900) expect([leftW.l, leftW.cols], 'beside the table: a 236px left half, one box a row').toEqual([236, 1]);
-  else expect(leftW.cols, 'stacked: A to D two to a row').toBe(2);
-  // every Tiles heading carries its sector's E + F reading
-  expect(await page.evaluate(() => [...document.querySelectorAll('#layersGrid .ly-th')].every(h => {
-    const s = lyData.sectors[Number(h.dataset.sec)], v = h.querySelector('.ly-thv');
-    return !!v && v.textContent === 'Sector B ' + (s.E.L + s.F.L) + ' · S ' + (s.E.S + s.F.S) + ' of 15';
-  })), 'each sector heading: Sector B x · S y of 15').toBe(true);
-  // No button changes the panel's size (owner 2026-11-15: "I don't want the panel to resize when clicking buttons.
-  // Keep it the same length in the smallest configuration"): a detail card scrolls inside the ledger's own box, which
-  // brings the card's foot into view, and "Clear filters" keeps its place while off.
-  const lyH = () => page.evaluate(() => Math.round(document.getElementById('layersPanel').getBoundingClientRect().height));
+  // 2. The horizon switch rebuilds the picks for that horizon and never moves the panel's edges (owner 2026-11-15: "I
+  // don't want the panel to resize when clicking buttons"). The weights line follows.
   const h0 = await lyH();
-  const a = page.locator('#layersLedger [data-out="A"]');
-  await a.click();
-  await expect(a).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('#layersCard')).toBeVisible();
-  await expect(page.locator('#layersCard')).toContainText('Brent oil');
-  expect(await lyH(), 'a detail card open: the panel keeps its smallest height').toBe(h0);
-  // Since 2026-11-17 the card opens OVER the chart (the 236px ledger would make it two screens tall): beside the ledger on
-  // a wide panel, under it when stacked; inside the panel, on screen, never clipped by the ledger's box.
-  const cardAt = () => page.evaluate(() => {
-    const p = document.getElementById('layersPanel').getBoundingClientRect(), c = document.getElementById('layersCard').getBoundingClientRect();
-    const l = document.getElementById('layersLeft').getBoundingClientRect(), wide = p.width >= 900;
-    const hit = document.elementFromPoint(Math.round(c.left + c.width / 2), Math.round(c.top + 12));
-    return { inPanel: c.left >= p.left - 1 && c.right <= p.right + 1 && c.top >= p.top - 1 && (!wide || c.bottom <= p.bottom + 1),
-      placed: wide ? c.left >= l.right - 1 : c.top >= l.bottom - 1, onScreen: c.top >= 0 && c.top < window.innerHeight,
-      seen: !!hit && !!hit.closest('#layersCard') };
-  });
-  expect(await cardAt(), 'the card sits over the chart, inside the panel, on screen').toEqual({ inPanel: true, placed: true, onScreen: true, seen: true });
-  for (const k of ['C', 'labels']) {
-    await page.locator(`#layersLedger [data-out="${k}"]`).click();
-    expect(await lyH(), `card ${k}: the same height`).toBe(h0);
-  }
-  await page.locator('#layersLedger [data-out="labels"]').click();
-  await expect(page.locator('#layersCard')).toBeHidden();
-  expect(await lyH(), 'card closed: the same height').toBe(h0);
-  // its × and Escape close it too, with focus back on its box
-  await page.locator('#layersLedger [data-out="B"]').click();
-  await page.locator('#layersCard .ly-card-x').click();
-  await expect(page.locator('#layersCard')).toBeHidden();
-  await expect(page.locator('#layersLedger [data-out="B"]')).toBeFocused();
-  await page.locator('#layersLedger [data-out="D"]').click();
-  await expect(page.locator('#layersCard')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('#layersCard')).toBeHidden();
-  await expect(page.locator('#layersLedger [data-out="D"]')).toBeFocused();
-  await page.locator('#layersSec').selectOption('7');
-  expect(await lyH(), 'a sector filter on: the same height').toBe(h0);
-  const nEnergy = await page.evaluate(() => lyData.stocks.filter(s => s.sec === 7).length);
-  await expect(page.locator('#layersGrid .ly-tile')).toHaveCount(nEnergy);
-  await expect(page.locator('#layersClear')).toBeVisible();
-  await page.locator('#layersClear').click();
-  await expect(page.locator('#layersGrid .ly-tile')).toHaveCount(total);
-  await expect(page.locator('#layersClear')).toBeHidden();
+  await page.locator('#layersHz button[data-h="m6"]').click();
+  await expect(page.locator('#layersHz button[data-h="m6"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#layersHz button[data-h="w1"]')).toHaveAttribute('aria-pressed', 'false');
+  const m6 = await picksAt('m6');
+  expect(await tiles(), '6 months: its own picks').toEqual([...m6.upL, ...m6.upN, ...m6.dnL, ...m6.dnN]);
+  await expect(page.locator('#layersCal')).toContainText('At 6 months the score weighs the stock 42%, its sector 37% and the market 21%; the options market\'s 5% is spread');
+  expect(await lyH(), 'a horizon switch: the same height').toBe(h0);
+  await page.locator('#layersHz button[data-h="w1"]').click();
+  expect(await tiles()).toEqual([...w1.upL, ...w1.upN, ...w1.dnL, ...w1.dnN]);
 
-  // 3. Search, then signals only.
-  await page.locator('#layersQ').fill('msft');
-  await expect(page.locator('#layersGrid .ly-tile')).toHaveCount(1);
-  await expect(page.locator('#layersGrid .ly-tile')).toHaveAttribute('data-sym', 'MSFT');
+  // 3. The Weather deck: the market's ten readings as tiles with their points, the eleven sectors ranked by their own
+  // readings, the options market across every stock read. Side by side (a panel of 900px or more) it stands to the
+  // right and sets the height of the picks' box; stacked it is swapped in by its button, in the same 70svh box.
+  const wide = await page.evaluate(() => document.getElementById('layersPanel').getBoundingClientRect().width >= 900);
+  const wx = page.locator('#layersWeather');
+  if (wide) {
+    await expect(wx).toBeVisible();
+    await expect(page.locator('#layersWxBtn')).toBeHidden();
+    const hts = await page.evaluate(() => [document.querySelector('#layersPanel .ly-picks').getBoundingClientRect().height, document.getElementById('layersWeather').getBoundingClientRect().height].map(Math.round));
+    expect(Math.abs(hts[0] - hts[1]), 'the picks box is as tall as the weather').toBeLessThanOrEqual(1);
+  } else {
+    await expect(wx).toBeHidden();
+    await page.locator('#layersWxBtn').click();
+    await expect(page.locator('#layersWxBtn')).toHaveText('◂ Back to the picks');
+    await expect(wx).toBeVisible();
+    await expect(page.locator('#layersGrid')).toBeHidden();
+    expect(await lyH(), 'the swap keeps the panel\'s height').toBe(h0);
+  }
+  const mk = wx.locator('.ly-wb--market .ly-wtile');
+  await expect(mk).toHaveCount(10);
+  await expect(mk.locator('.ly-wk')).toHaveText(['Oil', 'Dollar', 'World', 'World', 'Rates', 'Inflation', 'Jobs', 'Fear', 'Breadth', 'Mood']);
+  for (const t of await mk.locator('.ly-wp').allTextContents()) expect(t).toMatch(/^[+−]?\d+(\.\d)? pts$/);
+  await expect(mk.nth(0)).toHaveAttribute('data-out', 'A');
+  await expect(mk.nth(9)).toHaveAttribute('data-out', 'D');
+  await expect(wx.locator('.ly-wb--market .ly-net')).toContainText(/^Market, net[+−]?\d+(\.\d)? of ±\d+(\.\d)?$/);
+  await expect(wx.locator('.ly-wb--market .ly-wh')).toContainText('counts 7% at 1 week');
+  const secs = wx.locator('.ly-wb--sectors .ly-sec');
+  await expect(secs).toHaveCount(11);
+  await expect(secs.locator('.ly-rank')).toHaveText([...Array(11).keys()].map(i => String(i + 1)));
+  const secVals = (await secs.locator('.ly-secv').allTextContents()).map(t => Number(t.replace('−', '-')));
+  expect(secVals, 'sectors ranked best first').toEqual([...secVals].sort((x, y) => y - x));
+  const secOk = await page.evaluate(() => [...document.querySelectorAll('#layersWeather .ly-sec')].every(b => {
+    const s = lyData.sectors[Number(b.dataset.sec)], AB = { 'Information Technology': 'Tech', 'Communication Services': 'Comm', 'Consumer Discretionary': 'Disc', 'Consumer Staples': 'Staples', 'Health Care': 'Health', 'Financials': 'Fin', 'Industrials': 'Ind', 'Energy': 'Energy', 'Utilities': 'Util', 'Real Estate': 'RE', 'Materials': 'Mat' };
+    return b.querySelector('.ly-secn').textContent === AB[s.name] && b.querySelector('.ly-secv').textContent === lySgn(s.E.L + s.F.L - s.E.S - s.F.S);
+  }));
+  expect(secOk, 'each sector: its short name and its E + F bias').toBe(true);
+  const ot = wx.locator('.ly-wb--options .ly-wtile');
+  await expect(ot.locator('.ly-wk')).toHaveText(['Put/call', 'VIX9D / VIX', 'SKEW', 'VVIX']);
+  await expect(ot.nth(0).locator('.ly-wv')).toHaveText(/^\d\.\d\d$/);
+  await expect(ot.nth(0).locator('.ly-ws')).toContainText(/10-day \d\.\d\d$/);
+  await expect(ot.nth(2).locator('.ly-wv')).toHaveText(/^\d{3}$/);
+  await expect(wx.locator('.ly-wb--options .ly-unus')).toContainText(/\d+ call-heavy · \d+ put-heavy · \d+ stocks read$/);
+  await expect(wx.locator('.ly-wb--options .ly-wnote')).toContainText('demo: made-up numbers');
+  await expect(wx.locator('.ly-wb--options .ly-wh')).toContainText('30% at 1 week, reserved');
+  expect(await page.evaluate(() => [...document.querySelectorAll('#layersWeather .ly-wb--options *')].every(n => !/^rgb\((91, 227, 138|255, 138, 140|47, 158, 79|191, 64, 69)\)$/.test(getComputedStyle(n).color))), 'no BUY or SELL ink anywhere in the options block, the call-heavy / put-heavy counts included (ruling A; a lean is not ruled, Codex P2)').toBe(true);
+  // a sector click filters the picks to it, and a second click clears it; the height holds
+  const topSec = Number(await secs.first().getAttribute('data-sec'));
+  await secs.first().click();
+  await expect(page.locator(`#layersWeather .ly-sec[data-sec="${topSec}"]`)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator(`#layersWeather .ly-sec[data-sec="${topSec}"]`)).toBeFocused();
+  if (!wide) { await page.locator('#layersWxBtn').click(); await expect(page.locator('#layersGrid')).toBeVisible(); }
+  const inSec = await page.evaluate(i => [...document.querySelectorAll('#layersGrid .ly-tile')].every(t => lyData.stocks.find(s => s.sym === t.dataset.sym).sec === i), topSec);
+  expect(inSec, 'only that sector\'s picks').toBe(true);
+  const nSec = await page.evaluate(i => layersPicks(lyData, 'w1'), topSec).then(() => page.evaluate(i => { const p = layersPicks(lyData, 'w1'); return [...p.up.likely, ...p.up.lean, ...p.down.likely, ...p.down.lean].filter(s => s.sec === i).length; }, topSec));
+  await expect(page.locator('#layersGrid .ly-tile')).toHaveCount(nSec);
+  await expect(page.locator('#layersCount')).toHaveText(`${nSec} of ${w1.n} picks · ${total} stocks`);
+  expect(await page.locator('#layersClear').evaluate(b => !b.classList.contains('is-off') && getComputedStyle(b).visibility === 'visible'), 'Clear filters shows').toBe(true);
+  expect(await lyH(), 'a sector filter on: the same height').toBe(h0);
+  await page.locator('#layersClear').click();
+  expect(await tiles()).toEqual([...w1.upL, ...w1.upN, ...w1.dnL, ...w1.dnN]);
+  expect(await page.locator('#layersClear').evaluate(b => b.classList.contains('is-off') && getComputedStyle(b).visibility === 'hidden'), 'Clear filters keeps its place while off').toBe(true);
+  expect(await page.evaluate(() => lyState.sec), 'the sector filter is off').toBe(-1);
+  if (!wide) { await page.locator('#layersWxBtn').click(); await expect(page.locator(`#layersWeather .ly-sec[data-sec="${topSec}"]`)).toHaveAttribute('aria-pressed', 'false'); await page.locator('#layersWxBtn').click(); }
+
+  // 4. Options mode: each pick carries its expected move by the nearest expiry past a week and its options flow instead
+  // of the day change (readings only, ruling L); the height holds; Stocks brings the change back.
+  await expect(page.locator('#layersKind [data-kind="options"]')).toBeEnabled();
+  await page.locator('#layersKind [data-kind="options"]').click();
+  await expect(page.locator('#layersKind [data-kind="options"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#layersGrid .ly-tile .ly-chg')).toHaveCount(0);
+  for (const t of await page.locator('#layersGrid .ly-tile .ly-mv').allTextContents()) expect(t).toMatch(/^(±\d+\.\d% by \d{1,2}\/\d{1,2}|no (straddle|options) read)$/);
+  expect(await page.locator('#layersGrid .ly-tile .ly-chip--opt').count(), 'options chips on the picks').toBeGreaterThan(0);
+  expect(await lyH(), 'options mode: the same height').toBe(h0);
+  await page.locator('#layersKind [data-kind="stocks"]').click();
+  await expect(page.locator('#layersGrid .ly-tile .ly-mv')).toHaveCount(0);
+  await expect(page.locator('#layersGrid .ly-tile .ly-chg')).toHaveCount(w1.n);
+
+  // 5. Search: a pick is found in its column; a toss-up stock is listed under "Other matches" and Enter opens its card
+  // (owner: "search/click opens any stock's card"); junk shows the empty state with a Clear search button.
+  const tossUp = await page.evaluate(() => lyData.stocks.filter(s => s.hz.w1.tier === 0).map(s => s.sym).sort()[0]);
+  const aPick = w1.dnL[0];
+  await page.locator('#layersQ').fill(aPick.toLowerCase());
+  await expect(page.locator('#layersGrid .ly-col--down .ly-tile')).toHaveCount(1);
+  await expect(page.locator('#layersGrid .ly-col--down .ly-tile')).toHaveAttribute('data-sym', aPick);
+  await expect(page.locator('#layersGrid .ly-others')).toHaveCount(0);
+  await expect(page.locator('#layersCount')).toHaveText(`1 of ${w1.n} picks · ${total} stocks`);
+  await page.locator('#layersQ').fill(tossUp);
+  await expect(page.locator('#layersGrid .ly-others .ly-colh')).toHaveText('Other matches · toss-up at 1 week');
+  await expect(page.locator('#layersGrid .ly-others .ly-tile').first()).toHaveAttribute('data-sym', tossUp);
+  await expect(page.locator('#layersGrid .ly-col .ly-none')).toHaveCount(2);
+  await page.locator('#layersQ').press('Enter');
+  const dlg = page.locator('#layersDetailBackdrop');
+  await expect(dlg).toBeVisible();
+  await expect(page.locator('#layersDetailTitle')).toHaveText(tossUp);
+  await expect(page.locator('#layersDetailBody .ly-horizons .ly-lad[data-h="w1"] .ly-hzchip')).toHaveText('Toss-up');
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+  await expect(page.locator('#layersQ')).toBeFocused();
   await page.locator('#layersQ').fill('zzzz');
   await expect(page.locator('#layersGrid .ly-empty')).toContainText('No stocks match');
   await page.locator('#layersGrid .ly-clear-search').click();
-  await expect(page.locator('#layersGrid .ly-tile')).toHaveCount(total);
-  const nSig = await page.evaluate(() => lyData.stocks.filter(s => s.sig.length).length);
-  expect(nSig, 'the demo carries rule signals').toBeGreaterThan(0);
-  await expect(page.locator('#layersNSig')).toHaveText(`(${nSig})`);
-  await page.locator('#layersSig').check();
-  await expect(page.locator('#layersGrid .ly-tile')).toHaveCount(nSig);
-  expect(await lyH(), 'signals only: the same height').toBe(h0);
-  await page.locator('#layersSig').uncheck();
+  await expect(page.locator('#layersQ')).toHaveValue('');
+  expect(await tiles()).toEqual([...w1.upL, ...w1.upN, ...w1.dnL, ...w1.dnN]);
+  expect(await lyH(), 'after the searches: the same height').toBe(h0);
 
-  // 4. BUY points: every tile shows its BUY score.
-  await page.locator('#layersMode [data-m="buy"]').click();
-  await expect(page.locator('#layersMode [data-m="buy"]')).toHaveAttribute('aria-pressed', 'true');
-  const buyOk = await page.evaluate(() => [...document.querySelectorAll('#layersGrid .ly-tile')].every(t =>
-    t.querySelector('.ly-tv').textContent === String(lyData.stocks.find(s => s.sym === t.dataset.sym).L)));
-  expect(buyOk, 'BUY view shows the BUY score').toBe(true);
-  await page.locator('#layersMode [data-m="lean"]').click();
-  await noSideways('tiles');
+  // 6. The tier records: the measurement starts on the panel's first use (the clicks above) and settles under every
+  // tier heading and in the weights line to the floors' words (ruling K; the demo's few dozen stocks give "not enough history").
+  const recs = page.locator('#layersGrid .ly-tierh .ly-hzrec');
+  for (let i = 0; i < await recs.count(); i++) await expect(recs.nth(i), 'the measurement settles').toHaveText(REC, { timeout: 30_000 });
+  await expect(page.locator('#layersCal')).toHaveText(/Likely up: (\d+% beat the S&P 500|no measured edge|not enough history)/);
 
-  // 5. The hover card (a pointer that hovers; a touch screen has none).
+  // 7. The hover card (a pointer that hovers; a touch screen has none): a pick's card, a market tile's reading with the
+  // series it was read on, a sector's; keyboard focus shows it too; Hover off hides it.
   if (!testInfo.project.use.hasTouch) {
     const tile = page.locator('#layersGrid .ly-tile').first();
     const sym = await tile.getAttribute('data-sym');
@@ -12899,12 +12968,19 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
     expect(tipBox.x >= 0 && tipBox.y >= 0 && tipBox.x + tipBox.width <= vp.width + 1 && tipBox.y + tipBox.height <= vp.height + 1, 'the card fits the screen').toBe(true);
     await page.mouse.move(1, 1);
     await expect(page.locator('#layersTip')).toBeHidden();
-    // a ledger box: its readings and the series the rule read (D: the VIX with the rule's lines, Fear & Greed)
-    await page.locator('#layersLedger [data-out="D"]').hover();
+    if (!wide) await page.locator('#layersWxBtn').click();
+    // a market tile: its readings and the series the rule read (D: the VIX with the rule's lines, Fear & Greed)
+    await wx.locator('.ly-wtile[data-out="D"]').first().hover();
     await expect(page.locator('#layersTip')).toContainText('Fear gauge');
     await expect(page.locator('#layersTip svg.ly-pic'), 'VIX and Fear & Greed drawn').toHaveCount(2);
     await page.mouse.move(1, 1);
     await expect(page.locator('#layersTip')).toBeHidden();
+    await secs.first().hover();
+    await expect(page.locator('#layersTip')).toContainText('Sector trend');
+    await expect(page.locator('#layersTip svg.ly-pic').first(), 'the sector fund against the S&P 500 drawn').toBeVisible();
+    await page.mouse.move(1, 1);
+    await expect(page.locator('#layersTip')).toBeHidden();
+    if (!wide) await page.locator('#layersWxBtn').click();
     // keyboard: focus on a tile shows its card; leaving hides it (ruling 15: hover paired with focus). Only a KEYBOARD focus:
     // after a pointer press a programmatic focus (a tap, or a dialog handing focus back) draws nothing (Codex P2, PR #387)
     await page.mouse.click(1, 1);
@@ -12930,7 +13006,7 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
     await page.locator('#layersHover').click();
   }
 
-  // 6. A note opens and Escape closes it.
+  // 8. A note opens and Escape closes it.
   const note = page.locator('.ly-note > button').first();
   await note.click();
   await expect(note).toHaveAttribute('aria-expanded', 'true');
@@ -12940,108 +13016,108 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
   await page.mouse.move(1, 1);
   await expect(page.locator('.ly-note .ly-pop').first(), 'closed once the pointer leaves').toBeHidden();
 
-  // 7. Table view: one row a stock; BUY sorts both ways. The panel keeps its size: switching from tiles to table
-  // moves none of its edges (owner 2026-11-13: "the size cannot change when we go from table to tiles"). It starts on
-  // the Stochastic charts' left edge; from the desk row's 1120px gate up it ends on Ask the desk's right edge ("shrink
-  // its width so that it lines up with the ask desk"), and below it, wider than a phone, on the charts' right edge.
+  // 9. The panel's edges: it starts on the Stochastic charts' left edge; from the desk row's 1120px gate up it ends on
+  // Ask the desk's right edge (owner 2026-11-13: "shrink its width so that it lines up with the ask desk"), and below it,
+  // wider than a phone, on the charts' right edge. A horizon switch moves none of them.
   const lyBox = () => page.evaluate(() => {
     const r = document.getElementById('layersPanel').getBoundingClientRect(), c = document.querySelector('.area-charts').getBoundingClientRect();
     const a = document.querySelector('section[aria-labelledby="askTitle"]').getBoundingClientRect();
     return { l: Math.round(r.left), r: Math.round(r.right), h: Math.round(r.height), cl: Math.round(c.left), cr: Math.round(c.right), ar: Math.round(a.right) };
   });
   await page.evaluate(() => window.scrollTo(0, 0));
-  const tilesBox = await lyBox();
-  await page.locator('#layersView [data-v="table"]').click();
-  await expect(page.locator('#layersGrid tbody tr')).toHaveCount(total);
-  const tableBox = await lyBox();
-  expect(tableBox, 'tiles and table: the same panel size').toEqual(tilesBox);
+  const box1 = await lyBox();
+  await page.locator('#layersHz button[data-h="m3"]').click();
+  const box3 = await lyBox();
+  expect(box3, '1 week and 3 months: the same panel box').toEqual(box1);
+  // the weights line's length changes with the horizon: inside the fixed-height box a line it gains takes room from the
+  // picks (on CI's web fonts the 3-month line wrapped once more at 393px and moved the panel 17px when it sat in the head)
+  await expect(page.locator('.ly-decks .ly-picks > #layersCal'), 'the weights line is the picks box\'s footer').toHaveCount(1);
+  await page.locator('#layersHz button[data-h="w1"]').click();
   const vw = (page.viewportSize() || { width: 0 }).width;
-  if (vw >= 1120) expect([tableBox.l, tableBox.r], 'from the charts\' left edge to Ask the desk\'s right edge').toEqual([tableBox.cl, tableBox.ar]);
-  else if (vw > 640) expect([tableBox.l, tableBox.r], 'stacked desk row: as wide as the Stochastic charts').toEqual([tableBox.cl, tableBox.cr]);
-  // The table fits its half with nothing to scroll sideways (owner 2026-11-13: "shorten the left side of the panel to
-  // give the right side enough space"): where the panel is narrow the LEFT half gives up the room.
-  if (vw >= 1120) expect(await page.evaluate(() => { const sc = document.querySelector('#layersGrid .ly-scroll'); return sc.scrollWidth - sc.clientWidth; }),
-    'the table fits its half: nothing to scroll sideways').toBeLessThanOrEqual(1);
-  // Flag P (VIX at 30 or more: the demo's VIX is) sits beside every ticker, not only in the write-up.
-  expect(await page.evaluate(() => lyData.outer.panic), 'the demo VIX is over 30').toBe(true);
-  await expect(page.locator('#layersGrid tbody tr .ly-st-top .ly-pill', { hasText: /^Panic$/ })).toHaveCount(total);
-  const buyCol = () => page.locator('#layersGrid tbody td[data-k="L"]').allTextContents();
-  await page.locator('#layersGrid [data-sort="L"]').click();
-  await expect(page.locator('#layersGrid th:has([data-sort="L"])')).toHaveAttribute('aria-sort', 'descending');
-  let v = (await buyCol()).map(Number);
-  expect(v, 'BUY, highest first').toEqual([...v].sort((x, y) => y - x));
-  await page.locator('#layersGrid [data-sort="L"]').click();
-  await expect(page.locator('#layersGrid th:has([data-sort="L"])')).toHaveAttribute('aria-sort', 'ascending');
-  v = (await buyCol()).map(Number);
-  expect(v, 'BUY, lowest first').toEqual([...v].sort((x, y) => x - y));
-  // The Sector column, right before G: the sector's short name over its E + F (15 points), in the colour mode showing,
-  // the same for every stock of a sector, sortable by that number (owner 2026-11-17: "display the weight and abbreviate the name").
-  const heads = await page.evaluate(() => [...document.querySelectorAll('#layersGrid thead tr:last-child [data-sort]')].map(b => b.dataset.sort));
-  expect(heads.slice(heads.indexOf('S'), heads.indexOf('G') + 1), 'Sector sits between SELL and G').toEqual(['S', 'sec', 'G']);
-  const secOk = await page.evaluate(() => {
-    const AB = ['Tech', 'Fin', 'Hlth', 'Disc', 'Comm', 'Ind', 'Stap', 'Enrg', 'Util', 'RE', 'Mat'];
-    return [...document.querySelectorAll('#layersGrid tbody tr')].every(tr => {
-      const st = lyData.stocks.find(s => s.sym === tr.dataset.sym), sec = lyData.sectors[st.sec], td = tr.querySelector('td[data-k="sec"]');
-      const net = (sec.E.L + sec.F.L) - (sec.E.S + sec.F.S);
-      return td.querySelector('.ly-secn').textContent === AB[st.sec] && td.querySelector('.ly-secv').textContent === lySgn(net);
-    });
-  });
-  expect(secOk, 'each row: its sector\'s short name over its bias E + F').toBe(true);
-  await page.locator('#layersGrid [data-sort="sec"]').click();
-  await expect(page.locator('#layersGrid th:has([data-sort="sec"])')).toHaveAttribute('aria-sort', 'descending');
-  const secVals = (await page.locator('#layersGrid tbody td[data-k="sec"] .ly-secv').allTextContents()).map(t => Number(t.replace('−', '-')));
-  expect(secVals, 'Sector, highest first').toEqual([...secVals].sort((x, y) => y - x));
+  if (vw >= 1120) expect([box1.l, box1.r], 'from the charts\' left edge to Ask the desk\'s right edge').toEqual([box1.cl, box1.ar]);
+  else if (vw > 640) expect([box1.l, box1.r], 'stacked desk row: as wide as the Stochastic charts').toEqual([box1.cl, box1.cr]);
+  expect(await page.evaluate(() => { const g = document.getElementById('layersGrid'); return g.scrollWidth - g.clientWidth; }), 'the picks fit their box: nothing to scroll sideways').toBeLessThanOrEqual(1);
+  await noSideways('decks');
+
+  // 10. The stock card opens through openModal: focus inside, the page behind inert, Escape closes, focus returns.
+  // Its ladder (rulings J and K): the four horizons, each a tier in words, a signed score and its measured record; the
+  // pressed rung is the panel's horizon and picking another rewrites the Why block in place. Why (owner 2026-12-08:
+  // readings in words with their points, no letters, a one-word label a row): the score split into its four layers,
+  // each into its rows, the rows adding up to the layer and the layers to the score.
+  const opener = page.locator('#layersGrid .ly-tile').first();
+  const sym = await opener.getAttribute('data-sym');
+  await opener.click();
+  await expect(dlg).toBeVisible();
+  await expect(page.locator('#layersDetailTitle')).toContainText(sym);
+  await expect(page.locator('#layersDetailClose')).toBeFocused();
+  await expect(page.locator('#layersDetailBody svg').first()).toBeVisible();
+  const lads = page.locator('#layersDetailBody .ly-horizons .ly-lad');
+  await expect(lads).toHaveCount(4);
+  await expect(lads.locator('.ly-ladh')).toHaveText(['1 week', '1 month', '3 months', '6 months']);
+  await expect(lads.nth(0)).toHaveAttribute('aria-pressed', 'true');
+  for (let i = 0; i < 4; i++) {
+    await expect(lads.nth(i).locator('.ly-hzchip')).toHaveText(/^(Likely up|Lean up|Toss-up|Lean down|Likely down)$/);
+    await expect(lads.nth(i).locator('.ly-num')).toHaveText(/^[+−]?\d+(\.\d)?$/);
+    await expect(lads.nth(i).locator('.ly-hzrec'), 'the measurement settles').toHaveText(REC, { timeout: 30_000 });
+  }
+  await expect(page.locator('#layersDetailBody .ly-horizons .ly-muted').last()).toContainText(/every 5th session .* cuts/);
+  const whyOk = async (h) => page.evaluate(([sym, h]) => {
+    const st = lyData.stocks.find(s => s.sym === sym), bd = layersHzBreakdown(st, lyData, h), why = document.querySelector('#layersDetailBody .ly-why');
+    const num = t => Number(t.replace('−', '-').replace('+', ''));
+    const head = why.querySelector('.ly-layer-h .ly-muted').textContent;
+    const lays = [...why.querySelectorAll('.ly-lay')].map(l => l.className.replace(/.*ly-lay--(\w+).*/, '$1'));
+    let layerSum = 0; const problems = [];
+    for (const name of lays) {
+      const lay = why.querySelector('.ly-lay--' + name), rows = [...lay.querySelectorAll('.ly-ln')], L = bd.layers[name];
+      if (rows.length !== L.rows.length) problems.push(name + ' rows ' + rows.length + ' vs ' + L.rows.length);
+      rows.forEach((r, i) => { if (r.querySelector('.ly-lb').textContent !== L.rows[i].word || r.querySelector('.ly-lv').textContent !== L.rows[i].value || r.dataset.k !== L.rows[i].k) problems.push(name + ' row ' + i); });
+      const sum = rows.reduce((s, r) => s + num(r.querySelector('.ly-lp').textContent), 0), lp = lay.querySelector('.ly-lpts');
+      if (rows.length && Math.abs(sum - num(lp.textContent)) > 0.06) problems.push(name + ' sums ' + sum + ' vs ' + lp.textContent);
+      if (rows.length) layerSum += num(lp.textContent);
+      if (name === 'options' && (!lay.querySelector('.ly-lnote') || lp)) problems.push('options carries points');
+    }
+    if (!/^score [+−]?\d+(\.\d)? · \d+(st|nd|rd|th) of \d+ · (Likely up|Lean up|Toss-up|Lean down|Likely down)$/.test(head)) problems.push('head ' + head);
+    if (Math.abs(layerSum - bd.score) > 0.25) problems.push('layers ' + layerSum + ' vs ' + bd.score);
+    if (/\b[A-K]\b/.test([...why.querySelectorAll('.ly-lb')].map(e => e.textContent).join(' ').replace(/S&P/g, ''))) problems.push('a letter');
+    return { lays, h3: why.querySelector('h3').textContent, words: [...why.querySelectorAll('.ly-lay--stock .ly-lb')].map(e => e.textContent), problems };
+  }, [sym, h]);
+  const why1 = await whyOk('w1');
+  expect(why1.problems, 'Why at 1 week: rows in words, sums to the layer, layers to the score').toEqual([]);
+  expect(why1.lays).toEqual(['stock', 'options', 'sector', 'macro']);
+  expect(why1.h3).toBe('Why, at 1 week');
+  expect(why1.words, 'at 1 week G, H and K carry nothing (ruling J): the streak, the two stochastics and the rule').toEqual(['Streak', 'Stochastic', 'Daily', 'Rule 3']);
+  await expect(page.locator('#layersDetailBody .ly-lay--stock .ly-lh .ly-muted')).toHaveText('64% of the score');
+  await expect(page.locator('#layersDetailBody .ly-lay--options .ly-lh .ly-muted')).toHaveText('30% reserved');
+  await lads.nth(3).click();
+  await expect(lads.nth(3)).toHaveAttribute('aria-pressed', 'true');
+  await expect(lads.nth(0)).toHaveAttribute('aria-pressed', 'false');
+  const why6 = await whyOk('m6');
+  expect(why6.problems, 'Why at 6 months').toEqual([]);
+  expect(why6.h3).toBe('Why, at 6 months');
+  expect(why6.words.slice(0, 3)).toEqual(['200-day', '50-day', '25-day']);
+  expect(await page.evaluate(() => lyState.h), 'the ladder changes the card, not the panel').toBe('w1');
   if (!testInfo.project.use.hasTouch) {
-    await page.locator('#layersGrid tbody td[data-k="sec"]').first().hover();
-    await expect(page.locator('#layersTip')).toContainText('Sector trend');
-    await expect(page.locator('#layersTip svg.ly-pic').first(), 'the sector fund against the S&P 500 drawn').toBeVisible();
-    // a letter cell (2026-12-08): the readings with their points and the pictures the rule read — J is two strips,
-    // the 13-week %K with the 30 and 80 lines and the daily %K with its %D
-    await page.locator('#layersGrid tbody td[data-k="J"]').first().hover();
+    // a Why row: the evidence behind it on hover — J is two strips (the 13-week %K with the 30 and 80 lines, the daily
+    // with its %D), a macro row the market series the rule read
+    await page.locator('#layersDetailBody .ly-ln[data-k="J"]').first().hover();
     await expect(page.locator('#layersTip')).toContainText('13-week stochastic');
     await expect(page.locator('#layersTip svg.ly-pic')).toHaveCount(2);
     await expect(page.locator('#layersTip svg.ly-pic path.ly-wk')).toHaveCount(1);
     await expect(page.locator('#layersTip svg.ly-pic path.ly-dd'), 'the daily %D is drawn').toHaveCount(1);
     expect(await page.locator('#layersTip svg.ly-pic').first().locator('text').allTextContents(), 'the 30 and 80 lines are labelled').toEqual(expect.arrayContaining(['30', '80']));
-    await page.locator('#layersGrid tbody td[data-k="G"]').first().hover();
+    await page.locator('#layersDetailBody .ly-ln[data-k="G"]').first().hover();
     await expect(page.locator('#layersTip svg.ly-pic path.ly-ma200'), 'the 200-day average drawn').toHaveCount(1);
+    await page.locator('#layersDetailBody .ly-ln[data-k="A"]').first().hover();
+    await expect(page.locator('#layersTip')).toContainText('Brent oil');
     await page.mouse.move(1, 1);
     await expect(page.locator('#layersTip')).toBeHidden();
   }
-  await noSideways('table');
-
-  // 8. The write-up opens through openModal: focus inside, the page behind inert, Escape closes, focus returns.
-  const opener = page.locator('#layersGrid .ly-name').first();
-  const sym = await opener.textContent();
-  await opener.click();
-  const dlg = page.locator('#layersDetailBackdrop');
-  await expect(dlg).toBeVisible();
-  await expect(page.locator('#layersDetailTitle')).toContainText(sym);
-  await expect(page.locator('#layersDetailClose')).toBeFocused();
-  await expect(page.locator('#layersDetailBody svg').first()).toBeVisible();
-  // The Horizons block (rulings J and K, 2026-12-09): four rows, 1 week to 6 months, each a tier in words and a signed score; no held-back ring anywhere.
-  const hzRows = page.locator('#layersDetailBody .ly-horizons .ly-hzrow');
-  await expect(hzRows).toHaveCount(4);
-  await expect(hzRows.nth(0)).toContainText('1 week');
-  await expect(hzRows.nth(3)).toContainText('6 months');
-  for (let i = 0; i < 4; i++) {
-    await expect(hzRows.nth(i).locator('.ly-hzchip')).toHaveText(/^(Likely up|Lean up|Toss-up|Lean down|Likely down)$/);
-    await expect(hzRows.nth(i).locator('.ly-num')).toHaveText(/^[+−]?\d+(\.\d)?$/);
-  }
-  // Under each tier its MEASURED record (ruling K): the page's background worker (scripts/layers-worker.js) runs the same scorer over the
-  // demo's own past; the line reads "measuring…" first and settles to the floors' words (the demo's few dozen stocks give "not enough history").
-  const rec = page.locator('#layersDetailBody .ly-horizons .ly-hzrec');
-  await expect(rec).toHaveCount(4);
-  for (let i = 0; i < 4; i++) {
-    await expect(rec.nth(i), 'the measurement settles').toHaveText(/^(\d+% (beat|lagged) the S&P 500 · [+−]\d+\.\d pts · [\d,]+ cases|no measured edge \(.*\)|not enough history( \([\d,]+ cases\))?)$/, { timeout: 30_000 });
-  }
-  await expect(page.locator('#layersDetailBody .ly-horizons .ly-muted').last()).toContainText(/every 5th session .* cuts/);
-  // The Options market block (step 2b, ruling L): READINGS only, right after the Horizons — put/call against the stock's own ten-session
+  // The Options market block (step 2b, ruling L): READINGS only, right after Why — put/call against the stock's own ten-session
   // average, volume, the straddle's expected move, ATM implied volatility with its percentile, skew, premium, unusual strikes — and a
   // line saying the layer scores nothing until its rule is ruled. The demo's numbers are made up and say so.
   const opt = page.locator('#layersDetailBody .ly-options');
   await expect(opt).toHaveCount(1);
-  expect(await page.evaluate(() => { const b = document.querySelector('#layersDetailBody .ly-horizons'); return b && b.nextElementSibling && b.nextElementSibling.classList.contains('ly-options'); }), 'right after the Horizons block').toBe(true);
+  expect(await page.evaluate(() => { const b = document.querySelector('#layersDetailBody .ly-why'); return b && b.previousElementSibling.classList.contains('ly-horizons') && b.nextElementSibling && b.nextElementSibling.classList.contains('ly-options'); }), 'Horizons, Why, then the Options market').toBe(true);
   await expect(opt.locator('.ly-layer-h .ly-muted')).toContainText('scores nothing until its rule is ruled');
   const optRows = opt.locator('.ly-optrow');
   const optDemo = await page.evaluate(sym => { const r = lyOpt.stocks.get(sym); return { missed: !!r.missed, un: r.missed ? 0 : r.read.un.length }; }, sym);
@@ -13065,35 +13141,38 @@ test('S82: the Layers Heat Map draws on the demo, filters, sorts, opens its writ
   }
   await expect(opt.locator('.ly-muted').last()).toContainText('demo: made-up numbers');
   expect(await page.evaluate(() => [...document.querySelectorAll('#layersDetailBody .ly-options *')].every(n => !/^rgb\((91, 227, 138|255, 138, 140|47, 158, 79|191, 64, 69)\)$/.test(getComputedStyle(n).color) && !/buy|sell/i.test(n.className))), 'no BUY or SELL ink on a reading (ruling A: the readings are not a verdict)').toBe(true);
-  expect(await fitChecked(page.locator('#layersDetailBackdrop .modal-panel')), 'the write-up fits the screen with the options block').toEqual([]);
-  expect(await page.locator('#layersPanel .ly-ring, #layersPanel .is-held').count(), 'the hold-back ring is gone (ruling I)').toBe(0);
+  expect(await page.locator('#layersPanel .ly-ring, #layersPanel .is-held, #layersDetailBody .ly-ring').count(), 'the hold-back ring is gone (ruling I)').toBe(0);
   expect(await page.evaluate(() => !!document.getElementById('layersPanel').closest('[inert]')), 'the panel behind is inert').toBe(true);
-  expect(await fitChecked(page.locator('#layersDetailBackdrop .modal-panel')), 'the write-up fits the screen').toEqual([]);
+  expect(await fitChecked(page.locator('#layersDetailBackdrop .modal-panel')), 'the stock card fits the screen').toEqual([]);
   await page.keyboard.press('Escape');
   await expect(dlg).toBeHidden();
   await expect(opener).toBeFocused();
-  // The one demo stock whose chain had rolled on (MISSED) says so in place of readings; a stock with unusual strikes lists each one; the not-yet
-  // list names the layer as reserved with its readings' date.
+  // The one demo stock whose chain had rolled on (MISSED) says so in place of readings; a stock with unusual strikes lists each one
+  // (both reached through the search, which opens any scored stock's card); the not-yet list names the layer as reserved with its readings' date.
   const optCases = await page.evaluate(() => { const scored = lyData.stocks.map(s => s.sym); const rows = [...lyOpt.stocks.values()].filter(r => scored.includes(r.sym));
     return { missed: (rows.find(r => r.missed) || {}).sym || null, unusual: (rows.find(r => !r.missed && r.read.un.length > 1) || {}).sym || null, n: lyOpt.n, missedN: lyOpt.missed }; });
   expect(optCases.missed, 'the demo has one missed stock among the scored').toBeTruthy();
   expect(optCases.unusual, 'the demo has a stock with two unusual strikes').toBeTruthy();
   for (const [which, want] of [['missed', /^Missed: .+ chain had already rolled to the next session/], ['unusual', null]]) {
-    const row = page.locator(`#layersGrid tr[data-sym="${optCases[which]}"] .ly-name`);
-    await row.click();
+    await page.locator('#layersQ').fill(optCases[which]);
+    await expect(page.locator('#layersGrid .ly-tile').first()).toHaveAttribute('data-sym', optCases[which]);
+    await page.locator('#layersQ').press('Enter');
     await expect(dlg).toBeVisible();
+    await expect(page.locator('#layersDetailTitle')).toHaveText(optCases[which]);
     if (want) { await expect(opt.locator('.ly-optstate')).toHaveText(want); await expect(opt.locator('.ly-optrow')).toHaveCount(0); }
     else { await expect(opt.locator('.ly-optrow .ly-unusual li')).toHaveCount(2); await expect(opt.locator('.ly-optstate')).toHaveCount(0); }
     await page.keyboard.press('Escape');
     await expect(dlg).toBeHidden();
   }
+  await page.locator('#layersQ').fill('');
   await expect(page.locator('#layersNotYet')).toContainText('The options market layer scores nothing yet');
   await expect(page.locator('#layersNotYet')).toContainText(`Readings for ${optCases.n} stocks at the close of`);
   await expect(page.locator('#layersNotYet')).toContainText(`(${optCases.missedN} missed) are in each stock's write-up`);
+  expect(await lyH(), 'at the end: the same height').toBe(h0);
   expect(await page.evaluate(() => window.__roLoops), 'no ResizeObserver loop (WebKit raises it as a page error)').toEqual([]);
   expect(errs, 'no page errors on the demo').toEqual([]);
 
-  // 9. Live: the panel stays hidden (real data or nothing). The backend is answered here, never reached.
+  // 11. Live: the panel stays hidden (real data or nothing). The backend is answered here, never reached.
   const live = await browser.newPage();
   await live.route(`${LIVE_BACKEND}/**`, r => r.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' }));
   await liveUnlockedStub(live);

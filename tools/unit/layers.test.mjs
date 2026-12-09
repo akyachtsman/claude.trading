@@ -911,3 +911,224 @@ test('layersOptionsRead reads today against the stock\'s own ring with its floor
   assert.deepEqual(Object.keys(o1.idx), ['^VIX9D', '^VVIX', '^SKEW']);
   assert.equal(o1.idx['^VIX9D'].length, 61);
 });
+
+// ── the three decks (redesign step 3, 2026-12-09) ────────────────────────────
+const demoScored = () => {
+  const d = loadData({ now: Date.parse('2026-12-09T02:00:00Z'), also: ['scripts/layers.js'] });
+  const input = d.buildDemoLayersInput(new Date(Date.parse('2026-12-09T02:00:00Z')));
+  return { d, input, sc: d.layersScore(input) };
+};
+
+test('layersHzBreakdown: the rows of a layer sum to its points, the layers to the horizon score, at every horizon for every demo stock', () => {
+  const { d, sc } = demoScored();
+  const R = d.LAYERS_RULES;
+  for (const st of sc.stocks) for (const h of R.horizons.order) {
+    const bd = d.layersHzBreakdown(st, sc, h);
+    assert.equal(bd.h, h); assert.equal(bd.score, st.hz[h].score); assert.equal(bd.tier, st.hz[h].tier); assert.equal(bd.n, sc.stocks.length);
+    assert.ok(bd.rank >= 1 && bd.rank <= sc.stocks.length);
+    let sum = 0;
+    for (const [name, L] of Object.entries(bd.layers)) {
+      const rows = L.rows.reduce((s, r) => s + r.pts, 0);
+      assert.ok(Math.abs(rows - L.pts) < 0.06, `${st.sym} ${h} ${name}: rows ${rows} vs ${L.pts}`);
+      sum += L.pts;
+    }
+    // each layer's points are rounded to a tenth, so the four can sit at most 0.2 from the exact score
+    assert.ok(Math.abs(sum - bd.score) <= 0.25, `${st.sym} ${h}: ${sum} vs ${bd.score}`);
+    // the weights are the horizon's, with the options share spread (the demo has no options lean to score)
+    const w = d.lyHzWeights(h, R, false);
+    assert.equal(bd.layers.stock.w, w.stock); assert.equal(bd.layers.options.w, 0); assert.deepEqual(J_(bd.layers.options.rows), []);
+    assert.equal(bd.haveOptions, false);
+    // G, H and K have no rows at 1 week and 1 month (ruling J); every stock layer ends with the rule row
+    const ks = bd.layers.stock.rows.map(r => r.k);
+    if (h === 'w1' || h === 'm1') assert.ok(!ks.some(k => 'GHK'.includes(k)), `${h} carries ${ks}`);
+    else assert.ok(['G', 'H', 'K'].every(k => ks.includes(k)));
+    assert.equal(ks[ks.length - 1], 'rule');
+    for (const r of bd.layers.stock.rows.concat(bd.layers.sector.rows, bd.layers.macro.rows)) {
+      assert.equal(typeof r.word, 'string'); assert.ok(r.word.length > 0 && r.word.length <= 12, r.word);   // one short label a row
+      assert.equal(r.text, r.label + ': ' + r.value);
+      assert.equal(r.pts, Math.round(r.pts * 10) / 10);
+    }
+  }
+});
+
+test('layersHzBreakdown, worked by hand on the demo\'s WMT at 1 week: 70% of the stock\'s 64.3% rides the 13-week line', () => {
+  const { d, sc } = demoScored();
+  const st = sc.stocks.find(s => s.sym === 'WMT');
+  const bd = d.layersHzBreakdown(st, sc, 'w1');
+  // weights at 1 week with the options' 30 spread: 45/70, 20/70, 5/70 of 100
+  assert.ok(Math.abs(bd.layers.stock.w - 4500 / 70) < 1e-9 && Math.abs(bd.layers.sector.w - 2000 / 70) < 1e-9 && Math.abs(bd.layers.macro.w - 500 / 70) < 1e-9);
+  // J's first comp is BUY 7 of its max 10 at 1 week: 64.29 × 70% × 7/10 = 31.5
+  const j = bd.layers.stock.rows.find(r => r.k === 'J' && r.i === 0);
+  assert.equal(j.word, 'Stochastic'); assert.equal(j.b - j.s, 7); assert.equal(j.pts, 31.5);
+  assert.equal(st.g.J.comps[0][0], j.label);
+  // the streak: I is BUY 4 of its max 6 at 10% weight: 64.29 × 10% × 4/6 = 4.3; the demo's WMT has 3 up → BUY 4? it reads 6.4: 6 of 6
+  const i = bd.layers.stock.rows.find(r => r.k === 'I');
+  assert.equal(i.word, 'Streak'); assert.equal(i.value, '3 up'); assert.equal(i.pts, Math.round(bd.layers.stock.w * 0.1 * (i.b - i.s) / d.LAYERS_RULES.max.I * 10) / 10);
+  // no rule 3 this week: 0 points, said in words
+  const rule = bd.layers.stock.rows[bd.layers.stock.rows.length - 1];
+  assert.deepEqual([rule.k, rule.word, rule.value, rule.pts], ['rule', 'Rule 3', 'No rule 3 signal this week', 0]);
+  // sector: E is a flat 2 each (0), F's breadth 0% of 5 is SELL-side? no: F breadth under 50% is BUY 6 (the crowd's way) → 28.57 × 6/15 = 11.4
+  const fb = bd.layers.sector.rows.find(r => r.k === 'F' && r.i === 0);
+  assert.equal(fb.word, 'Breadth'); assert.equal(fb.pts, Math.round(bd.layers.sector.w * (fb.b - fb.s) / 15 * 10) / 10);
+  assert.equal(bd.layers.sector.rows.find(r => r.k === 'E').pts, 0);
+  // macro: ten rows, A to D, in the letters' order with their one-word labels
+  assert.deepEqual(J_(bd.layers.macro.rows.map(r => r.word)), ['Oil', 'Dollar', 'World', 'World', 'Rates', 'Inflation', 'Jobs', 'Fear', 'Breadth', 'Mood']);
+  assert.equal(bd.score, 64.9); assert.equal(bd.tier, 2); assert.equal(bd.rank, 1);
+  assert.equal(bd.layers.stock.pts + bd.layers.sector.pts + bd.layers.macro.pts, 64.9);
+  // a stock that fired rule 3 carries the signal's points: 64.29 × 20% × ±1 = ±12.9
+  const fired = sc.stocks.find(s => (s.sig || []).some(g => g[0].startsWith('Rule 3')));
+  const r3 = d.layersHzBreakdown(fired, sc, 'w1').layers.stock.rows.pop();
+  assert.ok(/^Rule 3 (BUY|SELL) fired \d{4}-\d{2}-\d{2}$/.test(r3.value), r3.value);
+  assert.equal(Math.abs(r3.pts), 12.9);
+  assert.equal(r3.pts > 0, /BUY/.test(r3.value));
+});
+
+test('layersPicks: Likely and Lean on each side, the Likely best first and the Lean never better than a Likely, the toss-up unlisted', () => {
+  const { d, sc } = demoScored();
+  for (const h of d.LAYERS_RULES.horizons.order) {
+    const p = d.layersPicks(sc, h);
+    const score = s => s.hz[h].score;
+    for (const list of [p.up.likely, p.up.lean]) for (let i = 1; i < list.length; i++) assert.ok(score(list[i - 1]) >= score(list[i]));
+    for (const list of [p.down.likely, p.down.lean]) for (let i = 1; i < list.length; i++) assert.ok(score(list[i - 1]) <= score(list[i]));
+    if (p.up.likely.length && p.up.lean.length) assert.ok(score(p.up.likely[p.up.likely.length - 1]) >= score(p.up.lean[0]));
+    if (p.down.likely.length && p.down.lean.length) assert.ok(score(p.down.likely[p.down.likely.length - 1]) <= score(p.down.lean[0]));
+    assert.ok(p.up.likely.every(s => s.hz[h].tier === 2) && p.up.lean.every(s => s.hz[h].tier === 1));
+    assert.ok(p.down.likely.every(s => s.hz[h].tier === -2) && p.down.lean.every(s => s.hz[h].tier === -1));
+    const listed = p.up.likely.length + p.up.lean.length + p.down.likely.length + p.down.lean.length;
+    assert.equal(listed, sc.stocks.filter(s => s.hz[h].tier !== 0).length);
+  }
+  const p1 = d.layersPicks(sc, 'w1');
+  assert.deepEqual(J_(p1.up.likely.map(s => s.sym)), ['WMT', 'PEP']);
+  assert.deepEqual(J_(p1.down.likely.map(s => s.sym)), ['MSFT', 'JPM']);
+  assert.equal(p1.up.lean.length, 3); assert.equal(p1.down.lean.length, 3);
+});
+
+test('layersPickChips: the rows pulling the score the tier\'s way, largest first, each in a few words; never a row pulling against', () => {
+  const { d, sc } = demoScored();
+  const p = d.layersPicks(sc, 'w1');
+  const up = d.layersPickChips(p.up.likely[0], sc, 'w1');
+  assert.deepEqual(J_(up.map(c => [c.word, c.k, c.pts, c.short])), [['Stochastic', 'J', 31.5, '%K 12 ↑'], ['Breadth', 'F', 11.4, '0% above 50-day'], ['Relative', 'F', 7.6, '+0.11 pts vs S&P']]);
+  const down = d.layersPickChips(p.down.likely[0], sc, 'w1');
+  assert.ok(down.length === 3 && down.every(c => c.pts < 0));
+  assert.equal(down[0].short, '%K 94 ↓');
+  for (let i = 1; i < down.length; i++) assert.ok(Math.abs(down[i - 1].pts) >= Math.abs(down[i].pts));
+  assert.equal(d.layersPickChips(p.up.likely[0], sc, 'w1', 1).length, 1);
+  // every demo pick at every horizon: chips agree with the score's sign and name a reading the breakdown holds
+  for (const h of d.LAYERS_RULES.horizons.order) {
+    const ph = d.layersPicks(sc, h);
+    for (const st of ph.up.likely.concat(ph.up.lean, ph.down.likely, ph.down.lean)) {
+      const dir = st.hz[h].score >= 0 ? 1 : -1;
+      const rows = Object.values(d.layersHzBreakdown(st, sc, h).layers).flatMap(L => L.rows);
+      for (const c of d.layersPickChips(st, sc, h)) {
+        assert.ok(c.pts * dir > 0, `${st.sym} ${h} ${c.word} ${c.pts}`);
+        assert.ok(rows.some(r => r.k === c.k && r.pts === c.pts && r.word === c.word));
+        assert.ok(c.short && c.short.length <= 48 && !/\(/.test(c.short), c.short);
+      }
+    }
+  }
+});
+
+test('layersShortReading: each letter\'s reading in a few words, the direction kept, the parenthesis gone', () => {
+  const { d } = demoScored();
+  const s = (k, i, value, label) => d.layersShortReading({ k, i, value, label });
+  assert.equal(s('J', 0, '12, under 30 and rising (12 yesterday, 13 five sessions ago)'), '%K 12 ↑');
+  assert.equal(s('J', 1, '86, over 80, peaking, below its signal line (89)'), '%K 86 ↓');
+  assert.equal(s('J', 0, '50, between 30 and 80, flat'), '%K 50');
+  assert.equal(s('G', 0, 'crossed above within 5 sessions (+1.78%)'), 'crossed above +1.78%');
+  assert.equal(s('G', 1, 'below (−0.70%)'), 'below −0.70%');
+  assert.equal(s('H', 0, '1.42 times normal on an up day (+0.61%)'), '1.42× normal');
+  assert.equal(s('H', 1, '1 to 1.02 (selling heavier)'), 'selling heavier');
+  assert.equal(s('H', 2, '0.73 times normal, price up 2.26% over the five'), '0.73× normal');
+  assert.equal(s('I', 0, '3 up'), '3 up in a row');
+  assert.equal(s('I', 0, 'flat today'), 'flat today');
+  assert.equal(s('K', 0, '−5.68 points (lagged)'), '−5.68 pts, lagged');
+  assert.equal(s('E', 0, 'junk bonds against Treasuries +0.25% over 21 sessions (its way)', 'Sector driver: junk bonds beating Treasuries'), 'junk bonds beating Treasuries, its way');
+  assert.equal(s('E', 0, 'No single driver stood out for this sector; it earns a flat 2', 'Sector driver'), 'no single driver');
+  assert.equal(s('F', 0, '63% of 8'), '63% above 50-day');
+  assert.equal(s('F', 1, '−0.04 points (XLK −0.49%, S&P 500 −0.45%)'), '−0.04 pts vs S&P');
+  assert.equal(s('F', 2, '+0.06% (above)'), '+0.06% vs 50-day');
+  assert.equal(s('A', 0, '$68.31 against $74.55 (−8.37%)'), '−8.37% in 21 sessions');
+  assert.equal(s('B', 0, '+9.04% (above)'), '+9.04% vs 200-day');
+  assert.equal(s('B', 1, '+0.26% (above)'), '+0.26% vs 50-day');
+  assert.equal(s('C', 0, '3.06% against 3.25% (−0.19)'), '−0.19 in 21 sessions');
+  assert.equal(s('C', 1, '0.50% against 0.77% (cooling; through October)'), 'cooling');
+  assert.equal(s('C', 2, '4.4% against 4.3% (higher); payrolls +115,000 in October'), 'higher');
+  assert.equal(s('D', 0, '34.83 (34.81 five sessions ago)'), 'VIX 34.83');
+  assert.equal(s('D', 1, '67%'), '67% above 50-day');
+  assert.equal(s('D', 2, '46 (Neutral; 51 five sessions ago)'), '46 (Neutral)');
+  assert.equal(s('rule', 0, 'Rule 3 SELL fired 2026-12-08'), 'Rule 3 SELL');
+  assert.equal(s('rule', 0, 'No rule 3 signal this week'), 'no rule 3 signal');
+  assert.equal(s('Z', 0, 'something odd; more'), 'something odd');
+  assert.equal(s('J', 0, undefined), '');
+  // the one-word labels: one per comp of every letter, in the letter's own order
+  const { sc } = demoScored();
+  const st = sc.stocks[0];
+  for (const k of 'GHIJK') assert.equal(d.LAYERS_WORDS[k].length, st.g[k].comps.length, k);
+  for (const k of 'ABCD') assert.equal(d.LAYERS_WORDS[k].length, sc.outer[k].comps.length, k);
+  for (const k of 'EF') assert.equal(d.LAYERS_WORDS[k].length, sc.sectors[0][k].comps.length, k);
+  assert.equal(d.layersWord('J', 0), 'Stochastic'); assert.equal(d.layersWord('J', 9), d.LAYERS_NAMES.J); assert.equal(d.layersWord('?', 0), '?');
+});
+
+test('layersSectorRank: every sector once, by its E + F lean best first, the points its share of the horizon\'s sector weight, the stock counts adding up', () => {
+  const { d, sc } = demoScored();
+  for (const h of d.LAYERS_RULES.horizons.order) {
+    const r = d.layersSectorRank(sc, h);
+    assert.equal(r.length, 11);
+    assert.deepEqual(J_(r.map(x => x.i).sort((a, b) => a - b)), [...Array(11).keys()]);
+    for (let i = 1; i < r.length; i++) assert.ok(r[i - 1].lean > r[i].lean || (r[i - 1].lean === r[i].lean && r[i - 1].name < r[i].name));
+    assert.equal(r.reduce((s, x) => s + x.n, 0), sc.stocks.length);
+    const w = d.lyHzWeights(h, d.LAYERS_RULES, false);
+    for (const x of r) {
+      const s = sc.sectors[x.i];
+      assert.equal(x.lean, s.E.L + s.F.L - s.E.S - s.F.S);
+      assert.equal(x.pts, Math.round(w.sector * x.lean / 15 * 10) / 10);
+      assert.equal(x.name, s.name); assert.equal(x.fund, s.fund);
+      // the number the stock card's sector layer prints for a stock of that sector, to the rounding of its four rows
+      const st = sc.stocks.find(o => o.sec === x.i);
+      if (st) assert.ok(Math.abs(d.layersHzBreakdown(st, sc, h).layers.sector.pts - x.pts) <= 0.2);
+    }
+  }
+  const top = d.layersSectorRank(sc, 'w1')[0];
+  assert.deepEqual([top.name, top.fund, top.lean, top.pts, top.n], ['Consumer Staples', 'XLP', 10, 19, 5]);
+});
+
+test('layersOptionsMarket: the day\'s put/call over every stock read, the ten-session average from the rings, the heavy sides, the volatility indexes; null where nothing was read', () => {
+  const { d, input } = demoScored();
+  const T = '2026-12-08';
+  const mk = (sym, cv, pv, un, hist) => [sym, { sym, read: { cv, pv, un }, hist }];
+  const hist = (vol, pc) => Array.from({ length: 12 }, (_, i) => ({ d: '2026-11-' + String(10 + i).padStart(2, '0'), vol, pc }));
+  const opt = { asOf: T, stocks: new Map([
+    mk('A', 1000, 500, [{ t: 'C', pm: 300 }, { t: 'P', pm: 100 }], hist(3000, 0.5)),        // 3000 a day at 0.5: 2000 calls, 1000 puts
+    mk('B', 1000, 1500, [{ t: 'P', pm: 900 }], hist(2000, 1.0)),                                // 1000 calls, 1000 puts
+    mk('C', 0, 0, [], hist(1000, 3.0).concat([{ d: T, vol: 99999, pc: 9 }])),                   // today's own row is not history; 250 calls, 750 puts
+    ['D', { sym: 'D', missed: true, hist: hist(5000, 5) }],
+    ['E', { sym: 'E', read: null, hist: [] }],
+  ]), idx: { '^VIX9D': [{ d: '2026-12-05', v: 14 }, { d: T, v: 15.5 }], '^VVIX': [], '^SKEW': [{ d: T, v: 140.123 }] } };
+  const m = d.layersOptionsMarket(opt);
+  assert.equal(m.n, 3);
+  assert.equal(m.pc, 1);                 // 2000 puts over 2000 calls
+  assert.equal(m.pc10, 0.85);            // a day: (1000 + 1000 + 750) / (2000 + 1000 + 250) = 2750 / 3250
+  assert.equal(m.pcDays, 10);
+  assert.deepEqual([m.nM, m.pcM], [3, 1]);   // every read stock carries all ten sessions: the matched universe is all of them
+  assert.equal(m.callHeavy, 1); assert.equal(m.putHeavy, 1);
+  assert.equal(m.vix9d, 15.5); assert.equal(m.vvix, null); assert.equal(m.skew, 140.123);
+  // a stock new to the feed (no ring yet) is in today's ratio but never in the comparison (Codex P2, PR #392):
+  // 10,000 puts on 100 calls would otherwise read "puts heavier than usual" against a past it had no part in
+  const grown = { ...opt, stocks: new Map([...opt.stocks, mk('N', 100, 10000, [], [])]) };
+  const g = d.layersOptionsMarket(grown);
+  assert.deepEqual([g.n, g.pc, g.nM, g.pcM, g.pc10, g.pcDays], [4, 5.71, 3, 1, 0.85, 10]);   // (2000 + 10000) / (2000 + 100)
+  // a stock whose ring lacks one of the window's sessions is left out of the comparison too
+  const gap = { ...opt, stocks: new Map([...opt.stocks, mk('P', 100, 10000, [], hist(1000, 1).filter(h => h.d !== '2026-11-15'))]) };
+  assert.deepEqual([d.layersOptionsMarket(gap).nM, d.layersOptionsMarket(gap).pcM], [3, 1]);
+  // fewer than five days with volume: no average, the count said
+  const thin = { ...opt, stocks: new Map([mk('A', 10, 10, [], hist(100, 1).slice(0, 3))]) };
+  assert.deepEqual([d.layersOptionsMarket(thin).pc10, d.layersOptionsMarket(thin).pcDays, d.layersOptionsMarket(thin).pc, d.layersOptionsMarket(thin).pcM], [null, 3, 1, null]);
+  assert.equal(d.layersOptionsMarket({ asOf: T, stocks: new Map(), idx: {} }).pc, null);
+  assert.equal(d.layersOptionsMarket(null), null);
+  assert.equal(d.layersOptionsMarket({ asOf: T }), null);
+  // the demo
+  const dm = d.layersOptionsMarket(d.buildDemoOptions(input));
+  assert.equal(dm.n, input.stocks.length - 1);   // one stock MISSED
+  assert.ok(dm.pc > 0 && dm.pc10 > 0 && dm.pcDays === 10 && dm.nM === dm.n && dm.pcM === dm.pc && dm.callHeavy + dm.putHeavy <= dm.n);
+  assert.ok(dm.vix9d > 0 && dm.vvix > 0 && dm.skew > 100);
+});
