@@ -260,7 +260,10 @@ Asked back before building (both answers the owner's): Ask = **open + a daily ca
   while the dashboard was open, which is exactly when the owner is already at
   the desk and could type the question; the ruling was that a cron task's only
   value is waking itself at a set time and delivering a market summary. It ticks
-  **every 5 minutes** and the FUNCTION decides what is due, because pg_cron's
+  **every 5 minutes** (the pg_cron job `desk-cron-ask`, jobid 5, is **PAUSED since 2026-12-09**: owner "Yes to all"
+  on the dashboard review's E3 — `desk_ask_schedule` held no row and the job ran 288 idle times a day; paused with
+  `select cron.alter_job(job_id := 5, active := false)`, resumed with `active := true` once a ⏱ schedule is saved, and
+  until then a saved schedule does NOT fire) and the FUNCTION decides what is due, because pg_cron's
   clock is UTC and the roster's is **Pacific** — a fixed UTC line would drift an
   hour at every DST change and deliver the 8am summary at 7am for half the year.
   Due-ness is wall-clock, not elapsed-time, arithmetic (has the PT clock passed
