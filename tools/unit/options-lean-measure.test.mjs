@@ -124,6 +124,19 @@ test('the head of a TRUNCATED ring is not counted: a full ring lost the sessions
   assert.equal(mergeOptions([full, { asOf: dates70[30], stocks: new Map([['D', { sym: 'D', hist: flatRing(12, 19) }]]) }]).stocks.get('D').startVerified, false, 'a short ring starting later vouches for nothing');
 });
 
+test('a truncated stock still gives the day its skew: the median is over every stock read, as it was live (Codex P2, PR #395)', () => {
+  // E (verified, skew 0) beside F and G (full rings from session 10, skew 10): live, the median on sessions 10–19 was 10 and
+  // E's skew read BUY 3 (10 under the median); the record must not drop F and G from the median while it drops their Flow
+  const skewRing = (from, n, skew) => flatRing(from, n).map(h => ({ ...h, skew }));
+  const inp = { ...input70, stocks: ['E', 'F', 'G'].map(sym => ({ sym, bars: series70(i => 100 * 1.01 ** i) })) };
+  const o = { asOf: dates70[69], stocks: new Map([['E', { sym: 'E', hist: skewRing(0, 59, 0) }], ['F', { sym: 'F', hist: skewRing(10, 60, 10) }], ['G', { sym: 'G', hist: skewRing(10, 60, 10) }]]) };
+  const rec = measureOptionsLean(inp, o, rules);
+  assert.equal(rec.truncated, 20, 'F and G: ten sessions each');
+  assert.equal(rec.per.m1.rows.skew.buy.n, 39, 'E on sessions 10–48 (a 21-session forward price), the ten F/G-truncated sessions included');
+  assert.equal(rec.per.m1.rows.skew.sell.n, 0);
+  assert.ok(rec.per.m1.up.n >= 39);
+});
+
 test('mergeOptions: rings from several saved bodies are one record, the newest body winning a session', () => {
   const a = { asOf: dates[20], stocks: new Map([['A', { sym: 'A', hist: dates.slice(0, 21).map(d => ({ d, pc: 1, vol: 1 })) }], ['Z', { sym: 'Z', missed: true, hist: [{ d: dates[3], pc: 7, vol: 1 }] }]]) };
   const b = { asOf: dates[30], stocks: new Map([['A', { sym: 'A', hist: dates.slice(10, 31).map(d => ({ d, pc: 2, vol: 1 })) }]]) };

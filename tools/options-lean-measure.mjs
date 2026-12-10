@@ -24,7 +24,8 @@
    the live reader used, so rebuilding them would read a put/call with no average (the level alone) where the card read it
    against ten sessions — a lean that never showed. A stock's first `LY_OPT_WINDOW` ring sessions are therefore counted
    only where its merged ring starts where the FEED's did — some saved body holds that stock's ring short of the cap,
-   starting on that same session — and skipped otherwise (`truncated`, said in the output; Codex P2, PR #395). Saving a
+   starting on that same session — and skipped otherwise (`truncated`, said in the output; Codex P2, PR #395), though its
+   skew that day still enters the day's median, as it did live. Saving a
    body within the first 60 sessions of the feed, and then one every few weeks, keeps every session countable.
 
    Output: the record as text (one table per horizon) or, with --json, the whole object. Exit 0; 1 on bad arguments or a
@@ -119,14 +120,16 @@ export function measureOptionsLean(input, opt, rules, opts = {}) {
     for (const [sym, row] of opt.stocks) {
       if (!src.has(sym)) continue;                         // SPY and QQQ ride along in the feed; only scored stocks are measured
       const x = rules.layersOptionsReadAt(row.hist, d);
-      if (!x) continue;
-      if (x.days < W && !verified.get(sym)) { truncated++; continue; }   // the head of a truncated ring: a window the live reader had and this one has not
-      reads.push([sym, x]);
+      if (x) reads.push([sym, x]);
     }
     if (!reads.length) continue;
+    // the day's median skew is over EVERY stock read that session, as the live layersOptionsApply took it — a stock at the
+    // head of a truncated ring has its skew that day even though its Flow window is gone (Codex P2, PR #395)
     const med = rules.lyMedian(reads.map(([, x]) => x.skew));
+    const kept = reads.filter(([sym, x]) => { if (x.days < W && !verified.get(sym)) { truncated++; return false; } return true; });   // the head of a truncated ring: a window the live reader had and this one has not
+    if (!kept.length) continue;
     let any = false;
-    for (const [sym, x] of reads) {
+    for (const [sym, x] of kept) {
       const rows = rules.layersOptionsRows(x, med, R);
       for (const h of H.order) {
         const j = i + H.sessions[h];
@@ -143,7 +146,7 @@ export function measureOptionsLean(input, opt, rules, opts = {}) {
         for (const r of rows) { if (r.b > r.s) take(P.rows[r.k].buy, ex, true); else if (r.s > r.b) take(P.rows[r.k].sell, ex, false); }
       }
     }
-    if (any) { stocksRead = Math.max(stocksRead, reads.length); if (!first) first = d; last = d; }
+    if (any) { stocksRead = Math.max(stocksRead, kept.length); if (!first) first = d; last = d; }
   }
   return { asOf: opt.asOf, version: R.version, bodies: opt.bodies || [opt.asOf], from: first, to: last, sessions: days.length, stocksRead, cases, ringOld, truncated, floors: { minCases: H.measure.minCases, minBeat: H.measure.minBeat }, per };
 }
