@@ -22,10 +22,11 @@
 
    A ring is capped (`RING`, desk-options' HIST_KEEP): once full, its first entries have LOST the sessions before them that
    the live reader used, so rebuilding them would read a put/call with no average (the level alone) where the card read it
-   against ten sessions — a lean that never showed. A stock's first `LY_OPT_WINDOW` ring sessions are therefore counted
-   only where its merged ring starts where the FEED's did — some saved body holds that stock's ring short of the cap,
-   starting on that same session — and skipped otherwise (`truncated`, said in the output; Codex P2, PR #395), though its
-   skew that day still enters the day's median, as it did live. A stock the scorer left out on a session (`layersEligibleAt`:
+   against ten sessions — a lean that never showed; and two saved rings with a gap between them would hand the reader the
+   older ring's entries as the window of the first sessions after the gap. A session is therefore counted only where some
+   SAVED ring holds it with its window intact (`ringOk`: every session of a ring short of the cap, and of a full ring those
+   with ten entries before them in that ring) and skipped otherwise (`truncated`, said in the output; Codex P2 ×2, PR #395),
+   though its skew that day still enters the day's median, as it did live. A stock the scorer left out on a session (`layersEligibleAt`:
    under 120 priced sessions yet, no price that day) had no reading on the card and is left out here too (`unscored`). Saving a
    body within the first 60 sessions of the feed, and then one every few weeks, keeps every session countable.
 
@@ -47,7 +48,7 @@ export function loadRules() {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'scripts/config.js'), 'utf8'), ctx, { filename: 'config.js' });
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'scripts/data.js'), 'utf8'), ctx, { filename: 'data.js' });
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'scripts/layers.js'), 'utf8') +
-    '\n;globalThis.__rules = { LAYERS_RULES, LAYERS_SECTORS, LY_OPT_WINDOW, layersEligibleAt, layersDecode, layersOptionsDecode, layersOptionsReadAt, layersOptionsRows, layersOptionsLean, lyMedian, lyPct, layersScore, buildDemoLayersInput, buildDemoOptions };',
+    '\n;globalThis.__rules = { LAYERS_RULES, LAYERS_SECTORS, LY_OPT_WINDOW, lyPcX, layersEligibleAt, layersDecode, layersOptionsDecode, layersOptionsReadAt, layersOptionsRows, layersOptionsLean, lyMedian, lyPct, layersScore, buildDemoLayersInput, buildDemoOptions };',
     ctx, { filename: 'layers.js' });
   return ctx.__rules;
 }
@@ -63,26 +64,31 @@ export function readBody(file) {
    ring with this many entries may have lost the sessions before its first one. */
 export const RING = 60;
 
+/* The sessions of ONE saved ring whose window the live reader had: every session of a ring short of the cap (the feed
+   held nothing before its first entry — a new stock's ring, or the feed's own start), and of a full ring only those with
+   `LY_OPT_WINDOW` entries before them in THAT ring (its first entries have lost the sessions they were read against). A
+   session is countable only through a saved ring that holds it this way: merged rings may put older entries before a
+   gap, and the reader would take them for the window (Codex P2 ×2, PR #395). */
+export function ringOk(hist, W) {
+  const ds = (hist || []).filter(h => h && h.d).map(h => h.d).sort();
+  return new Set(ds.length < RING ? ds : ds.slice(W));
+}
+
 /* Several options bodies into one: each stock's ring is the union of its rings, the newest body's entry winning a
-   session; a stock MISSED on one body keeps the other bodies' rings. `startVerified` says the merged ring starts where
-   the feed's did: some body held that stock's ring short of the cap, beginning on that same session. Takes decoded bodies
-   (layersOptionsDecode's shape). */
-export function mergeOptions(bodies) {
+   session; a stock MISSED on one body keeps the other bodies' rings; `ok` is the set of sessions some saved ring holds with
+   its window intact (ringOk). Takes decoded bodies (layersOptionsDecode's shape). */
+export function mergeOptions(bodies, W = 10) {
   const sorted = bodies.filter(Boolean).slice().sort((a, b) => String(a.asOf).localeCompare(String(b.asOf)));
   if (!sorted.length) return null;
   const stocks = new Map();
   for (const b of sorted) for (const [sym, row] of b.stocks) {
-    const cur = stocks.get(sym) || { sym, hist: new Map(), starts: new Set() };
-    const ring = (row.hist || []).filter(h => h && h.d);
-    for (const h of ring) cur.hist.set(h.d, h);
-    if (ring.length && ring.length < RING) cur.starts.add(ring.map(h => h.d).sort()[0]);
+    const cur = stocks.get(sym) || { sym, hist: new Map(), ok: new Set() };
+    for (const h of (row.hist || []).filter(h => h && h.d)) cur.hist.set(h.d, h);
+    for (const d of ringOk(row.hist, W)) cur.ok.add(d);
     stocks.set(sym, cur);
   }
   const out = new Map();
-  for (const [sym, s] of stocks) {
-    const hist = [...s.hist.values()].sort((a, b) => a.d.localeCompare(b.d));
-    out.set(sym, { sym, hist, startVerified: hist.length > 0 && s.starts.has(hist[0].d) });
-  }
+  for (const [sym, s] of stocks) out.set(sym, { sym, hist: [...s.hist.values()].sort((a, b) => a.d.localeCompare(b.d)), ok: s.ok });
   return { asOf: sorted[sorted.length - 1].asOf, stocks: out, bodies: sorted.map(b => b.asOf) };
 }
 
@@ -113,8 +119,8 @@ export function measureOptionsLean(input, opt, rules, opts = {}) {
   const sessions = new Set();
   for (const row of opt.stocks.values()) for (const h of row.hist || []) if (h && h.d && idx.has(h.d) && (!opt.asOf || h.d <= opt.asOf)) sessions.add(h.d);
   const days = [...sessions].sort();
-  const W = rules.LY_OPT_WINDOW, verified = new Map();   // a ring not merged (one body) starts where the feed did only if it is short of the cap
-  for (const [sym, row] of opt.stocks) verified.set(sym, row.startVerified != null ? row.startVerified === true : (row.hist || []).length < RING);
+  const W = rules.LY_OPT_WINDOW, okAt = new Map();   // the sessions each stock can be read on with its window intact (an unmerged body: its one ring)
+  for (const [sym, row] of opt.stocks) okAt.set(sym, row.ok instanceof Set ? row.ok : ringOk(row.hist, W));
   let cases = 0, ringOld = 0, truncated = 0, unscored = 0, stocksRead = 0, first = null, last = null;
   for (const d of days) {
     const i = idx.get(d), reads = [];
@@ -130,7 +136,7 @@ export function measureOptionsLean(input, opt, rules, opts = {}) {
     // the day's median skew is over EVERY stock read that session, as the live layersOptionsApply took it — a stock at the
     // head of a truncated ring has its skew that day even though its Flow window is gone (Codex P2, PR #395)
     const med = rules.lyMedian(reads.map(([, x]) => x.skew));
-    const kept = reads.filter(([sym, x]) => { if (x.days < W && !verified.get(sym)) { truncated++; return false; } return true; });   // the head of a truncated ring: a window the live reader had and this one has not
+    const kept = reads.filter(([sym]) => { if (!okAt.get(sym).has(d)) { truncated++; return false; } return true; });   // the head of a truncated ring, or the first sessions after a gap between saved rings: a window the live reader had and this one has not
     if (!kept.length) continue;
     let any = false;
     for (const [sym, x] of kept) {

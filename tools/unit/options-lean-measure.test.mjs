@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { loadRules, measureOptionsLean, mergeOptions, leanWord, report, parseArgs, readBody, RING } from '../options-lean-measure.mjs';
+import { loadRules, measureOptionsLean, mergeOptions, ringOk, leanWord, report, parseArgs, readBody, RING } from '../options-lean-measure.mjs';
 import { readFileSync } from 'node:fs';
 
 const TOOL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../options-lean-measure.mjs');
@@ -122,10 +122,32 @@ test('the head of a TRUNCATED ring is not counted: a full ring lost the sessions
   // merged with an OLDER body whose short ring starts on the same session, the full ring's start is verified and all count
   const older = { asOf: dates70[20], stocks: new Map([['D', { sym: 'D', hist: flatRing(10, 11) }]]) };
   const m = mergeOptions([full, older]);
-  assert.equal(m.stocks.get('D').startVerified, true);
+  assert.equal(m.stocks.get('D').ok.size, 60, 'every session of the merged ring has its window in one saved ring or the other');
   assert.equal(measureOptionsLean(input70, m, rules).truncated, 0);
-  assert.equal(mergeOptions([full]).stocks.get('D').startVerified, false, 'a full ring alone cannot vouch for its start');
-  assert.equal(mergeOptions([full, { asOf: dates70[30], stocks: new Map([['D', { sym: 'D', hist: flatRing(12, 19) }]]) }]).stocks.get('D').startVerified, false, 'a short ring starting later vouches for nothing');
+  assert.equal(mergeOptions([full]).stocks.get('D').ok.size, 50, 'a full ring alone cannot vouch for its first ten sessions');
+  const later = mergeOptions([full, { asOf: dates70[30], stocks: new Map([['D', { sym: 'D', hist: flatRing(12, 19) }]]) }]);
+  assert.deepEqual([...later.stocks.get('D').ok].sort().slice(0, 3), [dates70[12], dates70[13], dates70[14]], 'a short ring starting later vouches for its own sessions, not for the two before it');
+  assert.equal(measureOptionsLean(input70, later, rules).truncated, 2);
+  // ringOk itself: a short ring whole, a full ring from its eleventh entry
+  assert.equal(ringOk(flatRing(0, 59), 10).size, 59); assert.deepEqual([...ringOk(flatRing(0, 60), 10)][0], dates70[10]); assert.equal(ringOk([], 10).size, 0);
+});
+
+test('a GAP between saved rings: the first sessions after it have no window either, and are not counted (Codex P2, PR #395)', () => {
+  // the feed ran all along; the saved bodies are sessions 0–20 (put/call 1.0) and 60–119 (0.30, a full ring). Merged, the
+  // reader would take sessions 11–20 as the window before session 60 and read 0.30 against 1.0: Flow BUY 4, never shown
+  const dates130 = Array.from({ length: 130 }, (_, i) => { const t = new Date(Date.UTC(2026, 5, 1)); t.setUTCDate(t.getUTCDate() + i); return t.toISOString().slice(0, 10); });
+  const PRE130 = warm(dates130[0], 120), mk = f => ({ t: [...PRE130, ...dates130], c: [...PRE130.map(() => 100), ...dates130.map((_, i) => f(i))], a: [...PRE130.map(() => 100), ...dates130.map((_, i) => f(i))] });
+  const inp = { asOf: dates130[129], market: { spy: mk(() => 100) }, stocks: [{ sym: 'K', sector: SEC, bars: mk(i => 100 * 1.01 ** i) }] };
+  const ring = (from, n, pc) => dates130.slice(from, from + n).map(d => ({ d, pc, iv: 0.3, vol: 10000, skew: 0, uc: 0, up: 0, uca: 0, upa: 0 }));
+  const a = { asOf: dates130[20], stocks: new Map([['K', { sym: 'K', hist: ring(0, 21, 1.0) }]]) };
+  const b = { asOf: dates130[119], stocks: new Map([['K', { sym: 'K', hist: ring(60, 60, 0.3) }]]) };
+  const rec = measureOptionsLean(inp, mergeOptions([a, b]), rules);
+  assert.equal(rec.truncated, 10, 'sessions 60–69');
+  assert.equal(rec.per.w1.rows.flow.buy.n, 0, 'no session reads 0.30 against the older ring\'s 1.0');
+  assert.equal(rec.per.w1.flat.n, 21 + 50, 'sessions 0–20 and 70–119, every one with a 5-session forward price');
+  // the same two rings in ONE merged ring handed to the reader directly would have read it: the guard is the saved rings' windows
+  const naive = { asOf: dates130[119], stocks: new Map([['K', { sym: 'K', hist: [...ring(0, 21, 1.0), ...ring(60, 60, 0.3)], ok: new Set(dates130) }]]) };
+  assert.ok(measureOptionsLean(inp, naive, rules).per.w1.rows.flow.buy.n > 0);
 });
 
 test('a truncated stock still gives the day its skew: the median is over every stock read, as it was live (Codex P2, PR #395)', () => {
@@ -171,7 +193,7 @@ test('mergeOptions: rings from several saved bodies are one record, the newest b
   assert.equal(A.length, 31); assert.equal(A[0].d, dates[0]); assert.equal(A[30].d, dates[30]);
   assert.equal(A[15].pc, 2, 'the newer body\'s entry wins a shared session'); assert.equal(A[5].pc, 1);
   assert.equal(m.stocks.get('Z').hist.length, 1, 'a MISSED stock keeps its ring');
-  assert.equal(m.stocks.get('A').startVerified, true); assert.equal(m.stocks.get('Z').startVerified, true);
+  assert.equal(m.stocks.get('A').ok.size, 31); assert.equal(m.stocks.get('Z').ok.size, 1);
   assert.equal(mergeOptions([]), null);
 });
 

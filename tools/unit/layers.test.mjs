@@ -1170,6 +1170,14 @@ test('layersOptionsRows: Flow against the stock\'s own average, the level alone 
   assert.equal(pts(flow({ pc: 0.5, pc10: null, pcN: 4, pcX: null, volX: null })), 0);
   // no call volume: no ratio
   const none = flow({ pc: null, pcX: null, volX: null }); assert.equal(pts(none), 0); assert.match(none.value, /no call volume traded: not read/);
+  // an average of exactly zero is a fact, not missing history (Codex P2, PR #395): puts today against none then = far SELL
+  const zero = flow({ pc: 0.1, pc10: 0, pcN: 10, pcX: Infinity, volX: 1 });
+  assert.equal(pts(zero), -4); assert.match(zero.value, /put\/call 0\.10 against a 10-session average of 0\.00 \(no puts traded in those sessions\): more puts than usual/);
+  assert.equal(pts(flow({ pc: 0, pc10: 0, pcN: 10, pcX: 1, volX: 1 })), 0);
+  assert.deepEqual([d.lyPcX(0.1, 0), d.lyPcX(0, 0), d.lyPcX(0.42, 0.7), d.lyPcX(null, 0.5), d.lyPcX(0.5, null)], [Infinity, 1, 0.6, null, null]);
+  const noPuts = Array.from({ length: 11 }, (_, i) => ({ d: '2026-11-' + String(1 + i).padStart(2, '0'), pc: i < 10 ? 0 : 0.1, iv: 0.3, vol: 10000, skew: 0, uc: 0, up: 0, uca: 0, upa: 0 }));
+  const zAt = d.layersOptionsReadAt(noPuts, '2026-11-11'), zLive = d.layersOptionsRead({ sym: 'X', read: { cv: 10000, pv: 1000, un: [], iv: 0.3, skew: 0 }, hist: noPuts }, '2026-11-11');
+  assert.deepEqual([zAt.pc10, zAt.pcN, zAt.pcX, zLive.pcX], [0, 10, Infinity, Infinity]);
 });
 
 test('layersOptionsRows: Unusual needs one side at twice the other, 3 with a strike bought at or above the mid, else 2', () => {

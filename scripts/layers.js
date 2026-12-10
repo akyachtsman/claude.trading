@@ -840,6 +840,10 @@ function layersOptionsDecode(p) {
    least twenty). Pure; null for anything unknown. `LY_OPT_WINDOW` is the window, read by the ring reader below and by the
    record's tool (a ring whose start is not the feed's own cannot rebuild its first window; Codex P2, PR #395). */
 const LY_OPT_WINDOW = 10;
+/* Today's put/call against its average: null only where one of the two is UNKNOWN. An average of exactly zero is an
+   established fact (ten sessions with calls and not one put), not missing history: any puts today are then more than usual
+   (Infinity, Flow's far SELL), none again is about usual (1) (Codex P2, PR #395). */
+const lyPcX = (pc, pc10) => pc == null || pc10 == null ? null : pc10 > 0 ? Math.round(pc / pc10 * 100) / 100 : pc > 0 ? Infinity : 1;
 function layersOptionsRead(row, asOf) {
   if (!row || row.missed || !row.read) return null;
   const r = row.read, past = (row.hist || []).filter(h => h.d < asOf), last10 = past.slice(-LY_OPT_WINDOW);
@@ -852,7 +856,7 @@ function layersOptionsRead(row, asOf) {
   const ivs = past.map(h => h.iv).filter(Number.isFinite);
   const ivPct = r.iv != null && ivs.length >= 20 ? Math.round(ivs.filter(v => v <= r.iv).length / ivs.length * 100) : null;
   const u = layersUnusualSums(r.un);
-  return { pc, pc10: pc10 == null ? null : r2(pc10), pcN: pcs.length, pcX: pc != null && pc10 ? r2(pc / pc10) : null, cv: r.cv, pv: r.pv, vol, vol10: vol10 == null ? null : Math.round(vol10),
+  return { pc, pc10: pc10 == null ? null : r2(pc10), pcN: pcs.length, pcX: lyPcX(pc, pc10), cv: r.cv, pv: r.pv, vol, vol10: vol10 == null ? null : Math.round(vol10),
     volN: vols.length, volX: vol10 ? r2(vol / vol10) : null, iv: r.iv, ivPct, ivM: r.ivM, skew: r.skew, move: r.move, moveExp: r.moveExp, moveDays: r.moveDays,
     cp: r.cp, pp: r.pp, un: r.un, exps: r.exps, n: r.n, days: past.length, uc: u.uc, up: u.up, uca: u.uca, upa: u.upa };
 }
@@ -876,7 +880,7 @@ function layersOptionsReadAt(hist, d) {
      average, so the same here, or a ratio near a Flow cut-off reads a different row than the card showed (Codex P2,
      PR #395; a four-decimal value within 0.00005 of a half-cent can still round the other way, accepted) */
   const pc = Number.isFinite(at.pc) ? r2(at.pc) : null, vol = Number.isFinite(at.vol) ? at.vol : null;
-  return { d, pc, pc10: pc10 == null ? null : r2(pc10), pcN: pcs.length, pcX: pc != null && pc10 ? r2(pc / pc10) : null, vol, vol10: vol10 == null ? null : Math.round(vol10),
+  return { d, pc, pc10: pc10 == null ? null : r2(pc10), pcN: pcs.length, pcX: lyPcX(pc, pc10), vol, vol10: vol10 == null ? null : Math.round(vol10),
     volN: vols.length, volX: vol != null && vol10 ? r2(vol / vol10) : null, skew: Number.isFinite(at.skew) ? at.skew : null, days: past.length,
     uc: at.uc || 0, up: at.up || 0, uca: at.uca || 0, upa: at.upa || 0, ringOld: !Number.isFinite(at.skew) && at.uc == null };
 }
@@ -897,7 +901,9 @@ function layersOptionsRows(x, medSkew, R = LAYERS_RULES) {
   } else {
     const q = x.pcX;
     if (q <= F.ratio[0]) fb = 4; else if (q <= F.ratio[1]) fb = 2; else if (q < F.ratio[2]) { /* about usual */ } else if (q < F.ratio[3]) fs = 2; else fs = 4;
-    fv = 'put/call ' + r2(x.pc) + ', ' + r2(q) + '× its 10-session average of ' + r2(x.pc10) + (q <= F.ratio[1] ? ' (far fewer puts than usual)' : q >= F.ratio[2] ? ' (more puts than usual)' : ' (about usual)');
+    fv = Number.isFinite(q)
+      ? 'put/call ' + r2(x.pc) + ', ' + r2(q) + '× its 10-session average of ' + r2(x.pc10) + (q <= F.ratio[1] ? ' (far fewer puts than usual)' : q >= F.ratio[2] ? ' (more puts than usual)' : ' (about usual)')
+      : 'put/call ' + r2(x.pc) + ' against a 10-session average of 0.00 (no puts traded in those sessions): more puts than usual';
   }
   const rows = [row('flow', 'Flow', 'Put/call against its own average', fv, fb, fs)];
   const uc = x.uc || 0, up = x.up || 0, un = (x.un || []).length || (uc || up ? '' : 0);

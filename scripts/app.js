@@ -11288,7 +11288,9 @@ function lyOptionsBlock(st) {
   /* the average is of the sessions in the ten-session window that HAVE the reading, and says how many (Codex P2, PR #391) */
   const past = n => n + ' of its last ' + Math.min(10, o.days) + ' sessions';
   lyOptRow(b, 'Put/call', o.pc == null ? '—' : o.pc.toFixed(2),
-    o.pc10 == null ? 'by volume; no average yet (' + o.pcN + ' past session' + (o.pcN === 1 ? '' : 's') + ' with a ratio, of ' + o.days + ')' : 'by volume · ' + lyOptX(o.pcX) + ' the ' + o.pc10.toFixed(2) + ' average of ' + past(o.pcN));
+    o.pc10 == null ? 'by volume; no average yet (' + o.pcN + ' past session' + (o.pcN === 1 ? '' : 's') + ' with a ratio, of ' + o.days + ')'
+      : o.pc10 === 0 ? 'by volume; not one put traded in ' + past(o.pcN) + (o.pc > 0 ? ', so more puts than usual' : '')   /* a zero average is a fact (Codex P2, PR #395) */
+      : 'by volume · ' + lyOptX(o.pcX) + ' the ' + o.pc10.toFixed(2) + ' average of ' + past(o.pcN));
   lyOptRow(b, 'Volume', lyOptK(o.vol) + ' contracts', 'calls ' + lyOptK(row.read.cv) + ' · puts ' + lyOptK(row.read.pv) + (o.vol10 == null ? '' : ' · ' + lyOptX(o.volX) + ' the ' + lyOptK(o.vol10) + ' average of ' + past(o.volN)));
   lyOptRow(b, 'Expected move', o.move == null ? '—' : '±' + o.move.toFixed(1) + '%',
     o.move == null ? 'no at-the-money straddle to read' : 'by ' + lyDay(o.moveExp) + (o.moveDays != null ? ' (' + o.moveDays + ' days)' : '') + ', the at-the-money straddle\'s price');
