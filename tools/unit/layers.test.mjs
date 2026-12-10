@@ -23,7 +23,7 @@ const J_ = (x) => JSON.parse(JSON.stringify(x));   /* arrays made inside the pag
 test('the letter maxima add up to 100 a side, and the table is frozen', () => {
   const d = load();
   const R = d.LAYERS_RULES;
-  assert.equal(R.version, 'v21');
+  assert.equal(R.version, 'v22');
   assert.equal(Object.values(R.max).reduce((a, b) => a + b, 0), 100);
   assert.ok(Object.isFrozen(R));
   assert.deepEqual([...d.LAYERS_LETTERS].join(''), 'ABCDEFGHIJK');
@@ -51,7 +51,7 @@ test('no hold-back (ruling I, 2026-12-09): the verdict is the lean itself whatev
 test('horizon rules: the letter split sums to 100 per horizon, G/H/K are zero at 1W and 1M, the layer weights sum to 100', () => {
   const d = load();
   const H = d.LAYERS_RULES.horizons;
-  assert.equal(d.LAYERS_RULES.version, 'v21');
+  assert.equal(d.LAYERS_RULES.version, 'v22');
   assert.deepEqual(J_(H.order), ['w1', 'm1', 'm3', 'm6']);
   assert.deepEqual(J_(H.sessions), { w1: 5, m1: 21, m3: 63, m6: 126 });
   for (const h of H.order) {
@@ -169,7 +169,7 @@ test('layersTierMeasure counts cases, hits and excess over SPY per horizon and t
   const d = load();
   const inp = d.buildDemoLayersInput(new d.Date());
   const m = d.layersTierMeasure(inp, d.LAYERS_RULES, { stride: 60 });
-  assert.equal(m.version, 'v21'); assert.equal(m.stride, 60);
+  assert.equal(m.version, 'v22'); assert.equal(m.stride, 60);
   assert.ok(m.cuts >= 3 && m.from === inp.market.spy.t[120] && m.to < '2026-11-13', JSON.stringify([m.cuts, m.from, m.to]));
   for (const h of ['w1', 'm1', 'm3', 'm6']) {
     const cells = m.per[h], total = [-2, -1, 0, 1, 2].reduce((s, t) => s + cells[t].n, 0);
@@ -1131,4 +1131,206 @@ test('layersOptionsMarket: the day\'s put/call over every stock read, the ten-se
   assert.equal(dm.n, input.stocks.length - 1);   // one stock MISSED
   assert.ok(dm.pc > 0 && dm.pc10 > 0 && dm.pcDays === 10 && dm.nM === dm.n && dm.pcM === dm.pc && dm.callHeavy + dm.putHeavy <= dm.n);
   assert.ok(dm.vix9d > 0 && dm.vvix > 0 && dm.skew > 100);
+});
+
+// ── the options lean in SHADOW (ruling M, 2026-12-09; rules v22) ─────────────
+test('LAYERS_RULES.horizons.options: shadow is on, every horizon\'s split sums to 100, the layer weights are untouched', () => {
+  const { d } = demoScored();
+  const O = d.LAYERS_RULES.horizons.options, H = d.LAYERS_RULES.horizons;
+  assert.equal(O.shadow, true);
+  for (const h of H.order) assert.equal(O.split[h].flow + O.split[h].unusual + O.split[h].skew, 100, h);
+  assert.deepEqual(J_(O.split.w1), { flow: 40, unusual: 35, skew: 25 });
+  assert.deepEqual(J_(O.split.m1), { flow: 30, unusual: 20, skew: 50 });
+  assert.deepEqual(J_(O.split.m3), { flow: 0, unusual: 0, skew: 100 });
+  assert.deepEqual(J_(O.split.m6), J_(O.split.m3));
+  assert.deepEqual(J_(O.max), { flow: 4, unusual: 3, skew: 3 });
+  assert.deepEqual([H.layers.w1.options, H.layers.m1.options, H.layers.m3.options, H.layers.m6.options], [30, 20, 10, 5]);
+  assert.equal(d.LAYERS_RULES.version, 'v22');
+});
+
+test('layersOptionsRows: Flow against the stock\'s own average, the level alone while it has none, a thin day not read', () => {
+  const { d } = demoScored();
+  const base = { pc: 0.8, pc10: 1.0, pcN: 10, pcX: 0.8, volX: 1.2, uc: 0, up: 0, uca: 0, upa: 0, un: [], skew: null };
+  const flow = x => d.layersOptionsRows({ ...base, ...x }, 2)[0];
+  const pts = r => r.b - r.s;
+  assert.equal(flow({}).word, 'Flow'); assert.equal(flow({}).k, 'flow'); assert.equal(flow({}).max, 4);
+  assert.equal(pts(flow({ pcX: 0.6 })), 4); assert.equal(pts(flow({ pcX: 0.61 })), 2); assert.equal(pts(flow({ pcX: 0.8 })), 2);
+  assert.equal(pts(flow({ pcX: 0.81 })), 0); assert.equal(pts(flow({ pcX: 1.24 })), 0);
+  assert.equal(pts(flow({ pcX: 1.25 })), -2); assert.equal(pts(flow({ pcX: 1.64 })), -2); assert.equal(pts(flow({ pcX: 1.65 })), -4);
+  assert.match(flow({ pcX: 0.5 }).value, /put\/call 0\.80, 0\.50× its 10-session average of 1\.00 \(far fewer puts than usual\)/);
+  assert.match(flow({ pcX: 1.7 }).value, /more puts than usual/); assert.match(flow({ pcX: 1.0 }).value, /about usual/);
+  // a thin day (under half its usual volume) is not read, whatever the ratio
+  const thin = flow({ pcX: 0.5, volX: 0.49 }); assert.equal(pts(thin), 0); assert.match(thin.value, /thin day \(0\.49× its usual volume\): not read/);
+  assert.equal(pts(flow({ pcX: 0.5, volX: 0.5 })), 4);
+  // no ten-session average yet: the level alone, under 0.50 BUY 2, at or over 2.00 SELL 2, between nothing
+  const lvl = flow({ pc: 0.4, pc10: null, pcN: 3, pcX: null, volX: null });
+  assert.equal(pts(lvl), 2); assert.match(lvl.value, /put\/call 0\.40, no 10-session average yet \(3 of 5 sessions\): the level alone/);
+  assert.equal(pts(flow({ pc: 2.0, pc10: null, pcN: 0, pcX: null, volX: null })), -2);
+  assert.equal(pts(flow({ pc: 1.99, pc10: null, pcN: 4, pcX: null, volX: null })), 0);
+  assert.equal(pts(flow({ pc: 0.5, pc10: null, pcN: 4, pcX: null, volX: null })), 0);
+  // no call volume: no ratio
+  const none = flow({ pc: null, pcX: null, volX: null }); assert.equal(pts(none), 0); assert.match(none.value, /no call volume traded: not read/);
+  // an average of exactly zero is a fact, not missing history (Codex P2, PR #395): puts today against none then = far SELL
+  const zero = flow({ pc: 0.1, pc10: 0, pcN: 10, pcX: Infinity, volX: 1 });
+  assert.equal(pts(zero), -4); assert.match(zero.value, /put\/call 0\.10 against a 10-session average of 0\.00 \(no puts traded in those sessions\): more puts than usual/);
+  assert.equal(pts(flow({ pc: 0, pc10: 0, pcN: 10, pcX: 1, volX: 1 })), 0);
+  assert.deepEqual([d.lyPcX(0.1, 0), d.lyPcX(0, 0), d.lyPcX(0.42, 0.7), d.lyPcX(null, 0.5), d.lyPcX(0.5, null)], [Infinity, 1, 0.6, null, null]);
+  const noPuts = Array.from({ length: 11 }, (_, i) => ({ d: '2026-11-' + String(1 + i).padStart(2, '0'), pc: i < 10 ? 0 : 0.1, iv: 0.3, vol: 10000, skew: 0, uc: 0, up: 0, uca: 0, upa: 0 }));
+  const zAt = d.layersOptionsReadAt(noPuts, '2026-11-11'), zLive = d.layersOptionsRead({ sym: 'X', read: { cv: 10000, pv: 1000, un: [], iv: 0.3, skew: 0 }, hist: noPuts }, '2026-11-11');
+  assert.deepEqual([zAt.pc10, zAt.pcN, zAt.pcX, zLive.pcX], [0, 10, Infinity, Infinity]);
+});
+
+test('layersOptionsRows: Unusual needs one side at twice the other, 3 with a strike bought at or above the mid, else 2', () => {
+  const { d } = demoScored();
+  const base = { pc: 1, pc10: 1, pcN: 10, pcX: 1, volX: 1, skew: null };
+  const un = x => d.layersOptionsRows({ ...base, uc: 0, up: 0, uca: 0, upa: 0, un: [], ...x }, 0)[1];
+  const pts = r => r.b - r.s;
+  assert.equal(un({}).word, 'Unusual'); assert.equal(un({}).max, 3);
+  assert.equal(pts(un({})), 0); assert.equal(un({}).value, 'no unusual strike today');
+  const c3 = un({ uc: 12_600_000, up: 1_200_000, uca: 2, un: [{}, {}, {}, {}] });
+  assert.equal(pts(c3), 3); assert.equal(c3.value, 'calls $12.6M vs puts $1.2M on 4 unusual strikes, 2 calls bought at or above the mid');
+  const c2 = un({ uc: 2_000, up: 0, uca: 0, un: [{}] });
+  assert.equal(pts(c2), 2); assert.equal(c2.value, 'calls $2k vs puts $0 on 1 unusual strike, none at the mid or above');
+  const p3 = un({ uc: 500_000, up: 1_000_000, upa: 1, un: [{}, {}] });
+  assert.equal(pts(p3), -3); assert.equal(p3.value, 'puts $1.0M vs calls $500k on 2 unusual strikes, 1 put bought at or above the mid');
+  assert.equal(pts(un({ uc: 500_000, up: 999_999, upa: 1, un: [{}, {}] })), 0);   // 1.999× is mixed
+  const mixed = un({ uc: 7_300_000, up: 10_100_000, uca: 3, upa: 2, un: new Array(7).fill({}) });
+  assert.equal(pts(mixed), 0); assert.equal(mixed.value, 'mixed: calls $7.3M, puts $10.1M on 7 unusual strikes');
+  // a reading rebuilt from the ring carries sums but no strike list: the count is left off
+  const ring = un({ uc: 4_000_000, up: 1_000_000, uca: 1, un: undefined });
+  assert.equal(pts(ring), 3); assert.equal(ring.value, 'calls $4.0M vs puts $1.0M, 1 call bought at or above the mid');
+});
+
+test('layersOptionsRows: Skew against the day\'s median across stocks, ±4 and ±8 points, not read without one', () => {
+  const { d } = demoScored();
+  const base = { pc: 1, pc10: 1, pcN: 10, pcX: 1, volX: 1, uc: 0, up: 0, uca: 0, upa: 0, un: [] };
+  const sk = (skew, med) => d.layersOptionsRows({ ...base, skew }, med)[2];
+  const pts = r => r.b - r.s;
+  assert.equal(sk(3, 3).word, 'Skew'); assert.equal(sk(3, 3).max, 3);
+  // a flatter skew than the market's (fewer puts bid up) leans BUY, a steeper one SELL
+  assert.equal(pts(sk(-5.1, 2.9)), 3); assert.equal(pts(sk(-1.1, 2.9)), 1); assert.equal(pts(sk(-1.09, 2.9)), 0);
+  assert.equal(pts(sk(6.89, 2.9)), 0); assert.equal(pts(sk(6.9, 2.9)), -1); assert.equal(pts(sk(10.89, 2.9)), -1); assert.equal(pts(sk(10.9, 2.9)), -3);
+  assert.equal(sk(7.0, 2.9).value, '+7.0 pts, 4.1 steeper than the day\'s median (+2.9)');
+  assert.equal(sk(-2.0, 2.9).value, '−2.0 pts, 4.9 flatter than the day\'s median (+2.9)');
+  assert.equal(sk(3.0, 2.9).value, '+3.0 pts, within 4 of the day\'s median (+2.9)');
+  assert.equal(sk(0, -1).value, '0.0 pts, within 4 of the day\'s median (−1.0)');
+  assert.equal(pts(sk(null, 2.9)), 0); assert.equal(sk(null, 2.9).value, 'no 5%-out strike quoted: not read');
+  assert.equal(pts(sk(9, null)), 0); assert.match(sk(9, null).value, /\+9\.0 pts, no median across stocks to read it against/);
+  // every row reads label: value as its text, no letter anywhere
+  for (const r of d.layersOptionsRows({ ...base, skew: 1 }, 0)) { assert.equal(r.text, r.label + ': ' + r.value); assert.equal(r.i, 0); assert.ok(!/\b[A-K]\b/.test(r.word)); }
+});
+
+test('layersOptionsLean: the split-weighted sum of (BUY − SELL)/max, −1…+1, Flow and Unusual nothing from 3 months on', () => {
+  const { d } = demoScored();
+  const rows = (f, u, s) => [{ k: 'flow', b: f > 0 ? f : 0, s: f < 0 ? -f : 0 }, { k: 'unusual', b: u > 0 ? u : 0, s: u < 0 ? -u : 0 }, { k: 'skew', b: s > 0 ? s : 0, s: s < 0 ? -s : 0 }];
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
+  near(d.layersOptionsLean(rows(4, 3, 3), 'w1'), 1); near(d.layersOptionsLean(rows(-4, -3, -3), 'w1'), -1);
+  near(d.layersOptionsLean(rows(0, 0, 0), 'w1'), 0);
+  near(d.layersOptionsLean(rows(0, 3, -1), 'w1'), 0.35 - 0.25 / 3);          // AAPL on Dec 9: Unusual B3, Skew S1
+  near(d.layersOptionsLean(rows(2, 0, 0), 'm1'), 0.3 * 0.5);
+  near(d.layersOptionsLean(rows(4, 3, 0), 'm3'), 0); near(d.layersOptionsLean(rows(4, 3, 0), 'm6'), 0);
+  near(d.layersOptionsLean(rows(0, 0, -3), 'm6'), -1);
+  // the points a row adds at the ruled weight: 30% × 35% × 3/3 = 10.5 at 1 week for a full Unusual
+  near(30 * 0.35, 10.5);
+});
+
+test('layersOptionsApply + layersHzBreakdown: the demo\'s rows in shadow — points shown, none counted, chips untouched', () => {
+  const { d, input, sc } = demoScored();
+  const R = d.LAYERS_RULES, opt = d.buildDemoOptions(input);
+  const before = JSON.stringify(sc.stocks.map(s => [s.sym, s.buy, s.sell, s.hz]));
+  const out = d.layersOptionsApply(sc, opt);
+  assert.equal(JSON.stringify(sc.stocks.map(s => [s.sym, s.buy, s.sell, s.hz])), before);   // nothing scored moved
+  assert.equal(out.shadow, true); assert.equal(out.asOf, input.asOf); assert.equal(out.n, sc.stocks.length - 1);   // one MISSED
+  assert.ok(Number.isFinite(out.medSkew));
+  assert.deepEqual(sc.horizons.optionsShadow, out);
+  for (const h of R.horizons.order) { assert.ok(out.counts[h].up >= 0 && out.counts[h].down >= 0); assert.ok(out.counts[h].up + out.counts[h].down <= out.n); }
+  assert.ok(out.counts.w1.up + out.counts.w1.down > 0, 'some demo stock leans on its options at 1 week');
+  const missed = sc.stocks.find(s => opt.stocks.get(s.sym) && opt.stocks.get(s.sym).missed);
+  assert.deepEqual(J_(missed.opt), { state: 'missed', rows: [], lean: { w1: 0, m1: 0, m3: 0, m6: 0 } });
+  for (const st of sc.stocks) {
+    if (st === missed) continue;
+    assert.equal(st.opt.state, 'read'); assert.deepEqual(J_(st.opt.rows.map(r => r.k)), ['flow', 'unusual', 'skew']);
+    for (const h of R.horizons.order) {
+      assert.ok(Math.abs(st.opt.lean[h] - d.layersOptionsLean(st.opt.rows, h)) < 1e-9);
+      const bd = d.layersHzBreakdown(st, sc, h), L = bd.layers.options;
+      assert.equal(L.shadow, true); assert.equal(L.state, 'read'); assert.equal(L.pts, 0); assert.equal(L.w, 0);
+      assert.equal(L.wRuled, R.horizons.layers[h].options); assert.equal(bd.haveOptions, false);
+      const ks = L.rows.map(r => r.k);
+      assert.deepEqual(J_(ks), h === 'w1' || h === 'm1' ? ['flow', 'unusual', 'skew'] : ['skew']);
+      let would = 0;
+      for (const r of L.rows) {
+        assert.equal(r.shadow, true); assert.equal(r.pts, Math.round(r.pts * 10) / 10);
+        assert.ok(Math.abs(r.pts - Math.round(L.wRuled * R.horizons.options.split[h][r.k] / 100 * (r.b - r.s) / R.horizons.options.max[r.k] * 10) / 10) < 1e-9);
+        would += r.pts;
+      }
+      assert.ok(Math.abs(L.would - Math.round(would * 10) / 10) < 1e-9);
+      assert.ok(Math.abs(L.would - L.wRuled * st.opt.lean[h]) < 0.06, `${st.sym} ${h}: would ${L.would} vs ${L.wRuled * st.opt.lean[h]}`);
+      // the other layers still sum to the score (the shadow adds nothing)
+      const sum = Object.values(bd.layers).reduce((s, x) => s + x.pts, 0);
+      assert.ok(Math.abs(sum - bd.score) <= 0.25, `${st.sym} ${h}`);
+      // a pick's chips never carry a shadow row
+      for (const c of d.layersPickChips(st, sc, h, 10)) assert.ok(!['flow', 'unusual', 'skew'].includes(c.k), `${st.sym} ${h} chip ${c.k}`);
+    }
+  }
+  // a rescore drops it (layersScore starts fresh); applying again brings it back the same
+  const sc2 = d.layersScore(input);
+  assert.equal(sc2.horizons.optionsShadow, undefined); assert.equal(sc2.stocks[0].opt, undefined);
+  d.layersOptionsApply(sc2, opt);
+  assert.deepEqual(J_(sc2.horizons.optionsShadow), J_(out));
+  // no feed at all: every stock 'none', nothing on the horizons
+  const sc3 = d.layersScore(input);
+  assert.equal(d.layersOptionsApply(sc3, null), null);
+  assert.equal(sc3.stocks[0].opt.state, 'none'); assert.deepEqual(J_(sc3.stocks[0].opt.rows), []);
+  assert.equal(sc3.horizons.optionsShadow, null);
+});
+
+test('layersOptionsReadAt: the reading rebuilt from the ring at a past session, and a ring written before v2 said so', () => {
+  const { d } = demoScored();
+  const dd = i => '2026-11-' + String(1 + i).padStart(2, '0');
+  const hist = Array.from({ length: 14 }, (_, i) => ({ d: dd(i), pc: 1 + i * 0.1, iv: 0.3, vol: 1000 + i * 100, skew: i - 5, uc: i * 1000, up: 500, uca: i % 2, upa: 0 }));
+  const x = d.layersOptionsReadAt(hist, dd(12));   // Nov 13: ten sessions before it are Nov 3–12
+  assert.equal(x.d, dd(12)); assert.equal(x.pc, 2.2); assert.equal(x.vol, 2200); assert.equal(x.skew, 7);
+  assert.equal(x.pc10, 1.65); assert.equal(x.pcN, 10); assert.equal(x.pcX, 1.33);   // Nov 3–12: pc 1.2 … 2.1, mean 1.65
+  assert.equal(x.vol10, 1650); assert.equal(x.volN, 10); assert.equal(x.volX, 1.33);
+  assert.equal(x.days, 12);
+  assert.deepEqual([x.uc, x.up, x.uca, x.upa, x.ringOld], [12000, 500, 0, 0, false]);
+  assert.equal(d.layersOptionsReadAt(hist, dd(13)).pcX, 1.31);   // Nov 14 (2.3) against Nov 4–13 (mean 1.75)
+  // too few sessions before: the level alone (no average)
+  const early = d.layersOptionsReadAt(hist, dd(3));
+  assert.deepEqual([early.pc10, early.pcN, early.pcX, early.vol10, early.volX, early.days], [null, 3, null, null, null, 3]);
+  assert.equal(d.layersOptionsReadAt(hist, '2026-12-01'), null);
+  assert.equal(d.layersOptionsReadAt([], dd(1)), null); assert.equal(d.layersOptionsReadAt(null, dd(1)), null);
+  // a session with no call volume stored no ratio: it is read as null and left out of the averages around it
+  const gap = hist.map(h => h.d === dd(10) ? { ...h, pc: null } : h);
+  const g = d.layersOptionsReadAt(gap, dd(12));
+  assert.equal(g.pcN, 9); assert.equal(d.layersOptionsReadAt(gap, dd(10)).pc, null); assert.equal(d.layersOptionsReadAt(gap, dd(10)).pcX, null);
+  // the rows on it: an older ring (four fields a session, before desk-options v2) is flagged, its Skew and Unusual not read
+  const old = hist.map(({ d, pc, iv, vol }) => ({ d, pc, iv, vol, skew: null, uc: null, up: null, uca: null, upa: null }));
+  const o = d.layersOptionsReadAt(old, dd(12));
+  assert.equal(o.ringOld, true); assert.equal(o.skew, null); assert.deepEqual([o.uc, o.up, o.uca, o.upa], [0, 0, 0, 0]);
+  const rows = d.layersOptionsRows(o, 2);
+  assert.equal(rows[0].b - rows[0].s, -2); assert.equal(rows[1].value, 'no unusual strike today'); assert.match(rows[2].value, /not read/);
+  // the same session read live (layersOptionsRead on the row) and from the ring agree on the ratio pieces
+  const row = { sym: 'X', read: { cv: 1000, pv: 2200, un: [], iv: 0.3, skew: 7 }, hist };
+  const live = d.layersOptionsRead(row, dd(12));
+  assert.deepEqual([live.pc, live.pc10, live.pcN, live.pcX], [x.pc, x.pc10, x.pcN, x.pcX]);
+  // the ring's four-decimal put/call is rounded to two before the ratio, as the live reader rounds today's (Codex P2,
+  // PR #395): 4,249 puts on 10,000 calls against an average of 0.70 is 0.42 and 0.60× — Flow BUY 4 live, and the same here
+  const near = Array.from({ length: 11 }, (_, i) => ({ d: dd(i), pc: i < 10 ? 0.7 : 0.4249, iv: 0.3, vol: 10000, skew: 0, uc: 0, up: 0, uca: 0, upa: 0 }));
+  const at = d.layersOptionsReadAt(near, dd(10)), lv = d.layersOptionsRead({ sym: 'X', read: { cv: 10000, pv: 4249, un: [], iv: 0.3, skew: 0 }, hist: near }, dd(10));
+  assert.deepEqual([at.pc, at.pcX, lv.pc, lv.pcX], [0.42, 0.6, 0.42, 0.6]);
+  assert.equal(d.layersOptionsRows(at, 0)[0].b, 4); assert.equal(d.layersOptionsRows(lv, 0)[0].b, 4);
+  assert.equal(d.LY_OPT_WINDOW, 10);
+});
+
+test('layersOptionsDecode: a nine-field ring entry carries the skew and the unusual sums, a four-field one reads them as unknown', () => {
+  const { d } = demoScored();
+  const p = { ok: true, asOf: '2026-12-09', n: 1, missed: 0, stocks: [{ s: 'A', spot: 100, read: { cv: 1, pv: 1, un: [] },
+    hist: [['2026-12-08', 0.8, 0.3, 1000], ['2026-12-09', 0.9, 0.31, 1200, -2.5, 300000, 0, 1, 0], ['2026-12-07', 0.7, 0.29, 900, 'x', null, undefined, 1.5, 2]] }], idx: {} };
+  const h = d.layersOptionsDecode(p).stocks.get('A').hist;
+  assert.deepEqual(J_(h[0]), { d: '2026-12-08', pc: 0.8, iv: 0.3, vol: 1000, skew: null, uc: null, up: null, uca: null, upa: null });
+  assert.deepEqual(J_(h[1]), { d: '2026-12-09', pc: 0.9, iv: 0.31, vol: 1200, skew: -2.5, uc: 300000, up: 0, uca: 1, upa: 0 });
+  assert.deepEqual([h[2].skew, h[2].uc, h[2].up, h[2].uca, h[2].upa], [null, null, null, 1.5, 2]);
+  assert.equal(d.layersOptionsReadAt(h, '2026-12-08').ringOld, true);
+  assert.equal(d.layersOptionsReadAt(h, '2026-12-09').ringOld, false);
 });

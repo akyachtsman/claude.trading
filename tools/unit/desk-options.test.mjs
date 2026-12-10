@@ -14,7 +14,7 @@ import { gunzipSync } from 'node:zlib';
 import { loadEdge, loadData } from './lib.mjs';
 
 const NAMES = ['targetSession', 'settleMs', 'isTradingDay', 'daysBetween', 'expiryDate', 'parseChain', 'pickExpiries', 'readings', 'rowFor',
-  'parseIndex', 'upTo', 'atmPair', 'rosterFrom', 'buildPayload', 'isIn', 'EXPIRY', 'UNUSUAL', 'EXTRA_SYMS', 'INDEXES', 'yahooTicker'];
+  'parseIndex', 'upTo', 'atmPair', 'rosterFrom', 'buildPayload', 'isIn', 'EXPIRY', 'UNUSUAL', 'EXTRA_SYMS', 'INDEXES', 'yahooTicker', 'unusualSums'];
 const edge = (opts = {}) => loadEdge('desk-options', NAMES, opts);
 const page = () => loadData({ now: Date.parse('2026-12-09T02:00:00Z'), also: ['scripts/layers.js'] });
 const J_ = (x) => JSON.parse(JSON.stringify(x));
@@ -162,11 +162,22 @@ test('rowFor keeps a 60-session ring, replaces the session\'s own entry, and mar
   assert.equal(lastH[1], 1.2);        // 1560 puts / 1300 calls
   assert.equal(lastH[2], 0.32);
   assert.equal(lastH[3], 2860);
+  // v2 (2026-12-09): the ring row also keeps the skew and the day's unusual strikes summed a side, for the options lean's record
+  assert.equal(lastH.length, 9);
+  assert.equal(lastH[4], row.read.skew);
+  const sums = e.unusualSums(row.read.un);
+  assert.deepEqual(J_(lastH.slice(5)), [sums.uc, sums.up, sums.uca, sums.upa]);
+  assert.deepEqual(J_(e.unusualSums([{ t: 'C', pm: 300, ask: true }, { t: 'C', pm: 200, ask: false }, { t: 'P', pm: 50, ask: null }, { t: 'P', pm: 25, ask: true }])), { uc: 500, up: 75, uca: 1, upa: 1 });
+  assert.ok(row.hist.slice(0, 59).every((h) => h.length === 4), 'an older ring\'s four-field rows are kept as they are');
   assert.ok(!row.hist.some((h, i) => i < 59 && h[0] === T));
   // missed: the quote's date is the next morning
   const late = e.parseChain(body('AAA', 100, '2026-12-09T14:35:00Z', ['2026-12-11'], chain('2026-12-11', 100)), T);
   const m = e.rowFor(T, late, [late.chain], { hist: [['2026-12-07', 1, 0.3, 500]] });
   assert.deepEqual(J_(m), { last: T, missed: true, at: '2026-12-09', hist: [['2026-12-07', 1, 0.3, 500]] });
+  // a MISSED session keeps a full ring WHOLE: only a new entry makes room, so a ring short of HIST_KEEP has never lost one (Codex P2, PR #395)
+  const full = e.rowFor(T, late, [late.chain], { hist: prevHist });
+  assert.equal(full.missed, true); assert.equal(full.hist.length, 60); assert.equal(full.hist[0][0], prevHist[10][0], 'the newest 60 of the 70');
+  assert.equal(e.rowFor(T, late, [late.chain], { hist: [...prevHist, ['2026-12-01', 1, 0.3, 500]] }).hist.length, 60, 'never over HIST_KEEP');
   // no previous row
   assert.equal(e.rowFor(T, parsed, [parsed.chain], undefined).hist.length, 1);
 });

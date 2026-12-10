@@ -24,8 +24,11 @@
 //     UNUSUAL strikes (volume ≥ 500, ≥ 3× open interest, premium ≥ $250k, not deep in the
 //     money — XOM's stock-replacement rows measured 2026-12-08 — with whether the last
 //     trade printed at or above the mid, the only buyer-side clue a free chain gives);
-//   - a 60-session ring per stock of [session, put/call, ATM IV, volume], so the page reads
-//     today against the stock's OWN past (its 10-day average, its IV percentile);
+//   - a 60-session ring per stock of [session, put/call, ATM IV, volume, skew, unusual call
+//     premium, unusual put premium, calls at or above the mid, puts at or above the mid] (the
+//     last five since v2, 2026-12-09, for the options lean's 30-session record; an older ring's
+//     rows have four), so the page reads today against the stock's OWN past (its 10-day
+//     average, its IV percentile) and the record's tool rebuilds every past session's rows;
 //   - the volatility indexes ^VIX9D, ^VVIX and ^SKEW, three months of daily closes.
 //
 // How (the desk-layers pattern, same table, same time-boxed sweep): every request ADVANCES
@@ -64,7 +67,14 @@ const LANES = 6;
 const LATE_RETRY_MS = 2 * 3600_000;
 const CRUMB_KEEP_MS = 20 * 60_000;
 const SETTLE_MIN = 16 * 60 + 15;
-const HIST_KEEP = 60;            // sessions of [date, put/call, ATM IV, volume] a stock keeps
+const HIST_KEEP = 60;            // sessions of [date, put/call, ATM IV, volume, skew, uc, up, uca, upa] a stock keeps (v2; four fields before)
+export type HistRow = [string, number | null, number | null, number, number | null, number, number, number, number];
+/* The day's unusual strikes summed a side, for the ring: call and put premium, and how many of each printed at or above the mid. */
+export function unusualSums(un: Unusual[]): { uc: number; up: number; uca: number; upa: number } {
+  const o = { uc: 0, up: 0, uca: 0, upa: 0 };
+  for (const u of un) { if (u.t === 'C') { o.uc += u.pm; if (u.ask === true) o.uca++; } else { o.up += u.pm; if (u.ask === true) o.upa++; } }
+  return o;
+}
 const INDEX_KEEP = 63;           // ~3 months of daily closes an index keeps
 export const EXPIRY = { near: 14, month: 30, monthMin: 21, max: 45 };   // calendar days from the session
 export const UNUSUAL = { minVol: 500, volToOi: 3, minPremium: 250_000, itm: 0.05, otm: 0.25, keep: 8 };
@@ -258,15 +268,20 @@ export function readings(chains: Chain[], spot: number): Read {
 }
 /* The stock's stored row for `target`: the readings, or MISSED when the chain's quote is
    not dated the session (read too late, after the next open, or a stock that did not trade),
-   over the ring of past sessions the previous row kept. */
+   over the ring of past sessions the previous row kept. A MISSED session keeps the ring WHOLE (up to HIST_KEEP): the ring
+   only ever loses an entry to make room for one, so a ring short of HIST_KEEP has never lost one and its first entry is
+   the first session the feed read the stock — what the options lean's record (tools/options-lean-measure.mjs) relies on
+   to count a short ring's head (Codex P2, PR #395; v1 trimmed a missed stock's ring to HIST_KEEP − 1). */
 // deno-lint-ignore no-explicit-any
 export function rowFor(target: string, parsed: Parsed, chains: Chain[], prev: any): Record<string, unknown> {
-  const hist: [string, number | null, number | null, number][] = (Array.isArray(prev?.hist) ? prev.hist : [])
-    .filter((h: unknown) => Array.isArray(h) && ISO_RE.test(String(h[0])) && String(h[0]) !== target).slice(-(HIST_KEEP - 1));
-  if (parsed.at !== target) return { last: target, missed: true, at: parsed.at, hist };
+  const kept: HistRow[] = (Array.isArray(prev?.hist) ? prev.hist : [])
+    .filter((h: unknown) => Array.isArray(h) && ISO_RE.test(String(h[0])) && String(h[0]) !== target);
+  if (parsed.at !== target) return { last: target, missed: true, at: parsed.at, hist: kept.slice(-HIST_KEEP) };
+  const hist = kept.slice(-(HIST_KEEP - 1));
   const read = readings(chains, parsed.spot);
   const vol = read.cv + read.pv;
-  hist.push([target, read.cv > 0 ? r4(read.pv / read.cv) : null, read.iv, vol]);
+  const u = unusualSums(read.un);
+  hist.push([target, read.cv > 0 ? r4(read.pv / read.cv) : null, read.iv, vol, read.skew, u.uc, u.up, u.uca, u.upa]);
   return { last: target, spot: parsed.spot, at: parsed.at, read, hist };
 }
 /* Only the sessions up to `target`: a chart asked for during the next session carries that session's partial bar, and the

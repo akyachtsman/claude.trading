@@ -6,6 +6,9 @@
    v21 (owner rulings I to L, 2026-12-09): the timing hold-back is gone, and every stock also carries a score and a tier
    for four horizons (1 week, 1 month, 3 months, 6 months) built from the same letters with weights of their own
    (layersHorizons), measured against the S&P 500 by layersTierMeasure.
+   v22 (owner ruling M, 2026-12-09, "Shadow first, then count"): the options lean — three rows read off the options feed,
+   Flow, Unusual and Skew (layersOptionsRows) — is computed and SHOWN with the points it would add, in SHADOW: its weight
+   stays spread over the other layers (horizons.options.shadow) until a 30-session record is measured and the owner rules it on.
 
    Plain functions, no DOM: app.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -21,7 +24,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v21',                 /* the rules file version these numbers come from */
+  version: 'v22',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -96,6 +99,22 @@ const LAYERS_RULES = Object.freeze({
     },
     tiers: { likely: 0.02, lean: 0.05 },
     measure: { minCases: 500, minBeat: 52, stride: 5 },
+    /* The options lean (ruling M, 2026-12-09): three rows read off the options feed, each BUY or SELL points up to its
+       max, the lean Σ split/100 × (BUY − SELL)/max like the stock lean. `shadow` true = the rows are shown with the points
+       they WOULD add and the layer's weight stays spread over the others (lyHzWeights); the owner rules it on after the
+       30-session record. flow: today's put/call over its own 10-session average (ratio cut-offs BUY 4 / BUY 2 / 0 /
+       SELL 2 / SELL 4; a day under `thin` × its usual volume reads 0; before the average exists the level alone, under
+       level[0] BUY 2, level[1] or over SELL 2). unusual: the day's unusual call premium against its put premium, one side
+       at least `times` the other → 3 points when a strike on that side traded at or above the mid, else 2. skew: the
+       stock's skew minus the day's median across every stock read, `near` / `far` points away → 1 / 3 points. */
+    options: {
+      shadow: true,
+      split: { w1: { flow: 40, unusual: 35, skew: 25 }, m1: { flow: 30, unusual: 20, skew: 50 }, m3: { flow: 0, unusual: 0, skew: 100 }, m6: { flow: 0, unusual: 0, skew: 100 } },
+      max: { flow: 4, unusual: 3, skew: 3 },
+      flow: { ratio: [0.6, 0.8, 1.25, 1.65], thin: 0.5, level: [0.5, 2.0], minDays: 5 },
+      unusual: { times: 2 },
+      skew: { near: 4, far: 8 },
+    },
   },
   colour: { lean: 42, pointsBase: 15, pointsSpan: 60, sectorMax: 15 },
   flags: { thinDollars: 10e6, thinSessions: 20, panicVix: 30 },
@@ -795,7 +814,7 @@ const lyFin = v => (Number.isFinite(lyNum(v)) ? lyNum(v) : null);
 function layersOptionsDecode(p) {
   if (!p || typeof p !== 'object' || p.ok !== true || !LY_ISO.test(String(p.asOf))) throw new Error('not an options payload');
   const hist = a => (Array.isArray(a) ? a : []).filter(h => Array.isArray(h) && LY_ISO.test(String(h[0])))
-    .map(h => ({ d: h[0], pc: lyFin(h[1]), iv: lyFin(h[2]), vol: lyFin(h[3]) }));
+    .map(h => ({ d: h[0], pc: lyFin(h[1]), iv: lyFin(h[2]), vol: lyFin(h[3]), skew: lyFin(h[4]), uc: lyFin(h[5]), up: lyFin(h[6]), uca: lyFin(h[7]), upa: lyFin(h[8]) }));
   const stocks = new Map();
   for (const s of Array.isArray(p.stocks) ? p.stocks : []) {
     if (!s || typeof s.s !== 'string') continue;
@@ -818,10 +837,16 @@ function layersOptionsDecode(p) {
 /* Today's readings against the stock's own past: the put/call and the volume against the average of its last ten
    sessions — of the sessions in that window that HAVE the reading (a session with no call volume stores no ratio), at
    least five of them, and `pcN` / `volN` say how many the average is of — the ATM IV's percentile over its ring (at
-   least twenty). Pure; null for anything unknown. */
+   least twenty). Pure; null for anything unknown. `LY_OPT_WINDOW` is the window, read by the ring reader below and by the
+   record's tool (a ring whose start is not the feed's own cannot rebuild its first window; Codex P2, PR #395). */
+const LY_OPT_WINDOW = 10;
+/* Today's put/call against its average: null only where one of the two is UNKNOWN. An average of exactly zero is an
+   established fact (ten sessions with calls and not one put), not missing history: any puts today are then more than usual
+   (Infinity, Flow's far SELL), none again is about usual (1) (Codex P2, PR #395). */
+const lyPcX = (pc, pc10) => pc == null || pc10 == null ? null : pc10 > 0 ? Math.round(pc / pc10 * 100) / 100 : pc > 0 ? Infinity : 1;
 function layersOptionsRead(row, asOf) {
   if (!row || row.missed || !row.read) return null;
-  const r = row.read, past = (row.hist || []).filter(h => h.d < asOf), last10 = past.slice(-10);
+  const r = row.read, past = (row.hist || []).filter(h => h.d < asOf), last10 = past.slice(-LY_OPT_WINDOW);
   const have = k => last10.map(h => h[k]).filter(Number.isFinite);
   const avg = xs => xs.length >= 5 ? xs.reduce((s, v) => s + v, 0) / xs.length : null;
   const r2 = x => Math.round(x * 100) / 100;
@@ -830,9 +855,105 @@ function layersOptionsRead(row, asOf) {
   const vol = r.cv + r.pv, vol10 = avg(vols);
   const ivs = past.map(h => h.iv).filter(Number.isFinite);
   const ivPct = r.iv != null && ivs.length >= 20 ? Math.round(ivs.filter(v => v <= r.iv).length / ivs.length * 100) : null;
-  return { pc, pc10: pc10 == null ? null : r2(pc10), pcN: pcs.length, pcX: pc != null && pc10 ? r2(pc / pc10) : null, cv: r.cv, pv: r.pv, vol, vol10: vol10 == null ? null : Math.round(vol10),
+  const u = layersUnusualSums(r.un);
+  return { pc, pc10: pc10 == null ? null : r2(pc10), pcN: pcs.length, pcX: lyPcX(pc, pc10), cv: r.cv, pv: r.pv, vol, vol10: vol10 == null ? null : Math.round(vol10),
     volN: vols.length, volX: vol10 ? r2(vol / vol10) : null, iv: r.iv, ivPct, ivM: r.ivM, skew: r.skew, move: r.move, moveExp: r.moveExp, moveDays: r.moveDays,
-    cp: r.cp, pp: r.pp, un: r.un, exps: r.exps, n: r.n, days: past.length };
+    cp: r.cp, pp: r.pp, un: r.un, exps: r.exps, n: r.n, days: past.length, uc: u.uc, up: u.up, uca: u.uca, upa: u.upa };
+}
+/* The day's unusual strikes summed a side: call and put premium, and how many of each traded at or above the mid. */
+function layersUnusualSums(un) {
+  const o = { uc: 0, up: 0, uca: 0, upa: 0 };
+  for (const u of un || []) { if (u.t === 'C') { o.uc += u.pm || 0; if (u.ask === true) o.uca++; } else { o.up += u.pm || 0; if (u.ask === true) o.upa++; } }
+  return o;
+}
+/* The same reading rebuilt from the ring alone at a past session `d` (the record's tool and the measurement): the ring
+   entry of that session against the entries before it. Null when the ring has no entry for `d`. */
+function layersOptionsReadAt(hist, d) {
+  const rows = (hist || []).filter(h => h && h.d), at = rows.find(h => h.d === d);
+  if (!at) return null;
+  const past = rows.filter(h => h.d < d), last10 = past.slice(-LY_OPT_WINDOW);
+  const have = k => last10.map(h => h[k]).filter(Number.isFinite);
+  const avg = xs => xs.length >= 5 ? xs.reduce((s, v) => s + v, 0) / xs.length : null;
+  const r2 = x => Math.round(x * 100) / 100;
+  const pcs = have('pc'), vols = have('vol'), pc10 = avg(pcs), vol10 = avg(vols);
+  /* the ring holds the day's put/call to four decimals; the live reader rounds today's to two BEFORE the ratio to its
+     average, so the same here, or a ratio near a Flow cut-off reads a different row than the card showed (Codex P2,
+     PR #395; a four-decimal value within 0.00005 of a half-cent can still round the other way, accepted) */
+  const pc = Number.isFinite(at.pc) ? r2(at.pc) : null, vol = Number.isFinite(at.vol) ? at.vol : null;
+  return { d, pc, pc10: pc10 == null ? null : r2(pc10), pcN: pcs.length, pcX: lyPcX(pc, pc10), vol, vol10: vol10 == null ? null : Math.round(vol10),
+    volN: vols.length, volX: vol != null && vol10 ? r2(vol / vol10) : null, skew: Number.isFinite(at.skew) ? at.skew : null, days: past.length,
+    uc: at.uc || 0, up: at.up || 0, uca: at.uca || 0, upa: at.upa || 0, ringOld: !Number.isFinite(at.skew) && at.uc == null };
+}
+const lyMoney = x => x >= 1e6 ? '$' + (Math.round(x / 1e5) / 10).toFixed(1) + 'M' : x >= 1e3 ? '$' + Math.round(x / 1e3) + 'k' : '$' + Math.round(x);
+const lySignedPts = x => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(1);
+/* The three rows of the options lean (ruling M) for one stock's reading `x` (layersOptionsRead or layersOptionsReadAt),
+   `medSkew` the day's median skew across every stock read: each { k, word, label, value, b, s, max } with BUY and SELL
+   points, in words with no letter. Pure. */
+function layersOptionsRows(x, medSkew, R = LAYERS_RULES) {
+  const O = R.horizons.options, F = O.flow, r2 = v => (Math.round(v * 100) / 100).toFixed(2);
+  const row = (k, word, label, value, b, s) => ({ k, i: 0, word, label, value, text: label + ': ' + value, b, s, max: O.max[k] });
+  let fb = 0, fs = 0, fv;
+  if (x.pc == null) fv = 'no call volume traded: not read';
+  else if (x.volX != null && x.volX < F.thin) fv = 'put/call ' + r2(x.pc) + ' on a thin day (' + r2(x.volX) + '× its usual volume): not read';
+  else if (x.pcX == null) {
+    if (x.pc < F.level[0]) fb = 2; else if (x.pc >= F.level[1]) fs = 2;
+    fv = 'put/call ' + r2(x.pc) + ', no 10-session average yet (' + x.pcN + ' of ' + F.minDays + ' sessions): the level alone';
+  } else {
+    const q = x.pcX;
+    if (q <= F.ratio[0]) fb = 4; else if (q <= F.ratio[1]) fb = 2; else if (q < F.ratio[2]) { /* about usual */ } else if (q < F.ratio[3]) fs = 2; else fs = 4;
+    fv = Number.isFinite(q)
+      ? 'put/call ' + r2(x.pc) + ', ' + r2(q) + '× its 10-session average of ' + r2(x.pc10) + (q <= F.ratio[1] ? ' (far fewer puts than usual)' : q >= F.ratio[2] ? ' (more puts than usual)' : ' (about usual)')
+      : 'put/call ' + r2(x.pc) + ' against a 10-session average of 0.00 (no puts traded in those sessions): more puts than usual';
+  }
+  const rows = [row('flow', 'Flow', 'Put/call against its own average', fv, fb, fs)];
+  const uc = x.uc || 0, up = x.up || 0, un = (x.un || []).length || (uc || up ? '' : 0);
+  let ub = 0, us = 0, uv;
+  const cnt = un === '' ? '' : ' on ' + un + ' unusual strike' + (un === 1 ? '' : 's');
+  if (!uc && !up) uv = 'no unusual strike today';
+  else if (uc >= O.unusual.times * up) { ub = x.uca > 0 ? 3 : 2; uv = 'calls ' + lyMoney(uc) + ' vs puts ' + lyMoney(up) + cnt + (x.uca > 0 ? ', ' + x.uca + ' call' + (x.uca === 1 ? '' : 's') + ' bought at or above the mid' : ', none at the mid or above'); }
+  else if (up >= O.unusual.times * uc) { us = x.upa > 0 ? 3 : 2; uv = 'puts ' + lyMoney(up) + ' vs calls ' + lyMoney(uc) + cnt + (x.upa > 0 ? ', ' + x.upa + ' put' + (x.upa === 1 ? '' : 's') + ' bought at or above the mid' : ', none at the mid or above'); }
+  else uv = 'mixed: calls ' + lyMoney(uc) + ', puts ' + lyMoney(up) + cnt;
+  rows.push(row('unusual', 'Unusual', 'Unusual strikes, calls against puts', uv, ub, us));
+  let sb = 0, ss = 0, sv;
+  if (x.skew == null || !Number.isFinite(medSkew)) sv = x.skew == null ? 'no 5%-out strike quoted: not read' : lySignedPts(x.skew) + ' pts, no median across stocks to read it against';
+  else {
+    const dlt = x.skew - medSkew, a = Math.abs(dlt);
+    if (dlt <= -O.skew.far) sb = 3; else if (dlt <= -O.skew.near) sb = 1; else if (dlt < O.skew.near) { /* in line */ } else if (dlt < O.skew.far) ss = 1; else ss = 3;
+    sv = lySignedPts(x.skew) + ' pts, ' + (a < O.skew.near ? 'within ' + O.skew.near + ' of' : (Math.round(a * 10) / 10).toFixed(1) + (dlt > 0 ? ' steeper than' : ' flatter than')) + ' the day\'s median (' + lySignedPts(medSkew) + ')';
+  }
+  rows.push(row('skew', 'Skew', '5%-out puts over calls, against the market', sv, sb, ss));
+  return rows;
+}
+/* The options lean at horizon `h`, −1…+1, from the three rows: Σ split/100 × (BUY − SELL)/max. */
+function layersOptionsLean(rows, h, R = LAYERS_RULES) {
+  const O = R.horizons.options, sp = O.split[h];
+  return rows.reduce((s, r) => s + (sp[r.k] || 0) / 100 * (r.b - r.s) / O.max[r.k], 0);
+}
+const lyMedian = xs => { const a = xs.filter(Number.isFinite).sort((p, q) => p - q); return a.length ? a[Math.floor((a.length - 1) / 2)] : null; };
+/* Reads the options feed's body `opt` onto a scored result: every scored stock gets `opt` = { state, rows, lean } (state
+   'read', 'missed' — the feed read the chain for another date — or 'none'), its rows read against the day's median skew,
+   and `scored.horizons.optionsShadow` says what was read and how many stocks lean each way at every horizon. In shadow
+   (horizons.options.shadow) nothing here touches a score or a tier; a rescore (layersScore) drops it, so it is applied
+   again after one. Pure arithmetic, mutates `scored` like layersHorizons. */
+function layersOptionsApply(scored, opt, R = LAYERS_RULES) {
+  const H = R.horizons, hz = scored.horizons;
+  const reads = new Map(), skews = [];
+  if (opt && opt.stocks) for (const st of scored.stocks) {
+    const x = layersOptionsRead(opt.stocks.get(st.sym), opt.asOf);
+    if (x) { reads.set(st.sym, x); if (Number.isFinite(x.skew)) skews.push(x.skew); }
+  }
+  const med = lyMedian(skews), counts = {};
+  for (const h of H.order) counts[h] = { up: 0, down: 0 };
+  for (const st of scored.stocks) {
+    const x = reads.get(st.sym);
+    if (!x) { st.opt = { state: opt && opt.stocks && opt.stocks.has(st.sym) ? 'missed' : 'none', rows: [], lean: Object.fromEntries(H.order.map(h => [h, 0])) }; continue; }
+    const rows = layersOptionsRows(x, med, R), lean = {};
+    for (const h of H.order) { lean[h] = layersOptionsLean(rows, h, R); if (lean[h] > 0) counts[h].up++; else if (lean[h] < 0) counts[h].down++; }
+    st.opt = { state: 'read', rows, lean };
+  }
+  const out = opt ? { asOf: opt.asOf, n: reads.size, medSkew: med, counts, shadow: !!H.options.shadow } : null;
+  if (hz) hz.optionsShadow = out;
+  return out;
 }
 const lyAddDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
 /* ?demo=1: made-up readings on the demo stocks (deterministic), one stock MISSED, a few unusual strikes. */
@@ -843,15 +964,16 @@ function buildDemoOptions(input) {
   (input.stocks || []).forEach((s, i) => {
     const rnd = lcg(4242 + i * 17 + s.sym.length), c = s.bars.c, spot = c[c.length - 1];
     if (i === 5) { stocks.set(s.sym, { sym: s.sym, missed: true, hist: days.slice(0, -1).map(d => ({ d, pc: r2(0.7 + rnd() * 0.6), iv: r4(0.25 + rnd() * 0.2), vol: Math.round(8000 + rnd() * 20000) })) }); return; }
-    const hist = days.map(d => ({ d, pc: r2(0.5 + rnd() * 0.9), iv: r4(0.18 + rnd() * 0.35), vol: Math.round(4000 + rnd() * 60000) }));
+    const hist = days.map(d => ({ d, pc: r2(0.5 + rnd() * 0.9), iv: r4(0.18 + rnd() * 0.35), vol: Math.round(4000 + rnd() * 60000), skew: r2((rnd() - 0.3) * 9), uc: 0, up: 0, uca: 0, upa: 0 }));
     const h = hist[hist.length - 1], cv = Math.round(h.vol / (1 + h.pc)), pv = h.vol - cv;
     const near = lyAddDays(asOf, 10), exps = [lyAddDays(asOf, 3), near, lyAddDays(asOf, 31)];
     const un = [];
     if (i % 4 === 0) un.push({ t: rnd() < 0.6 ? 'C' : 'P', k: Math.round(spot * 1.05), e: near, d: 10, v: 2500 + Math.round(rnd() * 6000), oi: 300 + Math.round(rnd() * 500), pm: 0, ask: rnd() < 0.7 });
     if (i % 9 === 0) un.push({ t: 'P', k: Math.round(spot * 0.95), e: exps[2], d: 31, v: 1800 + Math.round(rnd() * 2000), oi: 120, pm: 0, ask: false });
     un.forEach(u => { u.pm = Math.round(u.v * spot * 0.025 * 100); });
+    Object.assign(h, layersUnusualSums(un));   /* the ring's last entry is today's, as the feed writes it */
     const read = { cv, pv, co: cv * 7, po: pv * 6, cp: Math.round(cv * spot * 0.02 * 100), pp: Math.round(pv * spot * 0.018 * 100), iv: h.iv, ivM: r4(h.iv * 0.96),
-      skew: r2((rnd() - 0.3) * 9), move: r2(h.iv * Math.sqrt(7 / 252) * 100), moveExp: near, moveDays: 10, n: 3 * 2 * 40, exps, un: un.sort((a, b) => b.pm - a.pm) };
+      skew: h.skew, move: r2(h.iv * Math.sqrt(7 / 252) * 100), moveExp: near, moveDays: 10, n: 3 * 2 * 40, exps, un: un.sort((a, b) => b.pm - a.pm) };
     stocks.set(s.sym, { sym: s.sym, spot, read, hist });
   });
   const rnd = lcg(99);
@@ -861,16 +983,31 @@ function buildDemoOptions(input) {
 }
 
 /* ── everything ───────────────────────────────────────────────────────────── */
+/* Whether a stock is scored on session `d` — null, or the reason it is left out (the write-up's `excluded` words): its
+   sector maps to one of the eleven, it has `minSessions` priced bars up to `d`, and a bar for `d` itself. ONE predicate:
+   layersScore asks it for the as-of day and the record's tool (tools/options-lean-measure.mjs) for each past session, so a
+   stock the card never scored is never measured (Codex P2, PR #395). Pure. */
+function layersEligibleAt(s, d, R = LAYERS_RULES) {
+  const b = s && s.bars;
+  if (LAYERS_SECTORS.findIndex(x => x[0] === s.sector) < 0) return 'its sector does not map to one of the eleven';
+  let n = 0, has = false;
+  if (b && Array.isArray(b.t) && Array.isArray(b.c)) for (let i = 0; i < b.t.length; i++) {
+    if (b.t[i] > d) break;
+    if (b.t[i] === d) has = true;
+    if (Number.isFinite(lyNum(b.c[i]))) n++;
+  }
+  if (n < R.minSessions) return 'under ' + R.minSessions + ' sessions of history';
+  if (!has) return 'no price for the as-of day';
+  return null;
+}
 function layersScore(input, R = LAYERS_RULES) {
   const asOf = input.asOf;
   const excluded = (input.excluded || []).slice();
   const ready = [];
   for (const s of input.stocks || []) {
-    const b = s.bars, n = b && b.c ? b.c.filter(v => Number.isFinite(lyNum(v))).length : 0;
+    const b = s.bars, why = layersEligibleAt(s, asOf, R);
+    if (why) { excluded.push({ sym: s.sym, name: s.name, why }); continue; }
     const secIdx = LAYERS_SECTORS.findIndex(x => x[0] === s.sector);
-    if (secIdx < 0) { excluded.push({ sym: s.sym, name: s.name, why: 'its sector does not map to one of the eleven' }); continue; }
-    if (n < R.minSessions) { excluded.push({ sym: s.sym, name: s.name, why: 'under ' + R.minSessions + ' sessions of history' }); continue; }
-    if (b.t[b.t.length - 1] !== asOf) { excluded.push({ sym: s.sym, name: s.name, why: 'no price for the as-of day' }); continue; }
     const a = b.a || b.c, i = a.length - 1, ma = lySmaAt(a, 50, i);
     ready.push({ src: s, b, sec: secIdx, above50: Number.isFinite(ma) ? lyNum(a[i]) > ma : null });
   }
@@ -967,7 +1104,9 @@ const layersWord = (k, i) => (LAYERS_WORDS[k] && LAYERS_WORDS[k][i]) || LAYERS_N
 /* Why a stock scores what it scores at horizon `h`: the score split into its layers (weight, lean, points) and each
    layer into rows, one per reading — label, the reading in words, its points toward the horizon score (−100…+100 scale,
    one decimal) and the letter it came from (for the hover card). The rows of a layer sum to its points and the layers
-   to the score (to rounding). The options layer carries its weight and no rows until its lean is ruled (ruling L). */
+   to the score (to rounding). The options layer (ruling M, in SHADOW): its three rows carry the points they WOULD add at
+   the ruled weight (`wRuled`), flagged `shadow`, its `pts` in the score is 0 and `would` their sum; `w` is 0 while the
+   weight is spread. Rows whose split at the horizon is 0 (Flow and Unusual at 3 and 6 months) are left out like G, H, K. */
 function layersHzBreakdown(st, scored, h, R = LAYERS_RULES) {
   const H = R.horizons, hz = scored.horizons, haveOptions = !!(hz && hz.options);
   const w = lyHzWeights(h, R, haveOptions), sw = H.stock[h], outer = scored.outer, sec = scored.sectors[st.sec];
@@ -986,13 +1125,19 @@ function layersHzBreakdown(st, scored, h, R = LAYERS_RULES) {
   const fired = (st.sig || []).filter(g => g[0].startsWith('Rule 3'));
   const ruleText = fired.length ? fired.map(g => g[0] + ' fired ' + g[1]).join('; ') : 'No rule 3 signal this week';
   stockRows.push({ k: 'rule', i: 0, word: 'Rule 3', label: 'Rule 3 this week', value: ruleText, text: 'Rule 3 this week: ' + ruleText, b: sign > 0 ? 1 : 0, s: sign < 0 ? 1 : 0, pts: sigPts });
+  const O = H.options, wo = H.layers[h].options, so = O.split[h], shadow = !haveOptions;
+  const optRows = ((st.opt && st.opt.rows) || []).filter(r => so[r.k] > 0)
+    .map(r => Object.assign({}, r, { pts: r1(wo * so[r.k] / 100 * (r.b - r.s) / O.max[r.k]), shadow }));
   const layers = {
     stock: { w: w.stock, rows: stockRows },
-    options: { w: w.options, rows: [] },
+    options: { w: w.options, wRuled: wo, rows: optRows, shadow, state: st.opt ? st.opt.state : 'none' },
     sector: { w: w.sector, rows: rows(['E', 'F'], () => w.sector / secMax, k => sec[k]) },
     macro: { w: w.macro, rows: rows(['A', 'B', 'C', 'D'], () => w.macro / macroMax, k => outer[k]) },
   };
-  for (const L of Object.values(layers)) L.pts = r1(L.rows.reduce((s, r) => s + r.pts, 0));
+  for (const [name, L] of Object.entries(layers)) {
+    const sum = r1(L.rows.reduce((s, r) => s + r.pts, 0));
+    if (name === 'options' && shadow) { L.pts = 0; L.would = sum; } else L.pts = sum;
+  }
   const x = st.hz && st.hz[h];
   const rank = x ? scored.stocks.filter(o => o.hz[h].score > x.score || (o.hz[h].score === x.score && o.sym < st.sym)).length + 1 : null;
   return { h, score: x ? x.score : null, tier: x ? x.tier : 0, rank, n: scored.stocks.length, layers, haveOptions };
@@ -1009,7 +1154,7 @@ function layersPickChips(st, scored, h, max = 3, R = LAYERS_RULES) {
   const bd = layersHzBreakdown(st, scored, h, R), dir = bd.score >= 0 ? 1 : -1;
   const all = [];
   for (const [name, L] of Object.entries(bd.layers)) for (const r of L.rows) all.push(Object.assign({ layer: name }, r));
-  return all.filter(r => r.pts * dir > 0).sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts)).slice(0, max)
+  return all.filter(r => !r.shadow && r.pts * dir > 0).sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts)).slice(0, max)
     .map(r => ({ word: r.word, k: r.k, pts: r.pts, short: layersShortReading(r) }));
 }
 /* A reading's short form for a pick's chip, by letter (the row's full words stay in the card and the hover card). */
