@@ -20,9 +20,12 @@ const R = rules.LAYERS_RULES;
 const dates = Array.from({ length: 40 }, (_, i) => '2026-10-' + String(1 + Math.floor(i / 31)) + String(1 + (i % 31)).padStart(2, '0')).map((d, i) => {
   const t = new Date(Date.UTC(2026, 9, 1)); t.setUTCDate(t.getUTCDate() + i); return t.toISOString().slice(0, 10);
 });
-const series = (f) => ({ t: dates, c: dates.map((_, i) => f(i)), a: dates.map((_, i) => f(i)) });
+/* the scorer wants 120 priced sessions before it scores a stock: every bar series carries 120 flat warm-up sessions before `dates` */
+const warm = (first, n) => Array.from({ length: n }, (_, i) => { const t = new Date(Date.parse(first + 'T00:00:00Z')); t.setUTCDate(t.getUTCDate() - n + i); return t.toISOString().slice(0, 10); });
+const PRE = warm(dates[0], 120), SEC = rules.LAYERS_SECTORS[0][0];
+const series = (f) => ({ t: [...PRE, ...dates], c: [...PRE.map(() => 100), ...dates.map((_, i) => f(i))], a: [...PRE.map(() => 100), ...dates.map((_, i) => f(i))] });
 const input = { asOf: dates[dates.length - 1], market: { spy: series(() => 100) }, stocks: [
-  { sym: 'A', bars: series(i => 100 * 1.01 ** i) }, { sym: 'B', bars: series(i => 100 * 0.99 ** i) }, { sym: 'C', bars: series(() => 100) },
+  { sym: 'A', sector: SEC, bars: series(i => 100 * 1.01 ** i) }, { sym: 'B', sector: SEC, bars: series(i => 100 * 0.99 ** i) }, { sym: 'C', sector: SEC, bars: series(() => 100) },
 ] };
 /* rings: A's puts dry up (pc 0.3 against a 1.0 average, Flow BUY 4) with a flat skew; B's puts pile in (pc 2.5, SELL 4);
    C sits at its average with no unusual strike and the median skew: no lean */
@@ -41,7 +44,7 @@ const reference = (h) => {
     const med = rules.lyMedian(reads.map(([, x]) => x.skew));
     for (const [sym, x] of reads) {
       const rows = rules.layersOptionsRows(x, med, R), lean = rules.layersOptionsLean(rows, h, R);
-      const bars = input.stocks.find(s => s.sym === sym).bars, ex = (bars.a[i + n] / bars.a[i] - 1) * 100;   // SPY is flat
+      const bars = input.stocks.find(s => s.sym === sym).bars, px = new Map(bars.t.map((t, k) => [t, bars.a[k]])), ex = (px.get(dates[i + n]) / px.get(dates[i]) - 1) * 100;   // SPY is flat
       (lean > 0 ? out.up : lean < 0 ? out.down : out.flat).push([sym, ex, lean]);
       for (const r of rows) if (r.b !== r.s) out.rows[r.k][r.b > r.s ? 'buy' : 'sell'].push([sym, ex]);
     }
@@ -95,8 +98,9 @@ test('measureOptionsLean: a pre-v2 ring entry (no skew, no unusual sums) is coun
 
 /* a 70-session calendar for the ring-cap cases: SPY flat, stock D up 1% a session */
 const dates70 = Array.from({ length: 70 }, (_, i) => { const t = new Date(Date.UTC(2026, 8, 1)); t.setUTCDate(t.getUTCDate() + i); return t.toISOString().slice(0, 10); });
-const series70 = (f) => ({ t: dates70, c: dates70.map((_, i) => f(i)), a: dates70.map((_, i) => f(i)) });
-const input70 = { asOf: dates70[69], market: { spy: series70(() => 100) }, stocks: [{ sym: 'D', bars: series70(i => 100 * 1.01 ** i) }] };
+const PRE70 = warm(dates70[0], 120);
+const series70 = (f) => ({ t: [...PRE70, ...dates70], c: [...PRE70.map(() => 100), ...dates70.map((_, i) => f(i))], a: [...PRE70.map(() => 100), ...dates70.map((_, i) => f(i))] });
+const input70 = { asOf: dates70[69], market: { spy: series70(() => 100) }, stocks: [{ sym: 'D', sector: SEC, bars: series70(i => 100 * 1.01 ** i) }] };
 const flatRing = (from, n) => dates70.slice(from, from + n).map(d => ({ d, pc: 0.3, iv: 0.3, vol: 10000, skew: 0, uc: 0, up: 0, uca: 0, upa: 0 }));
 
 test('the head of a TRUNCATED ring is not counted: a full ring lost the sessions its first entries were read against', () => {
@@ -128,13 +132,34 @@ test('a truncated stock still gives the day its skew: the median is over every s
   // E (verified, skew 0) beside F and G (full rings from session 10, skew 10): live, the median on sessions 10–19 was 10 and
   // E's skew read BUY 3 (10 under the median); the record must not drop F and G from the median while it drops their Flow
   const skewRing = (from, n, skew) => flatRing(from, n).map(h => ({ ...h, skew }));
-  const inp = { ...input70, stocks: ['E', 'F', 'G'].map(sym => ({ sym, bars: series70(i => 100 * 1.01 ** i) })) };
+  const inp = { ...input70, stocks: ['E', 'F', 'G'].map(sym => ({ sym, sector: SEC, bars: series70(i => 100 * 1.01 ** i) })) };
   const o = { asOf: dates70[69], stocks: new Map([['E', { sym: 'E', hist: skewRing(0, 59, 0) }], ['F', { sym: 'F', hist: skewRing(10, 60, 10) }], ['G', { sym: 'G', hist: skewRing(10, 60, 10) }]]) };
   const rec = measureOptionsLean(inp, o, rules);
   assert.equal(rec.truncated, 20, 'F and G: ten sessions each');
   assert.equal(rec.per.m1.rows.skew.buy.n, 39, 'E on sessions 10–48 (a 21-session forward price), the ten F/G-truncated sessions included');
   assert.equal(rec.per.m1.rows.skew.sell.n, 0);
   assert.ok(rec.per.m1.up.n >= 39);
+});
+
+test('a stock the scorer did not score that day is not measured and not in the median (Codex P2, PR #395)', () => {
+  // H has only the 70 sessions of bars (under the 120 the scorer wants), so the card never scored it: its skew of 50 must
+  // not enter the median and its rows must count nowhere; J has the history but no bar on one session
+  const skewRing = (from, n, skew) => flatRing(from, n).map(h => ({ ...h, skew }));
+  const short = { t: dates70, c: dates70.map(() => 100), a: dates70.map(() => 100) };
+  const gapT = [...PRE70, ...dates70].filter(t => t !== dates70[30]), gap = { t: gapT, c: gapT.map(() => 100), a: gapT.map(() => 100) };
+  const inp = { ...input70, stocks: [{ sym: 'E', sector: SEC, bars: series70(i => 100 * 1.01 ** i) }, { sym: 'H', sector: SEC, bars: short }, { sym: 'J', sector: SEC, bars: gap }] };
+  const o = { asOf: dates70[69], stocks: new Map([['E', { sym: 'E', hist: skewRing(0, 59, 0) }], ['H', { sym: 'H', hist: skewRing(0, 59, 50) }], ['J', { sym: 'J', hist: skewRing(0, 59, 0) }]]) };
+  const rec = measureOptionsLean(inp, o, rules);
+  assert.equal(rec.per.m1.rows.skew.sell.n, 0, 'H\'s skew against the median never counted');
+  assert.equal(rec.per.m1.rows.skew.buy.n, 0, 'E and J read against a median of 0, not of 50');
+  assert.equal(rec.unscored, 59 + 1, 'H on every ring session, J on the session it had no bar');
+  assert.equal(rec.stocksRead, 2);
+  assert.match(report(rec, rules), /60 where the stock was not scored that day/);
+  // the predicate is the scorer's own: on the demo every stock layersScore scores is eligible on its as-of day and no other is
+  const when = new Date(Date.parse('2026-12-09T02:00:00Z')), demo = rules.buildDemoLayersInput(when), scored = rules.layersScore(demo);
+  const ok = new Set(scored.stocks.map(s => s.sym));
+  for (const s of demo.stocks) assert.equal(rules.layersEligibleAt(s, demo.asOf, R) == null, ok.has(s.sym), s.sym);
+  assert.ok(scored.excluded.length >= 1 && demo.stocks.length === scored.stocks.length + scored.excluded.filter(x => demo.stocks.some(s => s.sym === x.sym)).length);
 });
 
 test('mergeOptions: rings from several saved bodies are one record, the newest body winning a session', () => {
@@ -154,7 +179,8 @@ test('the demo bodies measure: every scored stock read, every horizon the ring c
   const when = new Date(Date.parse('2026-12-09T02:00:00Z'));
   const inp = rules.buildDemoLayersInput(when), o = rules.buildDemoOptions(inp);
   const rec = measureOptionsLean(inp, o, rules);
-  assert.equal(rec.stocksRead, inp.stocks.length);   // the demo's MISSED stock has no reading today, but its ring still reads on past sessions
+  assert.equal(rec.stocksRead, rules.layersScore(inp).stocks.length, 'the scored universe: the demo\'s MISSED stock has no reading today but its ring reads on past sessions; the stock the scorer leaves out is never measured');
+  assert.ok(rec.unscored > 0);
   assert.ok(rec.sessions >= 60 && rec.sessions <= 61);
   assert.ok(rec.per.w1.up.n + rec.per.w1.down.n + rec.per.w1.flat.n > 0);
   assert.equal(rec.per.m6.up.n + rec.per.m6.down.n + rec.per.m6.flat.n, 0, 'a 61-session ring reaches no 126-session horizon');

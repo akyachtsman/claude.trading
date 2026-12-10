@@ -25,7 +25,8 @@
    against ten sessions — a lean that never showed. A stock's first `LY_OPT_WINDOW` ring sessions are therefore counted
    only where its merged ring starts where the FEED's did — some saved body holds that stock's ring short of the cap,
    starting on that same session — and skipped otherwise (`truncated`, said in the output; Codex P2, PR #395), though its
-   skew that day still enters the day's median, as it did live. Saving a
+   skew that day still enters the day's median, as it did live. A stock the scorer left out on a session (`layersEligibleAt`:
+   under 120 priced sessions yet, no price that day) had no reading on the card and is left out here too (`unscored`). Saving a
    body within the first 60 sessions of the feed, and then one every few weeks, keeps every session countable.
 
    Output: the record as text (one table per horizon) or, with --json, the whole object. Exit 0; 1 on bad arguments or a
@@ -46,7 +47,7 @@ export function loadRules() {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'scripts/config.js'), 'utf8'), ctx, { filename: 'config.js' });
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'scripts/data.js'), 'utf8'), ctx, { filename: 'data.js' });
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'scripts/layers.js'), 'utf8') +
-    '\n;globalThis.__rules = { LAYERS_RULES, LY_OPT_WINDOW, layersDecode, layersOptionsDecode, layersOptionsReadAt, layersOptionsRows, layersOptionsLean, lyMedian, lyPct, buildDemoLayersInput, buildDemoOptions };',
+    '\n;globalThis.__rules = { LAYERS_RULES, LAYERS_SECTORS, LY_OPT_WINDOW, layersEligibleAt, layersDecode, layersOptionsDecode, layersOptionsReadAt, layersOptionsRows, layersOptionsLean, lyMedian, lyPct, layersScore, buildDemoLayersInput, buildDemoOptions };',
     ctx, { filename: 'layers.js' });
   return ctx.__rules;
 }
@@ -102,7 +103,7 @@ export function measureOptionsLean(input, opt, rules, opts = {}) {
     const v = m.get(d);
     return v == null ? NaN : v;
   };
-  const src = new Map((input.stocks || []).map(s => [s.sym, s.bars]));
+  const src = new Map((input.stocks || []).map(s => [s.sym, s.bars])), stock = new Map((input.stocks || []).map(s => [s.sym, s]));
   const per = {};
   for (const h of H.order) {
     per[h] = { up: cell(), down: cell(), strongUp: cell(), strongDown: cell(), flat: cell(), rows: {} };
@@ -114,11 +115,14 @@ export function measureOptionsLean(input, opt, rules, opts = {}) {
   const days = [...sessions].sort();
   const W = rules.LY_OPT_WINDOW, verified = new Map();   // a ring not merged (one body) starts where the feed did only if it is short of the cap
   for (const [sym, row] of opt.stocks) verified.set(sym, row.startVerified != null ? row.startVerified === true : (row.hist || []).length < RING);
-  let cases = 0, ringOld = 0, truncated = 0, stocksRead = 0, first = null, last = null;
+  let cases = 0, ringOld = 0, truncated = 0, unscored = 0, stocksRead = 0, first = null, last = null;
   for (const d of days) {
     const i = idx.get(d), reads = [];
     for (const [sym, row] of opt.stocks) {
       if (!src.has(sym)) continue;                         // SPY and QQQ ride along in the feed; only scored stocks are measured
+      // the scorer's own gate for THAT session (too little history yet, no price that day): a stock the card did not score
+      // that day had no reading on it and was not in the day's median (Codex P2, PR #395)
+      if (rules.layersEligibleAt(stock.get(sym), d, R)) { if (row.hist.some(h => h && h.d === d)) unscored++; continue; }
       const x = rules.layersOptionsReadAt(row.hist, d);
       if (x) reads.push([sym, x]);
     }
@@ -148,7 +152,7 @@ export function measureOptionsLean(input, opt, rules, opts = {}) {
     }
     if (any) { stocksRead = Math.max(stocksRead, kept.length); if (!first) first = d; last = d; }
   }
-  return { asOf: opt.asOf, version: R.version, bodies: opt.bodies || [opt.asOf], from: first, to: last, sessions: days.length, stocksRead, cases, ringOld, truncated, floors: { minCases: H.measure.minCases, minBeat: H.measure.minBeat }, per };
+  return { asOf: opt.asOf, version: R.version, bodies: opt.bodies || [opt.asOf], from: first, to: last, sessions: days.length, stocksRead, cases, ringOld, truncated, unscored, floors: { minCases: H.measure.minCases, minBeat: H.measure.minBeat }, per };
 }
 
 /* A cell in words, under the tiers' own floors. */
@@ -162,7 +166,7 @@ export function leanWord(c, rules) {
 
 export function report(rec, rules) {
   const H = rules.LAYERS_RULES.horizons, names = { w1: '1 week', m1: '1 month', m3: '3 months', m6: '6 months' };
-  const out = [`Options lean record (rules ${rec.version}): sessions ${rec.from || '—'} to ${rec.to || '—'} (${rec.sessions} with ring entries, up to ${rec.stocksRead} stocks read), bodies ${rec.bodies.join(', ')}; ${rec.cases.toLocaleString('en-US')} cases with a lean, ${rec.ringOld} of them on a pre-v2 ring entry (Flow alone); ${rec.truncated.toLocaleString('en-US')} stock-session${rec.truncated === 1 ? '' : 's'} at the head of a truncated ring not counted.`];
+  const out = [`Options lean record (rules ${rec.version}): sessions ${rec.from || '—'} to ${rec.to || '—'} (${rec.sessions} with ring entries, up to ${rec.stocksRead} stocks read), bodies ${rec.bodies.join(', ')}; ${rec.cases.toLocaleString('en-US')} cases with a lean, ${rec.ringOld} of them on a pre-v2 ring entry (Flow alone); ${rec.truncated.toLocaleString('en-US')} stock-session${rec.truncated === 1 ? '' : 's'} at the head of a truncated ring not counted, ${rec.unscored.toLocaleString('en-US')} where the stock was not scored that day (too little history, no price).`];
   for (const h of H.order) {
     const P = rec.per[h];
     out.push('', `${names[h] || h} (${H.sessions[h]} sessions; split flow ${H.options.split[h].flow} / unusual ${H.options.split[h].unusual} / skew ${H.options.split[h].skew}):`);

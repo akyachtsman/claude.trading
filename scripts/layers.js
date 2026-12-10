@@ -977,16 +977,31 @@ function buildDemoOptions(input) {
 }
 
 /* ── everything ───────────────────────────────────────────────────────────── */
+/* Whether a stock is scored on session `d` — null, or the reason it is left out (the write-up's `excluded` words): its
+   sector maps to one of the eleven, it has `minSessions` priced bars up to `d`, and a bar for `d` itself. ONE predicate:
+   layersScore asks it for the as-of day and the record's tool (tools/options-lean-measure.mjs) for each past session, so a
+   stock the card never scored is never measured (Codex P2, PR #395). Pure. */
+function layersEligibleAt(s, d, R = LAYERS_RULES) {
+  const b = s && s.bars;
+  if (LAYERS_SECTORS.findIndex(x => x[0] === s.sector) < 0) return 'its sector does not map to one of the eleven';
+  let n = 0, has = false;
+  if (b && Array.isArray(b.t) && Array.isArray(b.c)) for (let i = 0; i < b.t.length; i++) {
+    if (b.t[i] > d) break;
+    if (b.t[i] === d) has = true;
+    if (Number.isFinite(lyNum(b.c[i]))) n++;
+  }
+  if (n < R.minSessions) return 'under ' + R.minSessions + ' sessions of history';
+  if (!has) return 'no price for the as-of day';
+  return null;
+}
 function layersScore(input, R = LAYERS_RULES) {
   const asOf = input.asOf;
   const excluded = (input.excluded || []).slice();
   const ready = [];
   for (const s of input.stocks || []) {
-    const b = s.bars, n = b && b.c ? b.c.filter(v => Number.isFinite(lyNum(v))).length : 0;
+    const b = s.bars, why = layersEligibleAt(s, asOf, R);
+    if (why) { excluded.push({ sym: s.sym, name: s.name, why }); continue; }
     const secIdx = LAYERS_SECTORS.findIndex(x => x[0] === s.sector);
-    if (secIdx < 0) { excluded.push({ sym: s.sym, name: s.name, why: 'its sector does not map to one of the eleven' }); continue; }
-    if (n < R.minSessions) { excluded.push({ sym: s.sym, name: s.name, why: 'under ' + R.minSessions + ' sessions of history' }); continue; }
-    if (b.t[b.t.length - 1] !== asOf) { excluded.push({ sym: s.sym, name: s.name, why: 'no price for the as-of day' }); continue; }
     const a = b.a || b.c, i = a.length - 1, ma = lySmaAt(a, 50, i);
     ready.push({ src: s, b, sec: secIdx, above50: Number.isFinite(ma) ? lyNum(a[i]) > ma : null });
   }
