@@ -12812,7 +12812,7 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   await expect(page.locator('#layersGrid .ly-tierh--up').first()).toContainText(/^Likely up · top 2% · \d+ stocks?/);
   await expect(page.locator('#layersGrid .ly-tierh--down').first()).toContainText(/^Likely down · top 2% · \d+ stocks?/);
   await expect(page.locator('#layersGrid .ly-tierh .ly-hzrec')).toHaveCount(await page.locator('#layersGrid .ly-tierh').count());
-  await expect(page.locator('#layersCal')).toHaveText(/^At 1 week the score weighs the stock 64%, its sector 29% and the market 7%; the options market's 30% is spread over them until its rule is ruled\. Likely up: .+\. Likely down: .+\.$/);
+  await expect(page.locator('#layersCal')).toHaveText(/^At 1 week the score weighs the stock 64%, its sector 29% and the market 7%; the options market's 30% is in shadow, spread over them until its record is in\. Likely up: .+\. Likely down: .+\.$/);
   // a pick: ticker and name, price and day change, the readings pulling its score the tier's way (a rule chip first where
   // one fired this week), in words — no letters anywhere (owner 2026-12-08: "I don't need the lettering back")
   const rowOk = await page.evaluate(() => [...document.querySelectorAll('#layersGrid .ly-col .ly-tile')].every(t => {
@@ -12835,7 +12835,7 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   await expect(page.locator('#layersHz button[data-h="w1"]')).toHaveAttribute('aria-pressed', 'false');
   const m6 = await picksAt('m6');
   expect(await tiles(), '6 months: its own picks').toEqual([...m6.upL, ...m6.upN, ...m6.dnL, ...m6.dnN]);
-  await expect(page.locator('#layersCal')).toContainText('At 6 months the score weighs the stock 42%, its sector 37% and the market 21%; the options market\'s 5% is spread');
+  await expect(page.locator('#layersCal')).toContainText('At 6 months the score weighs the stock 42%, its sector 37% and the market 21%; the options market\'s 5% is in shadow, spread over them until its record is in.');
   expect(await lyH(), 'a horizon switch: the same height').toBe(h0);
   await page.locator('#layersHz button[data-h="w1"]').click();
   expect(await tiles()).toEqual([...w1.upL, ...w1.upN, ...w1.dnL, ...w1.dnN]);
@@ -12883,7 +12883,8 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   await expect(ot.nth(2).locator('.ly-wv')).toHaveText(/^\d{3}$/);
   await expect(wx.locator('.ly-wb--options .ly-unus')).toContainText(/\d+ call-heavy · \d+ put-heavy · \d+ stocks read$/);
   await expect(wx.locator('.ly-wb--options .ly-wnote')).toContainText('demo: made-up numbers');
-  await expect(wx.locator('.ly-wb--options .ly-wh')).toContainText('30% at 1 week, reserved');
+  await expect(wx.locator('.ly-wb--options .ly-wh')).toContainText('30% at 1 week, in shadow');
+  await expect(wx.locator('.ly-wb--options .ly-wnote'), 'the shadow counts across the stocks read (ruling M)').toContainText(/In shadow: \d+ stocks lean up, \d+ down on their options rows at 1 week; nothing counts yet\./);
   expect(await page.evaluate(() => [...document.querySelectorAll('#layersWeather .ly-wb--options *')].every(n => !/^rgb\((91, 227, 138|255, 138, 140|47, 158, 79|191, 64, 69)\)$/.test(getComputedStyle(n).color))), 'no BUY or SELL ink anywhere in the options block, the call-heavy / put-heavy counts included (ruling A; a lean is not ruled, Codex P2)').toBe(true);
   // a sector click filters the picks to it, and a second click clears it; the height holds
   const topSec = Number(await secs.first().getAttribute('data-sec'));
@@ -13072,14 +13073,25 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
       if (rows.length !== L.rows.length) problems.push(name + ' rows ' + rows.length + ' vs ' + L.rows.length);
       rows.forEach((r, i) => { if (r.querySelector('.ly-lb').textContent !== L.rows[i].word || r.querySelector('.ly-lv').textContent !== L.rows[i].value || r.dataset.k !== L.rows[i].k) problems.push(name + ' row ' + i); });
       const sum = rows.reduce((s, r) => s + num(r.querySelector('.ly-lp').textContent), 0), lp = lay.querySelector('.ly-lpts');
+      if (name === 'options') {
+        // the options lean runs in SHADOW (ruling M): its rows are drawn with the points they WOULD add, flagged, and count in nothing
+        if (!lay.querySelector('.ly-lnote') || !/In shadow \(ruling M/.test(lay.querySelector('.ly-lnote').textContent)) problems.push('options note');
+        if (!L.shadow || L.pts !== 0 || L.w !== 0) problems.push('options counted');
+        if (rows.length !== (st.opt && st.opt.state === 'read' ? (h === 'w1' || h === 'm1' ? 3 : 1) : 0)) problems.push('options rows ' + rows.length + ' at ' + h);
+        if (rows.some(r => !r.classList.contains('is-shadow') || !/would add/.test(r.title))) problems.push('a shadow row not flagged');
+        if (rows.length && !/^would add [+−]?\d+(\.\d)?$/.test(lp.textContent)) problems.push('options head ' + lp.textContent);
+        if (rows.length && Math.abs(sum - num(lp.textContent.replace('would add ', ''))) > 0.06) problems.push('options sums ' + sum + ' vs ' + lp.textContent);
+        if (!rows.length && lp) problems.push('options carries points');
+        continue;
+      }
       if (rows.length && Math.abs(sum - num(lp.textContent)) > 0.06) problems.push(name + ' sums ' + sum + ' vs ' + lp.textContent);
       if (rows.length) layerSum += num(lp.textContent);
-      if (name === 'options' && (!lay.querySelector('.ly-lnote') || lp)) problems.push('options carries points');
     }
     if (!/^score [+−]?\d+(\.\d)? · \d+(st|nd|rd|th) of \d+ · (Likely up|Lean up|Toss-up|Lean down|Likely down)$/.test(head)) problems.push('head ' + head);
     if (Math.abs(layerSum - bd.score) > 0.25) problems.push('layers ' + layerSum + ' vs ' + bd.score);
     if (/\b[A-K]\b/.test([...why.querySelectorAll('.ly-lb')].map(e => e.textContent).join(' ').replace(/S&P/g, ''))) problems.push('a letter');
-    return { lays, h3: why.querySelector('h3').textContent, words: [...why.querySelectorAll('.ly-lay--stock .ly-lb')].map(e => e.textContent), problems };
+    return { lays, h3: why.querySelector('h3').textContent, words: [...why.querySelectorAll('.ly-lay--stock .ly-lb')].map(e => e.textContent),
+      optWords: [...why.querySelectorAll('.ly-lay--options .ly-lb')].map(e => e.textContent), optRead: !!(st.opt && st.opt.state === 'read'), problems };
   }, [sym, h]);
   const why1 = await whyOk('w1');
   expect(why1.problems, 'Why at 1 week: rows in words, sums to the layer, layers to the score').toEqual([]);
@@ -13087,7 +13099,18 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   expect(why1.h3).toBe('Why, at 1 week');
   expect(why1.words, 'at 1 week G, H and K carry nothing (ruling J): the streak, the two stochastics and the rule').toEqual(['Streak', 'Stochastic', 'Daily', 'Rule 3']);
   await expect(page.locator('#layersDetailBody .ly-lay--stock .ly-lh .ly-muted')).toHaveText('64% of the score');
-  await expect(page.locator('#layersDetailBody .ly-lay--options .ly-lh .ly-muted')).toHaveText('30% reserved');
+  await expect(page.locator('#layersDetailBody .ly-lay--options .ly-lh .ly-muted').first()).toHaveText('30% in shadow');
+  // the options lean's three rows (rules v22, ruling M, 2026-12-09): Flow, Unusual and Skew at 1 week, in words, muted and italic,
+  // each saying what it would add; at 6 months the split leaves Skew alone
+  expect(why1.optWords, 'the three options rows at 1 week').toEqual(why1.optRead ? ['Flow', 'Unusual', 'Skew'] : []);
+  if (why1.optRead) {
+    await expect(page.locator('#layersDetailBody .ly-lay--options .ly-ln.is-shadow')).toHaveCount(3);
+    await expect(page.locator('#layersDetailBody .ly-ln[data-k="flow"] .ly-lv')).toHaveText(/^put\/call \d\.\d\d, /);
+    await expect(page.locator('#layersDetailBody .ly-ln[data-k="unusual"] .ly-lv')).toHaveText(/^(no unusual strike today|calls \$|puts \$|mixed: calls \$)/);
+    await expect(page.locator('#layersDetailBody .ly-ln[data-k="skew"] .ly-lv')).toHaveText(/^[+−]?\d+\.\d pts, (within 4 of|\d+\.\d (steeper|flatter) than) the day's median \([+−]?\d+\.\d\)$/);
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('#layersDetailBody .ly-ln.is-shadow .ly-lp')).fontStyle), 'a shadow row\'s points in italics').toBe('italic');
+    expect(await page.evaluate(() => [...document.querySelectorAll('#layersDetailBody .ly-lay--options .ly-lp')].every(n => !/^rgb\((91, 227, 138|255, 138, 140|47, 158, 79|191, 64, 69)\)$/.test(getComputedStyle(n).color))), 'no BUY or SELL ink on a shadow row').toBe(true);
+  }
   await lads.nth(3).click();
   await expect(lads.nth(3)).toHaveAttribute('aria-pressed', 'true');
   await expect(lads.nth(0)).toHaveAttribute('aria-pressed', 'false');
@@ -13095,6 +13118,7 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   expect(why6.problems, 'Why at 6 months').toEqual([]);
   expect(why6.h3).toBe('Why, at 6 months');
   expect(why6.words.slice(0, 3)).toEqual(['200-day', '50-day', '25-day']);
+  expect(why6.optWords, 'at 6 months Flow and Unusual have no split: Skew alone').toEqual(why6.optRead ? ['Skew'] : []);
   expect(await page.evaluate(() => lyState.h), 'the ladder changes the card, not the panel').toBe('w1');
   if (!testInfo.project.use.hasTouch) {
     // a Why row: the evidence behind it on hover — J is two strips (the 13-week %K with the 30 and 80 lines, the daily
@@ -13109,16 +13133,22 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
     await expect(page.locator('#layersTip svg.ly-pic path.ly-ma200'), 'the 200-day average drawn').toHaveCount(1);
     await page.locator('#layersDetailBody .ly-ln[data-k="A"]').first().hover();
     await expect(page.locator('#layersTip')).toContainText('Brent oil');
+    if (why1.optRead) {
+      await lads.nth(0).click();
+      await page.locator('#layersDetailBody .ly-ln[data-k="flow"]').hover();
+      await expect(page.locator('#layersTip'), 'a shadow row\'s evidence card says so').toContainText('In shadow (ruling M, 2026-12-09)');
+      await expect(page.locator('#layersTip')).toContainText('Flow');
+    }
     await page.mouse.move(1, 1);
     await expect(page.locator('#layersTip')).toBeHidden();
   }
   // The Options market block (step 2b, ruling L): READINGS only, right after Why — put/call against the stock's own ten-session
   // average, volume, the straddle's expected move, ATM implied volatility with its percentile, skew, premium, unusual strikes — and a
-  // line saying the layer scores nothing until its rule is ruled. The demo's numbers are made up and say so.
+  // line pointing at Why for the points they would add, in shadow (ruling M). The demo's numbers are made up and say so.
   const opt = page.locator('#layersDetailBody .ly-options');
   await expect(opt).toHaveCount(1);
   expect(await page.evaluate(() => { const b = document.querySelector('#layersDetailBody .ly-why'); return b && b.previousElementSibling.classList.contains('ly-horizons') && b.nextElementSibling && b.nextElementSibling.classList.contains('ly-options'); }), 'Horizons, Why, then the Options market').toBe(true);
-  await expect(opt.locator('.ly-layer-h .ly-muted')).toContainText('scores nothing until its rule is ruled');
+  await expect(opt.locator('.ly-layer-h .ly-muted')).toContainText('the points they would add are in Why above, in shadow');
   const optRows = opt.locator('.ly-optrow');
   const optDemo = await page.evaluate(sym => { const r = lyOpt.stocks.get(sym); return { missed: !!r.missed, un: r.missed ? 0 : r.read.un.length }; }, sym);
   if (optDemo.missed) await expect(opt.locator('.ly-optstate')).toContainText('Missed');
@@ -13165,7 +13195,7 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
     await expect(dlg).toBeHidden();
   }
   await page.locator('#layersQ').fill('');
-  await expect(page.locator('#layersNotYet')).toContainText('The options market layer scores nothing yet');
+  await expect(page.locator('#layersNotYet')).toContainText('The options market layer counts nothing yet: its rule (the options lean, ruling M of 2026-12-09) runs in SHADOW');
   await expect(page.locator('#layersNotYet')).toContainText(`Readings for ${optCases.n} stocks at the close of`);
   await expect(page.locator('#layersNotYet')).toContainText(`(${optCases.missedN} missed) are in each stock's write-up`);
   expect(await lyH(), 'at the end: the same height').toBe(h0);

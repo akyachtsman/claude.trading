@@ -11207,13 +11207,15 @@ const lyNth = n => n === 1 ? 'every session' : 'every ' + n + (n % 10 === 2 && n
    The feed gathers each stock's chain once a session (the day's put/call, volume, ATM implied volatility, skew, the
    ATM straddle's expected move, premium traded, unusual strikes, and a ring of its last 60 sessions); the page reads
    today against the stock's own past (layersOptionsRead) and prints it. Nothing here scores: the options LEAN — how the
-   readings become points — is a scoring rule and waits for its ruling (rules file, section 4), so lyHzWeights keeps
-   spreading the options weight over the other layers. Its own poll (deskOptions), its own switch (DESK_OPTIONS_LIVE,
+   readings become points — is a scoring rule, ruled on 2026-12-09 (ruling M, "Shadow first, then count"): the three rows
+   Flow / Unusual / Skew are read (layersOptionsApply, once a body lands and again after a rescore) and SHOWN in the
+   stock card's Why block with the points they would add, while lyHzWeights keeps spreading the options weight over the
+   other layers until the 30-session record is in and the owner rules it on. Its own poll (deskOptions), its own switch (DESK_OPTIONS_LIVE,
    on since the owner's deploy of 2026-12-09), so a day the options feed is behind never holds the Strategies Chart back. */
 const LY_OPT_POLL_BEHIND_MS = 60_000, LY_OPT_POLL_CURRENT_MS = 30 * 60_000;
 let lyOpt = null, lyOptLive = { ok: false, answered: false, target: null, done: null, total: null }, lyOptTimer = 0, lyOptPolling = false;
 function lyOptStart(input) {
-  if (DESK.mode === 'demo') { lyOpt = buildDemoOptions(input); return; }
+  if (DESK.mode === 'demo') { lyOpt = buildDemoOptions(input); if (lyData) layersOptionsApply(lyData, lyOpt); return; }
   lyOpt = null;
   if (DESK_OPTIONS_LIVE) lyOptPoll();
 }
@@ -11235,7 +11237,7 @@ async function lyOptPoll() {
   try { r = await deskOptions(); } catch (e) { r = null; }
   lyOptPolling = false;
   if (r && r.payload && (!lyOpt || lyOpt.asOf !== r.payload.asOf)) {
-    try { lyOpt = layersOptionsDecode(r.payload); fresh = true; } catch (e) { console.warn('Options: the feed did not decode', e && e.message); }
+    try { lyOpt = layersOptionsDecode(r.payload); fresh = true; if (lyData) layersOptionsApply(lyData, lyOpt); } catch (e) { console.warn('Options: the feed did not decode', e && e.message); }
   }
   const was = lyOptLive.ok;
   lyOptLive = { ok: !!r && !r.failed, answered: !!r, target: r ? r.target : lyOptLive.target, done: r ? r.done : null, total: r ? r.total : null };
@@ -11249,6 +11251,8 @@ function lyOptPaint() {
   if (lyData) renderLayers();
   const body = document.getElementById('layersDetailBody'), old = body && lyDetailSt ? body.querySelector('.ly-options') : null;
   if (old) old.replaceWith(lyOptionsBlock(lyDetailSt));
+  const why = body && lyDetailSt ? body.querySelector('.ly-why') : null;   /* the Why block's options rows read the same body */
+  if (why) why.replaceWith(lyWhyBlock(lyDetailSt));
 }
 /* The feed's state in one sentence, for the not-yet list and a write-up with nothing to show. */
 function lyOptState() {
@@ -11272,7 +11276,7 @@ function lyOptRow(b, label, value, note) {
 function lyOptionsBlock(st) {
   const b = el('div', 'ly-block ly-options');
   const h = el('div', 'ly-layer-h');
-  h.append(el('h3', null, 'Options market'), el('span', 'ly-muted', 'Readings only: this layer scores nothing until its rule is ruled'));
+  h.append(el('h3', null, 'Options market'), el('span', 'ly-muted', 'Readings; the points they would add are in Why above, in shadow'));
   b.appendChild(h);
   const note = t => { b.appendChild(el('p', 'ly-muted ly-optstate', t)); return b; };
   const state = lyOptState();
@@ -11365,7 +11369,31 @@ function lyHzLine(st) {
 }
 const lySigBuy = g => g[0].includes('BUY');
 const lyHzName = h => LAYERS_RULES.horizons.names[h] || h;
-/* The layer weights in force at the horizon: the options share is spread over the others until the options lean is ruled (ruling L). */
+/* The evidence card for an options row of the Why block (ruling M): the row's reading, the numbers it was read from
+   (the stock's own feed row and the day's median skew) and that it is in shadow. No picture: the ring is a month old at most. */
+function lyTipOptions(st, k) {
+  const tip = lyTipEl(); tip.textContent = '';
+  const r = ((st.opt && st.opt.rows) || []).find(x => x.k === k), x = lyOpt && lyOpt.stocks ? layersOptionsRead(lyOpt.stocks.get(st.sym), lyOpt.asOf) : null;
+  const sh = lyData && lyData.horizons ? lyData.horizons.optionsShadow : null;
+  const h = el('div', 'ly-tip-h');
+  h.append(el('span', null, st.sym + ' · Options: ' + (r ? r.word : k)), el('span', 'ly-tp', r ? 'B ' + r.b + ' · S ' + r.s + ' of ' + r.max : '—'));
+  tip.appendChild(h);
+  if (r) lyTipRow(tip, r.label, '', r.value);
+  const n = v => Number.isFinite(v) ? v.toLocaleString('en-US') : '—';
+  if (x && k === 'flow') {
+    lyTipRow(tip, 'Put/call today', x.pc == null ? '—' : x.pc.toFixed(2), n(x.pv) + ' puts · ' + n(x.cv) + ' calls traded');
+    lyTipRow(tip, '10-session average', x.pc10 == null ? 'none yet (' + x.pcN + ' of ' + LAYERS_RULES.horizons.options.flow.minDays + ' sessions)' : x.pc10.toFixed(2) + ' over ' + x.pcN + ' sessions');
+    lyTipRow(tip, 'Volume against usual', x.volX == null ? '—' : x.volX.toFixed(2) + '×', n(x.vol) + ' contracts' + (x.vol10 ? ' · usual ' + n(x.vol10) : ''));
+  } else if (x && k === 'unusual') {
+    if (!(x.un || []).length) lyTipRow(tip, 'Unusual strikes', 'none today');
+    (x.un || []).forEach(u => lyTipRow(tip, (u.t === 'C' ? 'CALL ' : 'PUT ') + u.k + ' · ' + lyDay(u.e), lyMoney(u.pm), n(u.v) + ' traded · ' + n(u.oi) + ' open' + (u.ask === true ? ' · at or above the mid' : u.ask === false ? ' · under the mid' : '')));
+  } else if (x && k === 'skew') {
+    lyTipRow(tip, 'This stock', x.skew == null ? '—' : lySignedPts(x.skew) + ' pts', '5%-out put IV minus 5%-out call IV');
+    lyTipRow(tip, 'The day\'s median', sh && sh.medSkew != null ? lySignedPts(sh.medSkew) + ' pts' : '—', sh ? 'across ' + sh.n + ' stocks read' : '');
+  }
+  tip.appendChild(el('div', 'ly-tip-f', 'In shadow (ruling M, 2026-12-09): shown with the points it would add, counted in no score yet.'));
+}
+/* The layer weights in force at the horizon: the options share is spread over the others while the options lean is in shadow (ruling M). */
 const lyWeights = h => lyHzWeights(h, LAYERS_RULES, !!(lyData && lyData.horizons && lyData.horizons.options));
 const lyWPct = w => Math.round(w) + '%';
 
@@ -11445,7 +11473,7 @@ function renderLayersControls() {
 function lyCalText() {
   const h = lyState.h, w = lyWeights(h), M = LAYERS_RULES.horizons;
   let t = 'At ' + lyHzName(h) + ' the score weighs the stock ' + lyWPct(w.stock) + ', its sector ' + lyWPct(w.sector) + ' and the market ' + lyWPct(w.macro);
-  t += w.options ? ' and the options market ' + lyWPct(w.options) + '.' : '; the options market\'s ' + M.layers[h].options + '% is spread over them until its rule is ruled.';
+  t += w.options ? ' and the options market ' + lyWPct(w.options) + '.' : '; the options market\'s ' + M.layers[h].options + '% is in shadow, spread over them until its record is in.';
   const rec = tier => { const cell = lyMeasure && lyMeasure.per && lyMeasure.per[h] ? lyMeasure.per[h][tier] : null; return lyMeasureWords(cell, tier); };
   t += ' Likely up: ' + rec(2) + '. Likely down: ' + rec(-2) + '.';
   return t;
@@ -11604,11 +11632,11 @@ function renderLayersWeather(box) {
   });
   sb.appendChild(list);
   box.appendChild(sb);
-  /* Options market: the feed's readings across every stock it read (no points until the options lean is ruled) */
+  /* Options market: the feed's readings across every stock it read (the lean is in shadow, ruling M: the rows and their would-be points are in each stock's Why block) */
   const ob = el('div', 'ly-wb ly-wb--options');
   /* one short line at every horizon (a second line would move the panel's height on a horizon click, owner 2026-11-15) */
-  const oh = lyWxHead('Options market', w.options ? 'counts ' + lyWPct(w.options) + ' at ' + lyHzName(h) : M.layers[h].options + '% at ' + lyHzName(h) + ', reserved');
-  if (!w.options) oh.title = 'The options market\'s ' + M.layers[h].options + '% of the ' + lyHzName(h) + ' score is spread over the other layers until its rule (the options lean) is ruled.';
+  const oh = lyWxHead('Options market', w.options ? 'counts ' + lyWPct(w.options) + ' at ' + lyHzName(h) : M.layers[h].options + '% at ' + lyHzName(h) + ', in shadow');
+  if (!w.options) oh.title = 'The options market\'s ' + M.layers[h].options + '% of the ' + lyHzName(h) + ' score is spread over the other layers while its rule (the options lean, ruling M) runs in shadow: each stock\'s Why block shows the points it would add.';
   ob.appendChild(oh);
   const om = layersOptionsMarket(lyOpt), state = lyOptState();
   if (state || !om || !om.n) ob.appendChild(el('p', 'ly-muted ly-optstate', 'No options readings: ' + (state || 'nothing was read') + '.'));
@@ -11629,7 +11657,8 @@ function renderLayersWeather(box) {
     un.append(el('span', null, 'Unusual strikes today'), el('span', 'ly-num', ''));
     un.lastChild.append(el('b', null, String(om.callHeavy)), document.createTextNode(' call-heavy · '), el('b', null, String(om.putHeavy)), document.createTextNode(' put-heavy · ' + om.n + ' stocks read'));
     ob.appendChild(un);
-    ob.appendChild(el('p', 'ly-muted ly-wnote', 'Readings at the close of ' + lyDay(lyOpt.asOf) + (lyOpt.source === 'demo' ? ' · demo: made-up numbers' : '') + '. They score nothing until the options lean is ruled.'));
+    const sh = lyData.horizons && lyData.horizons.optionsShadow, c = sh && sh.counts ? sh.counts[h] : null;
+    ob.appendChild(el('p', 'ly-muted ly-wnote', 'Readings at the close of ' + lyDay(lyOpt.asOf) + (lyOpt.source === 'demo' ? ' · demo: made-up numbers' : '') + '. In shadow' + (c ? ': ' + c.up + ' stocks lean up, ' + c.down + ' down on their options rows at ' + lyHzName(h) : '') + '; nothing counts yet.'));
   }
   box.appendChild(ob);
 }
@@ -11718,7 +11747,7 @@ function renderLayersNotYet() {
     if (thin) add('Hit rates under ' + M.measure.minCases + ' cases (' + thin + ' of the 16 Likely and Lean cells) read "not enough history": the feed keeps about a year of sessions and the measurement cuts it ' + lyNth(m.stride) + ' (' + m.cuts + ' cuts), so the long horizons have few cases until a deeper history is pulled (the redesign\'s later step).');
   }
   { const st = lyOptState();
-    add('The options market layer scores nothing yet: how its readings become points is a scoring rule awaiting its ruling (ruling L), so its weight is spread over the other layers. '
+    add('The options market layer counts nothing yet: its rule (the options lean, ruling M of 2026-12-09) runs in SHADOW — each stock\'s Why block shows the points its Flow, Unusual and Skew rows would add — and its weight is spread over the other layers until the 30-session record is in and the owner rules it on. '
       + (st ? 'No readings: ' + st + '.' : 'Readings for ' + lyOpt.n + ' stocks at the close of ' + lyDay(lyOpt.asOf) + (lyOpt.missed ? ' (' + lyOpt.missed + ' missed)' : '') + ' are in each stock\'s write-up.')); }
   const ex = lyData.excluded;
   if (ex.length) add('Left out: ' + ex.map(e => e.sym + ' (' + e.why + ')').join(', ') + '. The letters are built for single stocks priced in dollars with at least ' + LAYERS_RULES.minSessions + ' sessions of history.');
@@ -12087,6 +12116,7 @@ function wireLayers() {
       if (!ln || !lyDetailSt || !lyData) return false;
       const k = ln.dataset.k;
       if (k === 'rule') lyTipStock(lyDetailSt, 'J');
+      else if (k === 'flow' || k === 'unusual' || k === 'skew') lyTipOptions(lyDetailSt, k);
       else if ('ABCD'.includes(k)) lyTipOuter(k);
       else lyTipStock(lyDetailSt, k);
       return true;
@@ -12169,7 +12199,7 @@ async function lyLivePoll() {
     try {
       input = layersDecode(r.payload);
       const scored = layersScore(input);
-      if (scored.stocks.length) { lyData = scored; lySetInput(input); lyLive.fgLast = input.fgLast; fresh = true; lyMeasureFor(input); }
+      if (scored.stocks.length) { lyData = scored; lySetInput(input); lyLive.fgLast = input.fgLast; fresh = true; lyMeasureFor(input); if (lyOpt) layersOptionsApply(lyData, lyOpt); }
     } catch (e) { console.warn('Layers: the feed did not decode', e && e.message); }
   }
   lyLive = { ...lyLive, ok: !!r && !r.failed, answered: !!r, target: r ? r.target : lyLive.target, done: r ? r.done : null, total: r ? r.total : null };
@@ -12422,7 +12452,8 @@ function lyLadder(st) {
 }
 /* WHY the stock scores what it scores at the horizon (owner 2026-12-08: readings in words with their points, no letters;
    a one-word label a row; the evidence card on hover): the score split into its four layers, each with its weight and
-   its points, and each layer into its rows. The options layer carries its weight and no rows until its lean is ruled. */
+   its points, and each layer into its rows. The options layer's rows are in SHADOW (ruling M): drawn with the points they
+   would add at the ruled weight, in muted ink and italics, counted in nothing; its header says so. */
 function lyWhyBlock(st) {
   const h = lyCardH(), bd = layersHzBreakdown(st, lyData, h), b = el('div', 'ly-block ly-why');
   const hd = el('div', 'ly-layer-h');
@@ -12432,15 +12463,20 @@ function lyWhyBlock(st) {
   for (const name of ['stock', 'options', 'sector', 'macro']) {
     const L = bd.layers[name], lay = el('div', 'ly-lay ly-lay--' + name), lh = el('div', 'ly-lh');
     const title = LAYERS_LAYER_NAMES[name] + (name === 'sector' ? ': ' + lyData.sectors[st.sec].name : '');
-    lh.append(el('b', null, title), el('span', 'ly-muted', L.w ? lyWPct(L.w) + ' of the score' : LAYERS_RULES.horizons.layers[h].options + '% reserved'));
-    if (L.rows.length) lh.appendChild(el('span', 'ly-num ly-lpts' + (L.pts > 0 ? ' ly-p--buy' : L.pts < 0 ? ' ly-p--sell' : ''), lyHzPts(L.pts)));
+    lh.append(el('b', null, title), el('span', 'ly-muted', L.w ? lyWPct(L.w) + ' of the score' : lyWPct(L.wRuled) + ' in shadow'));
+    if (L.rows.length && L.shadow) lh.appendChild(el('span', 'ly-num ly-lpts ly-muted', 'would add ' + lyHzPts(L.would)));
+    else if (L.rows.length) lh.appendChild(el('span', 'ly-num ly-lpts' + (L.pts > 0 ? ' ly-p--buy' : L.pts < 0 ? ' ly-p--sell' : ''), lyHzPts(L.pts)));
     lay.appendChild(lh);
     const bar = el('div', 'ly-wbar'), fill = el('i'); fill.style.width = Math.round(L.w) + '%'; bar.appendChild(fill); lay.appendChild(bar);
-    if (name === 'options') lay.appendChild(el('p', 'ly-muted ly-lnote', (bd.haveOptions ? 'Its weight is in the score; ' : 'Its weight is spread over the other layers; ') + 'how the readings above become points is a scoring rule awaiting its ruling (ruling L), so no row here carries points yet.'));
+    if (name === 'options') {
+      const os = lyOptState();
+      lay.appendChild(el('p', 'ly-muted ly-lnote', (os ? 'No options readings: ' + os + '. ' : L.state === 'missed' ? 'Missed: the feed read this stock\'s chain for another date, so no row today. ' : '')
+        + (L.shadow ? 'In shadow (ruling M, 2026-12-09): the rows show the points they would add at the ruled ' + lyWPct(L.wRuled) + '; the weight stays spread over the other layers until the 30-session record is in and the owner rules it on.' : 'Its weight is in the score.')));
+    }
     for (const r of L.rows) {
-      const ln = el('button', 'ly-ln'); ln.type = 'button'; ln.dataset.k = r.k; ln.dataset.i = r.i;
-      ln.title = r.label + ' — the evidence behind it on hover';
-      ln.append(el('em', 'ly-lb', r.word), el('span', 'ly-lv', r.value), el('b', 'ly-lp ly-num' + (r.pts > 0 ? ' ly-p--buy' : r.pts < 0 ? ' ly-p--sell' : ''), lyHzPts(r.pts)));
+      const ln = el('button', 'ly-ln' + (r.shadow ? ' is-shadow' : '')); ln.type = 'button'; ln.dataset.k = r.k; ln.dataset.i = r.i;
+      ln.title = r.label + (r.shadow ? ' — would add ' + lyHzPts(r.pts) + ' once the options lean counts; the evidence behind it on hover' : ' — the evidence behind it on hover');
+      ln.append(el('em', 'ly-lb', r.word), el('span', 'ly-lv', r.value), el('b', 'ly-lp ly-num' + (r.shadow ? ' ly-muted' : r.pts > 0 ? ' ly-p--buy' : r.pts < 0 ? ' ly-p--sell' : ''), lyHzPts(r.pts)));
       lay.appendChild(ln);
     }
     grid.appendChild(lay);
