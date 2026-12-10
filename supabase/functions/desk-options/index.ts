@@ -268,12 +268,16 @@ export function readings(chains: Chain[], spot: number): Read {
 }
 /* The stock's stored row for `target`: the readings, or MISSED when the chain's quote is
    not dated the session (read too late, after the next open, or a stock that did not trade),
-   over the ring of past sessions the previous row kept. */
+   over the ring of past sessions the previous row kept. A MISSED session keeps the ring WHOLE (up to HIST_KEEP): the ring
+   only ever loses an entry to make room for one, so a ring short of HIST_KEEP has never lost one and its first entry is
+   the first session the feed read the stock — what the options lean's record (tools/options-lean-measure.mjs) relies on
+   to count a short ring's head (Codex P2, PR #395; v1 trimmed a missed stock's ring to HIST_KEEP − 1). */
 // deno-lint-ignore no-explicit-any
 export function rowFor(target: string, parsed: Parsed, chains: Chain[], prev: any): Record<string, unknown> {
-  const hist: HistRow[] = (Array.isArray(prev?.hist) ? prev.hist : [])
-    .filter((h: unknown) => Array.isArray(h) && ISO_RE.test(String(h[0])) && String(h[0]) !== target).slice(-(HIST_KEEP - 1));
-  if (parsed.at !== target) return { last: target, missed: true, at: parsed.at, hist };
+  const kept: HistRow[] = (Array.isArray(prev?.hist) ? prev.hist : [])
+    .filter((h: unknown) => Array.isArray(h) && ISO_RE.test(String(h[0])) && String(h[0]) !== target);
+  if (parsed.at !== target) return { last: target, missed: true, at: parsed.at, hist: kept.slice(-HIST_KEEP) };
+  const hist = kept.slice(-(HIST_KEEP - 1));
   const read = readings(chains, parsed.spot);
   const vol = read.cv + read.pv;
   const u = unusualSums(read.un);

@@ -174,6 +174,10 @@ test('rowFor keeps a 60-session ring, replaces the session\'s own entry, and mar
   const late = e.parseChain(body('AAA', 100, '2026-12-09T14:35:00Z', ['2026-12-11'], chain('2026-12-11', 100)), T);
   const m = e.rowFor(T, late, [late.chain], { hist: [['2026-12-07', 1, 0.3, 500]] });
   assert.deepEqual(J_(m), { last: T, missed: true, at: '2026-12-09', hist: [['2026-12-07', 1, 0.3, 500]] });
+  // a MISSED session keeps a full ring WHOLE: only a new entry makes room, so a ring short of HIST_KEEP has never lost one (Codex P2, PR #395)
+  const full = e.rowFor(T, late, [late.chain], { hist: prevHist });
+  assert.equal(full.missed, true); assert.equal(full.hist.length, 60); assert.equal(full.hist[0][0], prevHist[10][0], 'the newest 60 of the 70');
+  assert.equal(e.rowFor(T, late, [late.chain], { hist: [...prevHist, ['2026-12-01', 1, 0.3, 500]] }).hist.length, 60, 'never over HIST_KEEP');
   // no previous row
   assert.equal(e.rowFor(T, parsed, [parsed.chain], undefined).hist.length, 1);
 });

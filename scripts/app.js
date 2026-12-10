@@ -11245,13 +11245,17 @@ async function lyOptPoll() {
   const behind = !lyOptLive.ok || !lyOpt || (r.target && lyOpt.asOf < r.target);
   lyOptSchedule(behind ? LY_OPT_POLL_BEHIND_MS : LY_OPT_POLL_CURRENT_MS);
 }
-/* A payload landing repaints what shows it: the not-yet list and an open write-up's Options market block, in place. */
+/* A payload landing repaints what shows it: the not-yet list and an open write-up's Options market block, in place.
+   The card's blocks are rebuilt only while its stock is in the CURRENT scored result, whose objects the readings were
+   applied to (lyCardRefresh keeps it there when a session lands; a stock the new session left out keeps the card it had,
+   every block from the same day, until it is reopened — Codex P2, PR #395). */
 function lyOptPaint() {
   renderLayersNotYet();
   if (lyData) renderLayers();
-  const body = document.getElementById('layersDetailBody'), old = body && lyDetailSt ? body.querySelector('.ly-options') : null;
+  const body = document.getElementById('layersDetailBody'), cur = lyDetailSt && lyData && lyData.stocks.includes(lyDetailSt);
+  const old = body && cur ? body.querySelector('.ly-options') : null;
   if (old) old.replaceWith(lyOptionsBlock(lyDetailSt));
-  const why = body && lyDetailSt ? body.querySelector('.ly-why') : null;   /* the Why block's options rows read the same body */
+  const why = body && cur ? body.querySelector('.ly-why') : null;   /* the Why block's options rows read the same body */
   if (why) why.replaceWith(lyWhyBlock(lyDetailSt));
 }
 /* The feed's state in one sentence, for the not-yet list and a write-up with nothing to show. */
@@ -12215,7 +12219,7 @@ async function lyLivePoll() {
     /* Rebuild only for a NEW scored day (or the first reveal): the same day comes
        back on every poll while the next one gathers, and a rebuild would throw
        the reader back to the top and drop keyboard focus each minute. */
-    if (first || fresh) { renderLayersNotYet(); renderLayers(); }
+    if (first || fresh) { renderLayersNotYet(); renderLayers(); lyCardRefresh(); }
     /* the Trading signals panel reads the same payload, once per new session (off the paint: ~600 tickers × a year) */
     if (fresh && input) { const inp = input; setTimeout(() => { sgSetInput(inp); sgPaintLamp(); }, 0); }
   }
@@ -12503,6 +12507,28 @@ function openLayersDetail(st, opener) {
   lyDetailSt = st;   /* a measurement landing while the card is open repaints its ladder */
   lyState.cardH = lyState.h;
   lyMeasureWanted();
+  const charts = lyCardFill(st);
+  openModal(back, { initialFocus: document.getElementById('layersDetailClose'), restoreFocusTo: opener && opener.isConnected ? opener : null });
+  body.scrollTop = 0;
+  lyDrawCharts(charts, st);
+}
+/* A new session landed while the card is open: the card moves to that session's object for the same stock, every block
+   rebuilt from it in place (its scroll kept), so the Why and Options blocks a later options body repaints read the objects
+   the readings were applied to — lyData's — and not the day's the card opened on (Codex P2, PR #395). A stock the new
+   session did not score keeps the card it had, whole, until it is reopened. */
+function lyCardRefresh() {
+  const back = document.getElementById('layersDetailBackdrop'), body = document.getElementById('layersDetailBody');
+  if (!lyDetailSt || !lyData || !back || back.hidden || !body || lyData.stocks.includes(lyDetailSt)) return;
+  const cur = lyData.stocks.find(s => s.sym === lyDetailSt.sym);
+  if (!cur) return;
+  lyDetailSt = cur;
+  const top = body.scrollTop;
+  lyDrawCharts(lyCardFill(cur), cur);
+  body.scrollTop = top;
+}
+/* The card's body for `st`: meta, ladder, Why, Options market, Today, flags and the charts box (returned, drawn by the caller). */
+function lyCardFill(st) {
+  const body = document.getElementById('layersDetailBody');
   const sec = lyData.sectors[st.sec], on = lyOnLists(st, lyLists());
   document.getElementById('layersDetailTitle').textContent = st.sym;
   document.getElementById('layersDetailName').textContent = st.name;
@@ -12543,9 +12569,7 @@ function openLayersDetail(st, opener) {
   const charts = el('div', 'ly-charts');
   cb.append(ch, charts);
   body.appendChild(cb);
-  openModal(back, { initialFocus: document.getElementById('layersDetailClose'), restoreFocusTo: opener && opener.isConnected ? opener : null });
-  body.scrollTop = 0;
-  lyDrawCharts(charts, st);
+  return charts;
 }
 /* Price with the 25, 50 and 200-day averages, and the two stochastics, from the same bars that were scored (no fetch). */
 function lyDrawCharts(box, st) {

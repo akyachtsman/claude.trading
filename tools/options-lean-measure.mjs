@@ -61,17 +61,19 @@ export function readBody(file) {
 }
 
 /* The ring's cap: desk-options keeps this many sessions a stock (its HIST_KEEP; the unit test holds the two equal). A
-   ring with this many entries may have lost the sessions before its first one. */
+   ring with this many entries may have lost the sessions before its first one — and so may one with ONE FEWER: v1 trims
+   a MISSED stock's full ring to HIST_KEEP − 1 and appends nothing (v2 keeps it whole), so a 59-entry ring can be a full
+   ring that lost its head. A ring under 59 entries has never lost one: the only trim is to 59 (Codex P2, PR #395). */
 export const RING = 60;
 
-/* The sessions of ONE saved ring whose window the live reader had: every session of a ring short of the cap (the feed
-   held nothing before its first entry — a new stock's ring, or the feed's own start), and of a full ring only those with
-   `LY_OPT_WINDOW` entries before them in THAT ring (its first entries have lost the sessions they were read against). A
-   session is countable only through a saved ring that holds it this way: merged rings may put older entries before a
-   gap, and the reader would take them for the window (Codex P2 ×2, PR #395). */
+/* The sessions of ONE saved ring whose window the live reader had: every session of a ring short of RING − 1 (the feed
+   held nothing before its first entry — a new stock's ring, or the feed's own start), and of a ring at or over that only
+   those with `LY_OPT_WINDOW` entries before them in THAT ring (its first entries may have lost the sessions they were
+   read against). A session is countable only through a saved ring that holds it this way: merged rings may put older
+   entries before a gap, and the reader would take them for the window (Codex P2 ×3, PR #395). */
 export function ringOk(hist, W) {
   const ds = (hist || []).filter(h => h && h.d).map(h => h.d).sort();
-  return new Set(ds.length < RING ? ds : ds.slice(W));
+  return new Set(ds.length < RING - 1 ? ds : ds.slice(W));
 }
 
 /* Several options bodies into one: each stock's ring is the union of its rings, the newest body's entry winning a

@@ -13232,15 +13232,15 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   const demo = await page.evaluate(() => buildDemoLayersInput(new Date()));
   const prev = (iso, k) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - k); return d.toISOString().slice(0, 10); };
   const fgOld = prev(demo.asOf, 20);
-  const payload = (fgLast) => ({
-    ok: true, v: 1, asOf: demo.asOf, built: 'x', cal: [],
-    market: Object.fromEntries(Object.entries(demo.market).map(([k, b]) => [k, lyEncode(b)])),
-    funds: Object.fromEntries(Object.entries(demo.funds).map(([k, b]) => [k, lyEncode(b)])),
-    stocks: demo.stocks.map(s => ({ s: s.sym, n: s.name, sec: s.sector, sub: s.sub, sp: s.sp ? 1 : 0, b: lyEncode(s.bars) })),
-    fred: Object.fromEntries(Object.entries(demo.fred).map(([k, a]) => [k, a.map(x => [x.d, x.v])])),
-    fg: (fgLast ? demo.fearGreed.filter(x => x.d <= fgLast) : demo.fearGreed).map(x => [x.d, x.v]),
-    fgLast: fgLast || demo.fearGreed[demo.fearGreed.length - 1].d,
-    etfs: demo.etfs.map(s => ({ s: s.sym, n: s.name, b: lyEncode(s.bars) })),
+  const payload = (fgLast, src = demo) => ({
+    ok: true, v: 1, asOf: src.asOf, built: 'x', cal: [],
+    market: Object.fromEntries(Object.entries(src.market).map(([k, b]) => [k, lyEncode(b)])),
+    funds: Object.fromEntries(Object.entries(src.funds).map(([k, b]) => [k, lyEncode(b)])),
+    stocks: src.stocks.map(s => ({ s: s.sym, n: s.name, sec: s.sector, sub: s.sub, sp: s.sp ? 1 : 0, b: lyEncode(s.bars) })),
+    fred: Object.fromEntries(Object.entries(src.fred).map(([k, a]) => [k, a.map(x => [x.d, x.v])])),
+    fg: (fgLast ? src.fearGreed.filter(x => x.d <= fgLast) : src.fearGreed).map(x => [x.d, x.v]),
+    fgLast: fgLast || src.fearGreed[src.fearGreed.length - 1].d,
+    etfs: src.etfs.map(s => ({ s: s.sym, n: s.name, b: lyEncode(s.bars) })),
     excluded: [{ sym: 'QQQ', name: 'Invesco QQQ Trust', why: 'a fund' }],
   });
   const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-layers-asof, x-layers-target, x-layers-done, x-layers-total, x-layers-failed' };
@@ -13386,6 +13386,34 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   await expect(live.locator('#layersLamp')).toHaveClass(/\blamp--stale\b/);
   await expect(live.locator('#layersStamp')).toHaveText('Close of ' + day + ' · feed failing');
   await expect(live.locator('#layersGrid .ly-tile').first()).toBeVisible();
+
+  // 5c. A NEW session lands while a stock's card is open (Codex P2, PR #395): the card moves to that session's object for the
+  // stock, every block rebuilt from it (the Why block's options rows are applied to lyData's objects, so a later options body
+  // must repaint the object the card shows), its scroll kept; a stock the new session did not score keeps its card as it was.
+  const demo2 = await page.evaluate(iso => buildDemoLayersInput(new Date(iso + 'T20:00:00Z')), prev(demo.asOf, -7));
+  expect(demo2.asOf > demo.asOf, 'a later session').toBe(true);
+  await live.evaluate(sym => openLayersDetail(lyData.stocks.find(s => s.sym === sym)), sA);
+  await expect(live.locator('#layersDetailBackdrop')).toBeVisible();
+  await expect(live.locator('#layersDetailBody .ly-meta p').last()).toContainText(' on ' + day);
+  await live.evaluate(() => { const b = document.getElementById('layersDetailBody'); b.scrollTop = 120; window.__lyOldSt = lyDetailSt; });
+  answers.push({ target: demo2.asOf, done: 590, total: 590, payload: payload(null, demo2) });
+  await live.evaluate(() => lyLivePoll());
+  const day2 = await live.evaluate(() => lyDay(lyData.asOf));
+  expect(day2).not.toBe(day);
+  await expect(live.locator('#layersDetailBackdrop'), 'the card stays open').toBeVisible();
+  await expect(live.locator('#layersDetailBody .ly-meta p').last(), 'the meta line is the new session\'s').toContainText(' on ' + day2);
+  expect(await live.evaluate(sym => [lyDetailSt !== window.__lyOldSt, lyDetailSt === lyData.stocks.find(s => s.sym === sym), document.getElementById('layersDetailTitle').textContent], sA),
+    'the card\'s stock is the new session\'s object').toEqual([true, true, sA]);
+  expect(await live.evaluate(() => document.getElementById('layersDetailBody').scrollTop), 'its scroll is kept').toBeGreaterThan(0);
+  expect(await live.evaluate(() => { const st = lyDetailSt, bd = layersHzBreakdown(st, lyData, lyCardH());
+    return [document.querySelector('#layersDetailBody .ly-verdict .ly-num').textContent === st.L + ' / 100', document.querySelectorAll('#layersDetailBody .ly-why .ly-lay').length,
+      document.querySelector('#layersDetailBody .ly-why .ly-layer-h .ly-muted').textContent.includes('score ' + lyHzNum(bd.score) + ' ')]; }),
+    'Today and Why are rebuilt from it').toEqual([true, 4, true]);
+  // the stock left out of the next session keeps the card it had (nothing rebuilt, so every block is of one day)
+  await live.evaluate(() => { lyData.stocks.splice(lyData.stocks.indexOf(lyDetailSt), 1); lyOptPaint(); });
+  expect(await live.evaluate(() => [lyDetailSt === window.__lyOldSt, document.getElementById('layersDetailTitle').textContent]), 'a stock gone from the result: the card is left alone').toEqual([false, sA]);
+  await live.keyboard.press('Escape');
+  await expect(live.locator('#layersDetailBackdrop')).toBeHidden();
   await live.close();
 
   // 6. A Fear & Greed history that stopped 20 days back is called STALE.

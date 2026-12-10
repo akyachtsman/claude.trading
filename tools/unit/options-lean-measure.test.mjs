@@ -114,8 +114,14 @@ test('the head of a TRUNCATED ring is not counted: a full ring lost the sessions
   assert.equal(rec.cases, 0); assert.equal(rec.per.w1.up.n, 0);
   assert.equal(rec.per.w1.flat.n, 70 - 10 - 10 - 5, 'the 50 sessions with a full window before them count, less the 5 with no forward price');
   assert.match(report(rec, rules), /10 stock-sessions at the head of a truncated ring not counted/);
-  // the same ring one entry short of the cap is the FEED's own start: its first sessions had no average live either, and count
-  const fresh = { asOf: dates70[68], stocks: new Map([['D', { sym: 'D', hist: flatRing(10, 59) }]]) };
+  // one entry short of the cap is NOT proof of the feed's start: desk-options v1 trims a MISSED stock's full ring to 59 and
+  // appends nothing, so this ring may have lost its head too — rebuilt whole it would read five Flow BUY cases (the level,
+  // 0.30 < 0.50, on sessions 11–14) the live card never showed (Codex P2, PR #395)
+  const missed = { asOf: dates70[69], stocks: new Map([['D', { sym: 'D', hist: flatRing(10, 59) }]]) };
+  const rec3 = measureOptionsLean(input70, missed, rules);
+  assert.equal(rec3.truncated, 10); assert.equal(rec3.per.w1.up.n, 0, 'no fabricated BUY case'); assert.equal(rec3.per.w1.flat.n, 70 - 10 - 10 - 5, 'sessions 20–64: 20–68 less the four with no 5-session forward price');
+  // two short of the cap IS the FEED's own start (nothing trims a ring to 58): its first sessions had no average live either, and count
+  const fresh = { asOf: dates70[67], stocks: new Map([['D', { sym: 'D', hist: flatRing(10, 58) }]]) };
   const rec2 = measureOptionsLean(input70, fresh, rules);
   assert.equal(rec2.truncated, 0); assert.ok(rec2.per.w1.up.n >= 5, 'the level-alone sessions lean up, as the card showed then');
   assert.match(report(rec2, rules), /0 stock-sessions at the head/);
@@ -128,8 +134,9 @@ test('the head of a TRUNCATED ring is not counted: a full ring lost the sessions
   const later = mergeOptions([full, { asOf: dates70[30], stocks: new Map([['D', { sym: 'D', hist: flatRing(12, 19) }]]) }]);
   assert.deepEqual([...later.stocks.get('D').ok].sort().slice(0, 3), [dates70[12], dates70[13], dates70[14]], 'a short ring starting later vouches for its own sessions, not for the two before it');
   assert.equal(measureOptionsLean(input70, later, rules).truncated, 2);
-  // ringOk itself: a short ring whole, a full ring from its eleventh entry
-  assert.equal(ringOk(flatRing(0, 59), 10).size, 59); assert.deepEqual([...ringOk(flatRing(0, 60), 10)][0], dates70[10]); assert.equal(ringOk([], 10).size, 0);
+  // ringOk itself: a ring under 59 whole, one of 59 or 60 from its eleventh entry
+  assert.equal(ringOk(flatRing(0, 58), 10).size, 58); assert.deepEqual([...ringOk(flatRing(0, 59), 10)][0], dates70[10]);
+  assert.deepEqual([...ringOk(flatRing(0, 60), 10)][0], dates70[10]); assert.equal(ringOk([], 10).size, 0);
 });
 
 test('a GAP between saved rings: the first sessions after it have no window either, and are not counted (Codex P2, PR #395)', () => {
@@ -155,10 +162,10 @@ test('a truncated stock still gives the day its skew: the median is over every s
   // E's skew read BUY 3 (10 under the median); the record must not drop F and G from the median while it drops their Flow
   const skewRing = (from, n, skew) => flatRing(from, n).map(h => ({ ...h, skew }));
   const inp = { ...input70, stocks: ['E', 'F', 'G'].map(sym => ({ sym, sector: SEC, bars: series70(i => 100 * 1.01 ** i) })) };
-  const o = { asOf: dates70[69], stocks: new Map([['E', { sym: 'E', hist: skewRing(0, 59, 0) }], ['F', { sym: 'F', hist: skewRing(10, 60, 10) }], ['G', { sym: 'G', hist: skewRing(10, 60, 10) }]]) };
+  const o = { asOf: dates70[69], stocks: new Map([['E', { sym: 'E', hist: skewRing(0, 58, 0) }], ['F', { sym: 'F', hist: skewRing(10, 60, 10) }], ['G', { sym: 'G', hist: skewRing(10, 60, 10) }]]) };
   const rec = measureOptionsLean(inp, o, rules);
   assert.equal(rec.truncated, 20, 'F and G: ten sessions each');
-  assert.equal(rec.per.m1.rows.skew.buy.n, 39, 'E on sessions 10–48 (a 21-session forward price), the ten F/G-truncated sessions included');
+  assert.equal(rec.per.m1.rows.skew.buy.n, 39, 'E on sessions 10–48 (a 21-session forward price; its 58-entry ring is the feed\'s start), the ten F/G-truncated sessions included');
   assert.equal(rec.per.m1.rows.skew.sell.n, 0);
   assert.ok(rec.per.m1.up.n >= 39);
 });
@@ -170,7 +177,7 @@ test('a stock the scorer did not score that day is not measured and not in the m
   const short = { t: dates70, c: dates70.map(() => 100), a: dates70.map(() => 100) };
   const gapT = [...PRE70, ...dates70].filter(t => t !== dates70[30]), gap = { t: gapT, c: gapT.map(() => 100), a: gapT.map(() => 100) };
   const inp = { ...input70, stocks: [{ sym: 'E', sector: SEC, bars: series70(i => 100 * 1.01 ** i) }, { sym: 'H', sector: SEC, bars: short }, { sym: 'J', sector: SEC, bars: gap }] };
-  const o = { asOf: dates70[69], stocks: new Map([['E', { sym: 'E', hist: skewRing(0, 59, 0) }], ['H', { sym: 'H', hist: skewRing(0, 59, 50) }], ['J', { sym: 'J', hist: skewRing(0, 59, 0) }]]) };
+  const o = { asOf: dates70[69], stocks: new Map([['E', { sym: 'E', hist: skewRing(0, 58, 0) }], ['H', { sym: 'H', hist: skewRing(0, 59, 50) }], ['J', { sym: 'J', hist: skewRing(0, 59, 0) }]]) };
   const rec = measureOptionsLean(inp, o, rules);
   assert.equal(rec.per.m1.rows.skew.sell.n, 0, 'H\'s skew against the median never counted');
   assert.equal(rec.per.m1.rows.skew.buy.n, 0, 'E and J read against a median of 0, not of 50');
