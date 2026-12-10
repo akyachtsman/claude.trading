@@ -837,10 +837,12 @@ function layersOptionsDecode(p) {
 /* Today's readings against the stock's own past: the put/call and the volume against the average of its last ten
    sessions — of the sessions in that window that HAVE the reading (a session with no call volume stores no ratio), at
    least five of them, and `pcN` / `volN` say how many the average is of — the ATM IV's percentile over its ring (at
-   least twenty). Pure; null for anything unknown. */
+   least twenty). Pure; null for anything unknown. `LY_OPT_WINDOW` is the window, read by the ring reader below and by the
+   record's tool (a ring whose start is not the feed's own cannot rebuild its first window; Codex P2, PR #395). */
+const LY_OPT_WINDOW = 10;
 function layersOptionsRead(row, asOf) {
   if (!row || row.missed || !row.read) return null;
-  const r = row.read, past = (row.hist || []).filter(h => h.d < asOf), last10 = past.slice(-10);
+  const r = row.read, past = (row.hist || []).filter(h => h.d < asOf), last10 = past.slice(-LY_OPT_WINDOW);
   const have = k => last10.map(h => h[k]).filter(Number.isFinite);
   const avg = xs => xs.length >= 5 ? xs.reduce((s, v) => s + v, 0) / xs.length : null;
   const r2 = x => Math.round(x * 100) / 100;
@@ -865,12 +867,15 @@ function layersUnusualSums(un) {
 function layersOptionsReadAt(hist, d) {
   const rows = (hist || []).filter(h => h && h.d), at = rows.find(h => h.d === d);
   if (!at) return null;
-  const past = rows.filter(h => h.d < d), last10 = past.slice(-10);
+  const past = rows.filter(h => h.d < d), last10 = past.slice(-LY_OPT_WINDOW);
   const have = k => last10.map(h => h[k]).filter(Number.isFinite);
   const avg = xs => xs.length >= 5 ? xs.reduce((s, v) => s + v, 0) / xs.length : null;
   const r2 = x => Math.round(x * 100) / 100;
   const pcs = have('pc'), vols = have('vol'), pc10 = avg(pcs), vol10 = avg(vols);
-  const pc = Number.isFinite(at.pc) ? at.pc : null, vol = Number.isFinite(at.vol) ? at.vol : null;
+  /* the ring holds the day's put/call to four decimals; the live reader rounds today's to two BEFORE the ratio to its
+     average, so the same here, or a ratio near a Flow cut-off reads a different row than the card showed (Codex P2,
+     PR #395; a four-decimal value within 0.00005 of a half-cent can still round the other way, accepted) */
+  const pc = Number.isFinite(at.pc) ? r2(at.pc) : null, vol = Number.isFinite(at.vol) ? at.vol : null;
   return { d, pc, pc10: pc10 == null ? null : r2(pc10), pcN: pcs.length, pcX: pc != null && pc10 ? r2(pc / pc10) : null, vol, vol10: vol10 == null ? null : Math.round(vol10),
     volN: vols.length, volX: vol != null && vol10 ? r2(vol / vol10) : null, skew: Number.isFinite(at.skew) ? at.skew : null, days: past.length,
     uc: at.uc || 0, up: at.up || 0, uca: at.uca || 0, upa: at.upa || 0, ringOld: !Number.isFinite(at.skew) && at.uc == null };

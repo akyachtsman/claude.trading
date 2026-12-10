@@ -1306,6 +1306,13 @@ test('layersOptionsReadAt: the reading rebuilt from the ring at a past session, 
   const row = { sym: 'X', read: { cv: 1000, pv: 2200, un: [], iv: 0.3, skew: 7 }, hist };
   const live = d.layersOptionsRead(row, dd(12));
   assert.deepEqual([live.pc, live.pc10, live.pcN, live.pcX], [x.pc, x.pc10, x.pcN, x.pcX]);
+  // the ring's four-decimal put/call is rounded to two before the ratio, as the live reader rounds today's (Codex P2,
+  // PR #395): 4,249 puts on 10,000 calls against an average of 0.70 is 0.42 and 0.60× — Flow BUY 4 live, and the same here
+  const near = Array.from({ length: 11 }, (_, i) => ({ d: dd(i), pc: i < 10 ? 0.7 : 0.4249, iv: 0.3, vol: 10000, skew: 0, uc: 0, up: 0, uca: 0, upa: 0 }));
+  const at = d.layersOptionsReadAt(near, dd(10)), lv = d.layersOptionsRead({ sym: 'X', read: { cv: 10000, pv: 4249, un: [], iv: 0.3, skew: 0 }, hist: near }, dd(10));
+  assert.deepEqual([at.pc, at.pcX, lv.pc, lv.pcX], [0.42, 0.6, 0.42, 0.6]);
+  assert.equal(d.layersOptionsRows(at, 0)[0].b, 4); assert.equal(d.layersOptionsRows(lv, 0)[0].b, 4);
+  assert.equal(d.LY_OPT_WINDOW, 10);
 });
 
 test('layersOptionsDecode: a nine-field ring entry carries the skew and the unusual sums, a four-field one reads them as unknown', () => {

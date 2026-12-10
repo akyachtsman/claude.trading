@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { loadRules, measureOptionsLean, mergeOptions, leanWord, report, parseArgs, readBody } from '../options-lean-measure.mjs';
+import { loadRules, measureOptionsLean, mergeOptions, leanWord, report, parseArgs, readBody, RING } from '../options-lean-measure.mjs';
+import { readFileSync } from 'node:fs';
 
 const TOOL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../options-lean-measure.mjs');
 const rules = loadRules();
@@ -92,6 +93,37 @@ test('measureOptionsLean: a pre-v2 ring entry (no skew, no unusual sums) is coun
   assert.match(report(rec, rules), new RegExp(rec.cases + ' of them on a pre-v2 ring entry \\(Flow alone\\)'));
 });
 
+/* a 70-session calendar for the ring-cap cases: SPY flat, stock D up 1% a session */
+const dates70 = Array.from({ length: 70 }, (_, i) => { const t = new Date(Date.UTC(2026, 8, 1)); t.setUTCDate(t.getUTCDate() + i); return t.toISOString().slice(0, 10); });
+const series70 = (f) => ({ t: dates70, c: dates70.map((_, i) => f(i)), a: dates70.map((_, i) => f(i)) });
+const input70 = { asOf: dates70[69], market: { spy: series70(() => 100) }, stocks: [{ sym: 'D', bars: series70(i => 100 * 1.01 ** i) }] };
+const flatRing = (from, n) => dates70.slice(from, from + n).map(d => ({ d, pc: 0.3, iv: 0.3, vol: 10000, skew: 0, uc: 0, up: 0, uca: 0, upa: 0 }));
+
+test('the head of a TRUNCATED ring is not counted: a full ring lost the sessions its first entries were read against', () => {
+  assert.equal(RING, 60);
+  assert.match(readFileSync(path.resolve(path.dirname(TOOL), '../supabase/functions/desk-options/index.ts'), 'utf8'), new RegExp('const HIST_KEEP = ' + RING + ';'), 'RING is desk-options\' HIST_KEEP');
+  // D's put/call sat at 0.30 for ever: live, every session read 1.0× its average, no Flow lean. A saved body holds its last
+  // 60 sessions (sessions 10–69): rebuilt alone, sessions 10–14 would have no average and read the LEVEL (0.30 < 0.50, BUY 2)
+  const full = { asOf: dates70[69], stocks: new Map([['D', { sym: 'D', hist: flatRing(10, 60) }]]) };
+  const rec = measureOptionsLean(input70, full, rules);
+  assert.equal(rec.truncated, 10, 'the first LY_OPT_WINDOW sessions of the ring are skipped');
+  assert.equal(rec.cases, 0); assert.equal(rec.per.w1.up.n, 0);
+  assert.equal(rec.per.w1.flat.n, 70 - 10 - 10 - 5, 'the 50 sessions with a full window before them count, less the 5 with no forward price');
+  assert.match(report(rec, rules), /10 stock-sessions at the head of a truncated ring not counted/);
+  // the same ring one entry short of the cap is the FEED's own start: its first sessions had no average live either, and count
+  const fresh = { asOf: dates70[68], stocks: new Map([['D', { sym: 'D', hist: flatRing(10, 59) }]]) };
+  const rec2 = measureOptionsLean(input70, fresh, rules);
+  assert.equal(rec2.truncated, 0); assert.ok(rec2.per.w1.up.n >= 5, 'the level-alone sessions lean up, as the card showed then');
+  assert.match(report(rec2, rules), /0 stock-sessions at the head/);
+  // merged with an OLDER body whose short ring starts on the same session, the full ring's start is verified and all count
+  const older = { asOf: dates70[20], stocks: new Map([['D', { sym: 'D', hist: flatRing(10, 11) }]]) };
+  const m = mergeOptions([full, older]);
+  assert.equal(m.stocks.get('D').startVerified, true);
+  assert.equal(measureOptionsLean(input70, m, rules).truncated, 0);
+  assert.equal(mergeOptions([full]).stocks.get('D').startVerified, false, 'a full ring alone cannot vouch for its start');
+  assert.equal(mergeOptions([full, { asOf: dates70[30], stocks: new Map([['D', { sym: 'D', hist: flatRing(12, 19) }]]) }]).stocks.get('D').startVerified, false, 'a short ring starting later vouches for nothing');
+});
+
 test('mergeOptions: rings from several saved bodies are one record, the newest body winning a session', () => {
   const a = { asOf: dates[20], stocks: new Map([['A', { sym: 'A', hist: dates.slice(0, 21).map(d => ({ d, pc: 1, vol: 1 })) }], ['Z', { sym: 'Z', missed: true, hist: [{ d: dates[3], pc: 7, vol: 1 }] }]]) };
   const b = { asOf: dates[30], stocks: new Map([['A', { sym: 'A', hist: dates.slice(10, 31).map(d => ({ d, pc: 2, vol: 1 })) }]]) };
@@ -101,6 +133,7 @@ test('mergeOptions: rings from several saved bodies are one record, the newest b
   assert.equal(A.length, 31); assert.equal(A[0].d, dates[0]); assert.equal(A[30].d, dates[30]);
   assert.equal(A[15].pc, 2, 'the newer body\'s entry wins a shared session'); assert.equal(A[5].pc, 1);
   assert.equal(m.stocks.get('Z').hist.length, 1, 'a MISSED stock keeps its ring');
+  assert.equal(m.stocks.get('A').startVerified, true); assert.equal(m.stocks.get('Z').startVerified, true);
   assert.equal(mergeOptions([]), null);
 });
 

@@ -20,6 +20,13 @@
    A ring entry written before `desk-options` v2 (four fields: no skew, no unusual sums) is counted under `ringOld`: on such a
    session only Flow can be read, and the lean is Flow's share alone — the output says how many of the cases that is.
 
+   A ring is capped (`RING`, desk-options' HIST_KEEP): once full, its first entries have LOST the sessions before them that
+   the live reader used, so rebuilding them would read a put/call with no average (the level alone) where the card read it
+   against ten sessions — a lean that never showed. A stock's first `LY_OPT_WINDOW` ring sessions are therefore counted
+   only where its merged ring starts where the FEED's did — some saved body holds that stock's ring short of the cap,
+   starting on that same session — and skipped otherwise (`truncated`, said in the output; Codex P2, PR #395). Saving a
+   body within the first 60 sessions of the feed, and then one every few weeks, keeps every session countable.
+
    Output: the record as text (one table per horizon) or, with --json, the whole object. Exit 0; 1 on bad arguments or a
    body that will not decode. No network, no key, nothing written. */
 import fs from 'node:fs';
@@ -38,7 +45,7 @@ export function loadRules() {
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'scripts/config.js'), 'utf8'), ctx, { filename: 'config.js' });
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'scripts/data.js'), 'utf8'), ctx, { filename: 'data.js' });
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'scripts/layers.js'), 'utf8') +
-    '\n;globalThis.__rules = { LAYERS_RULES, layersDecode, layersOptionsDecode, layersOptionsReadAt, layersOptionsRows, layersOptionsLean, lyMedian, lyPct, buildDemoLayersInput, buildDemoOptions };',
+    '\n;globalThis.__rules = { LAYERS_RULES, LY_OPT_WINDOW, layersDecode, layersOptionsDecode, layersOptionsReadAt, layersOptionsRows, layersOptionsLean, lyMedian, lyPct, buildDemoLayersInput, buildDemoOptions };',
     ctx, { filename: 'layers.js' });
   return ctx.__rules;
 }
@@ -50,19 +57,30 @@ export function readBody(file) {
   return JSON.parse(text);
 }
 
+/* The ring's cap: desk-options keeps this many sessions a stock (its HIST_KEEP; the unit test holds the two equal). A
+   ring with this many entries may have lost the sessions before its first one. */
+export const RING = 60;
+
 /* Several options bodies into one: each stock's ring is the union of its rings, the newest body's entry winning a
-   session; a stock MISSED on one body keeps the other bodies' rings. Takes decoded bodies (layersOptionsDecode's shape). */
+   session; a stock MISSED on one body keeps the other bodies' rings. `startVerified` says the merged ring starts where
+   the feed's did: some body held that stock's ring short of the cap, beginning on that same session. Takes decoded bodies
+   (layersOptionsDecode's shape). */
 export function mergeOptions(bodies) {
   const sorted = bodies.filter(Boolean).slice().sort((a, b) => String(a.asOf).localeCompare(String(b.asOf)));
   if (!sorted.length) return null;
   const stocks = new Map();
   for (const b of sorted) for (const [sym, row] of b.stocks) {
-    const cur = stocks.get(sym) || { sym, hist: new Map() };
-    for (const h of row.hist || []) if (h && h.d) cur.hist.set(h.d, h);
+    const cur = stocks.get(sym) || { sym, hist: new Map(), starts: new Set() };
+    const ring = (row.hist || []).filter(h => h && h.d);
+    for (const h of ring) cur.hist.set(h.d, h);
+    if (ring.length && ring.length < RING) cur.starts.add(ring.map(h => h.d).sort()[0]);
     stocks.set(sym, cur);
   }
   const out = new Map();
-  for (const [sym, s] of stocks) out.set(sym, { sym, hist: [...s.hist.values()].sort((a, b) => a.d.localeCompare(b.d)) });
+  for (const [sym, s] of stocks) {
+    const hist = [...s.hist.values()].sort((a, b) => a.d.localeCompare(b.d));
+    out.set(sym, { sym, hist, startVerified: hist.length > 0 && s.starts.has(hist[0].d) });
+  }
   return { asOf: sorted[sorted.length - 1].asOf, stocks: out, bodies: sorted.map(b => b.asOf) };
 }
 
@@ -93,13 +111,17 @@ export function measureOptionsLean(input, opt, rules, opts = {}) {
   const sessions = new Set();
   for (const row of opt.stocks.values()) for (const h of row.hist || []) if (h && h.d && idx.has(h.d) && (!opt.asOf || h.d <= opt.asOf)) sessions.add(h.d);
   const days = [...sessions].sort();
-  let cases = 0, ringOld = 0, stocksRead = 0, first = null, last = null;
+  const W = rules.LY_OPT_WINDOW, verified = new Map();   // a ring not merged (one body) starts where the feed did only if it is short of the cap
+  for (const [sym, row] of opt.stocks) verified.set(sym, row.startVerified != null ? row.startVerified === true : (row.hist || []).length < RING);
+  let cases = 0, ringOld = 0, truncated = 0, stocksRead = 0, first = null, last = null;
   for (const d of days) {
     const i = idx.get(d), reads = [];
     for (const [sym, row] of opt.stocks) {
       if (!src.has(sym)) continue;                         // SPY and QQQ ride along in the feed; only scored stocks are measured
       const x = rules.layersOptionsReadAt(row.hist, d);
-      if (x) reads.push([sym, x]);
+      if (!x) continue;
+      if (x.days < W && !verified.get(sym)) { truncated++; continue; }   // the head of a truncated ring: a window the live reader had and this one has not
+      reads.push([sym, x]);
     }
     if (!reads.length) continue;
     const med = rules.lyMedian(reads.map(([, x]) => x.skew));
@@ -123,7 +145,7 @@ export function measureOptionsLean(input, opt, rules, opts = {}) {
     }
     if (any) { stocksRead = Math.max(stocksRead, reads.length); if (!first) first = d; last = d; }
   }
-  return { asOf: opt.asOf, version: R.version, bodies: opt.bodies || [opt.asOf], from: first, to: last, sessions: days.length, stocksRead, cases, ringOld, floors: { minCases: H.measure.minCases, minBeat: H.measure.minBeat }, per };
+  return { asOf: opt.asOf, version: R.version, bodies: opt.bodies || [opt.asOf], from: first, to: last, sessions: days.length, stocksRead, cases, ringOld, truncated, floors: { minCases: H.measure.minCases, minBeat: H.measure.minBeat }, per };
 }
 
 /* A cell in words, under the tiers' own floors. */
@@ -137,7 +159,7 @@ export function leanWord(c, rules) {
 
 export function report(rec, rules) {
   const H = rules.LAYERS_RULES.horizons, names = { w1: '1 week', m1: '1 month', m3: '3 months', m6: '6 months' };
-  const out = [`Options lean record (rules ${rec.version}): sessions ${rec.from || '—'} to ${rec.to || '—'} (${rec.sessions} with ring entries, up to ${rec.stocksRead} stocks read), bodies ${rec.bodies.join(', ')}; ${rec.cases.toLocaleString('en-US')} cases with a lean, ${rec.ringOld} of them on a pre-v2 ring entry (Flow alone).`];
+  const out = [`Options lean record (rules ${rec.version}): sessions ${rec.from || '—'} to ${rec.to || '—'} (${rec.sessions} with ring entries, up to ${rec.stocksRead} stocks read), bodies ${rec.bodies.join(', ')}; ${rec.cases.toLocaleString('en-US')} cases with a lean, ${rec.ringOld} of them on a pre-v2 ring entry (Flow alone); ${rec.truncated.toLocaleString('en-US')} stock-session${rec.truncated === 1 ? '' : 's'} at the head of a truncated ring not counted.`];
   for (const h of H.order) {
     const P = rec.per[h];
     out.push('', `${names[h] || h} (${H.sessions[h]} sessions; split flow ${H.options.split[h].flow} / unusual ${H.options.split[h].unusual} / skew ${H.options.split[h].skew}):`);
