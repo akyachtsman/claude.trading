@@ -74,7 +74,12 @@ const treasuryCsvUrl = (yyyymm: string) =>
 // stalled host costs its own row, never the invocation. The signal also bounds
 // the body read (res.text()).
 const CONFIG_TIMEOUT_MS = 5_000;
-const FRED_TIMEOUT_MS = 8_000;
+// FRED's fredgraph.csv answered in 1-3 s when this was 8 s; MEASURED 2026-12-11 it
+// answers every series in 8.6-10.8 s (time to first byte), so the 8 s bound failed all
+// seven rows and the Economy panel lost every indicator but the futures. 25 s leaves
+// room; the slowest request (the Treasury lease holder) is then ~25 + 45 s, far inside
+// the edge function's wall-clock limit.
+const FRED_TIMEOUT_MS = 25_000;
 // Treasury answers Supabase in 17-20 s (once past 20 s, 2026-10-01): the old 5 s
 // limit failed every time. Only the one request holding the lease waits on it.
 const TREASURY_TIMEOUT_MS = 45_000;
