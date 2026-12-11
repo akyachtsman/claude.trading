@@ -3,6 +3,7 @@
 
      node tools/econ-check.mjs             # the suite, against the function as committed
      node tools/econ-check.mjs --mutants   # ...then prove each single-line mutant below is CAUGHT
+     node tools/econ-check.mjs --mutants --only=copy   # just the mutants whose name contains "copy"
 
    How: the function is transpiled with the PINNED esbuild in tools/package.json
    (`npm ci --prefix tools` once; there is no Deno here, and the check never
@@ -161,29 +162,38 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ── desk_feed_cache, faked: shared across the fresh vm contexts of one check ───
 function fakeDb() {
   const db = { rows: new Map(), log: [], read: null, write: null };
-  db.posts = () => db.log.filter((c) => c.method === 'POST').map((c) => JSON.parse(c.body)[0].payload);
+  // The helpers count the TREASURY row unless told otherwise: since v5 every request also reads (and
+  // a sweep writes) the FRED row `econ:fred`, which the Treasury checks below do not count.
+  const of = (key) => (c) => c.key === key;
+  db.posts = (key = 'econ:treasury') => db.log.filter((c) => c.method === 'POST' && of(key)(c)).map((c) => JSON.parse(c.body)[0].payload);
   db.payload = (key = 'econ:treasury') => db.rows.get(key)?.payload ?? null;
   db.seed = (payload, key = 'econ:treasury') => db.rows.set(key, { key, at: new Date(T0).toISOString(), payload: JSON.parse(JSON.stringify(payload)) });
-  db.reads = () => db.log.filter((c) => c.method === 'GET').length;
-  db.writes = () => db.log.filter((c) => c.method === 'POST').length;
+  db.reads = (key = 'econ:treasury') => db.log.filter((c) => c.method === 'GET' && of(key)(c)).length;
+  db.writes = (key = 'econ:treasury') => db.log.filter((c) => c.method === 'POST' && of(key)(c)).length;
   db.handle = async (u, init) => {
     const h = new Headers(init.headers);
     const method = (init.method || 'GET').toUpperCase();
-    db.log.push({ method, url: u.href, headers: Object.fromEntries(h), body: init.body ?? null });
+    const qkey = (u.searchParams.get('key') || '').replace(/^eq\./, '');
+    let bkey = '';
+    try { bkey = method === 'POST' ? JSON.parse(init.body)[0].key : ''; } catch { /* asserted below */ }
+    const key = qkey || bkey;
+    db.log.push({ method, key, url: u.href, headers: Object.fromEntries(h), body: init.body ?? null });
+    // the read/write failure hooks are the TREASURY row's unless a check sets `fredHooks`
+    const hooked = key !== 'econ:fred' || db.fredHooks;
     // The gateway (CLAUDE.md, learned 2026-07-29): a secret key in a browser-shaped request is refused.
     if (/mozilla/i.test(h.get('user-agent') || '')) return new Response('{"message":"Forbidden use of secret API key in browser"}', { status: 401 });
     if (h.get('apikey') !== SERVICE_KEY || h.get('authorization') !== `Bearer ${SERVICE_KEY}`) return new Response('{"message":"Invalid API key"}', { status: 401 });
     if (u.pathname !== '/rest/v1/desk_feed_cache') return new Response('{"message":"not found"}', { status: 404 });
     if (method === 'GET') {
       // an override that answers nothing (undefined) falls through to the real read
-      if (db.read) { const forced = await db.read(u, init); if (forced) return forced; }
+      if (db.read && hooked) { const forced = await db.read(u, init); if (forced) return forced; }
       const key = u.searchParams.get('key') || '';
       if (u.searchParams.get('select') !== 'at,payload' || !key.startsWith('eq.')) return new Response('{"message":"bad query"}', { status: 400 });
       const r = db.rows.get(key.slice(3));
       return new Response(JSON.stringify(r ? [{ at: r.at, payload: r.payload }] : []), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     if (method === 'POST') {
-      if (db.write) { const forced = await db.write(u, init); if (forced) return forced; }
+      if (db.write && hooked) { const forced = await db.write(u, init); if (forced) return forced; }
       const upsert = u.searchParams.get('on_conflict') === 'key' && /resolution=merge-duplicates/.test(h.get('prefer') || '');
       for (const item of JSON.parse(init.body)) {
         if (db.rows.has(item.key) && !upsert) return new Response('{"code":"23505"}', { status: 409 });
@@ -202,7 +212,7 @@ function boot(code, opts = {}) {
   const calls = [];
   const db = opts.db ?? fakeDb();   // a fresh, empty table unless the check shares one between instances
   const denoEnv = opts.denoEnv ?? DENO_ENV;
-  const env = { clock, calls, opts, db, warns: [], throwOnWarn: false };
+  const env = { clock, calls, opts, db, warns: [], throwOnWarn: false, bg: [] };
   const fetch = async (url, init = {}) => {
     const u = new URL(String(url));
     calls.push({ url: u.href, host: u.hostname, init });
@@ -236,6 +246,8 @@ function boot(code, opts = {}) {
     module: mod, exports: mod.exports,
     Deno: { serve: (h) => { handler = h; }, env: { get: (k) => (Object.hasOwn(denoEnv, k) ? denoEnv[k] : undefined) } },
     fetch, Response, Request, Headers, AbortSignal: Abort, AbortController, URL,
+    // Supabase's runtime hook for work that outlives the reply: recorded, so a check can await it
+    ...(opts.edgeRuntime === false ? {} : { EdgeRuntime: { waitUntil: (p) => { env.bg.push(p); } } }),
     setTimeout, clearTimeout, Date: FakeDate,
     console: {
       log() {}, info() {},
@@ -349,7 +361,8 @@ const TESTS = [
     // The no-Treasury path is still a real path (a roster edit can drop a column): built explicitly, never taken from the shipped file.
     const f = boot(code, { config: fredOnly(CONFIG) });
     const rf = await f.call({ range: '1y' });
-    eq([f.fetchCount('home.treasury.gov'), f.fetchCount(DB_HOST)], [0, 0], 'a roster naming no Treasury column never calls Treasury, nor the store');
+    eq([f.fetchCount('home.treasury.gov'), f.db.reads(), f.db.writes()], [0, 0, 0], 'a roster naming no Treasury column never calls Treasury, nor the Treasury row');
+    eq([f.db.reads('econ:fred'), f.db.writes('econ:fred'), f.fetchCount(DB_HOST)], [1, 1, 2], "only the FRED row: one read, one write of what it fetched");
     eq(rf.json.rows.map((x) => [x.id, x.source, x.status]), CONFIG.map((r) => [r.id, 'fred', 'ok']), 'and serves every row from FRED');
     eq(YIELDS.map((id) => row(rf, id).asOf), ['2026-09-28', '2026-09-28', '2026-09-28'], "the yields at FRED's newest (T-2 on the capture)");
     const c = boot(code, { config: [
@@ -496,6 +509,95 @@ const TESTS = [
     eq([r.status, r.json.ok], [200, true], 'served');
     eq(r.json.rows.map((x) => x.status === 'missing'), r.json.rows.map(() => false), 'no row missing');
     eq(row(r, 'ust10y').source, 'fred', 'the 10Y from FRED');
+  }],
+
+  ['SHARED FRED COPY (v5): cold A fetches FRED and stores it; cold B serves every row from the copy with ZERO FRED requests even while FRED takes "20 s"; a copy past 10 min (2 min around the 08:30 ET releases) is served AT ONCE and refreshed in the BACKGROUND; past 48 h, or on "Refresh now", the reply waits for FRED again; a failed or corrupt copy is never trusted', async (code) => {
+    // timeoutScale 0.01: FRED's 25 s bound -> 250 ms; a "20 s" FRED answers after 200 ms of real time (then aborted)
+    const slowFred = (ms) => Object.fromEntries(FRED_IDS.map((id) => [id, (u, init) => new Promise((resolve, reject) => {
+      const t = setTimeout(() => resolve(fredResponse(id, u.searchParams.get('cosd'))), ms);
+      init?.signal?.addEventListener('abort', () => { clearTimeout(t); reject(init.signal.reason); }, { once: true });
+    })]));
+    const cfg = fredOnly(CONFIG);
+    const db = fakeDb();
+    const a = boot(code, { db, config: cfg });
+    const ra = await a.call({ range: '1m' });
+    const stored = db.payload('econ:fred');
+    eq([a.fetchCount('fred.stlouisfed.org'), db.writes('econ:fred'), Object.keys(stored?.series || {}).sort()], [7, 1, [...FRED_IDS].sort()], 'A fetched all seven and stored them');
+    eq(Object.values(stored.series).map((x) => x.at), Array(7).fill(T0), 'each copy stamped with the time it was read');
+    const same = (r) => r.json.rows.map((x) => [x.id, x.status, x.value, x.asOf, x.points]);
+    // B, 5 min later, cold: FRED would take "20 s" — the reply must not wait for it
+    const b = boot(code, { db, config: cfg, now: T0 + 300_000, fred: slowFred(2_000), timeoutScale: 0.01 });
+    const rb = await within(b.call({ range: '1m' }), 150, 'B waited for FRED');
+    eq([rb.status, b.fetchCount('fred.stlouisfed.org'), b.bg.length], [200, 0, 0], 'B: from the copy, no FRED request, nothing in the background');
+    eq(same(rb), same(ra), 'B serves the same rows, every one ok');
+    // C, 11 min after the copy: served from it AT ONCE, and refreshed in the background
+    const c = boot(code, { db, config: cfg, now: T0 + 660_000, fred: slowFred(60), timeoutScale: 0.01 });
+    const rc = await within(c.call({ range: '1m' }), 50, 'C waited for the background refresh');
+    eq(same(rc), same(ra), 'C serves the copy');
+    eq([c.bg.length, c.fetchCount('fred.stlouisfed.org')], [1, 7], 'one background sweep handed to EdgeRuntime.waitUntil, all seven asked');
+    await Promise.all(c.bg);
+    eq([db.writes('econ:fred'), Object.values(db.payload('econ:fred').series).map((x) => x.at)], [2, Array(7).fill(T0 + 660_000)], 'and it wrote the newer copy back');
+    const d = boot(code, { db, config: cfg, now: T0 + 720_000 });
+    await d.call();
+    eq([d.fetchCount('fred.stlouisfed.org'), d.bg.length], [0, 0], 'a minute later the copy is fresh again: nothing asked');
+    // a background sweep that fails changes nothing: the copy stays, the rows stay ok
+    const c2 = boot(code, { db, config: cfg, now: T0 + 660_000 + 700_000, fred: Object.fromEntries(FRED_IDS.map((id) => [id, down(503)])) });
+    const rc2 = await c2.call({ range: '1m' });
+    await Promise.all(c2.bg);
+    eq([same(rc2), db.writes('econ:fred')], [same(ra), 2], 'a failed background sweep: rows still served ok from the copy, nothing written');
+    // without EdgeRuntime the sweep still runs, unawaited: the reply does not wait for it
+    const nr = boot(code, { db, config: cfg, now: T0 + 660_000 + 700_000, fred: slowFred(60), timeoutScale: 0.01, edgeRuntime: false });
+    await within(nr.call(), 50, 'no EdgeRuntime: the reply waited');
+    eq(nr.fetchCount('fred.stlouisfed.org'), 7, 'no EdgeRuntime: the sweep still starts');
+    await sleep(120);
+    // around the 08:30 ET releases a 3-min-old copy is refreshed; at 10:00 ET it is not
+    for (const [iso, want, what] of [['2026-09-30T12:40:00Z', 1, '08:40 ET'], ['2026-09-30T14:00:00Z', 0, '10:00 ET']]) {
+      const wdb = fakeDb();
+      await boot(code, { db: wdb, config: cfg, now: at(iso) - 180_000 }).call();
+      const w = boot(code, { db: wdb, config: cfg, now: at(iso) });
+      await w.call();
+      await Promise.all(w.bg);
+      eq(w.bg.length, want, `${what}: a 3-min-old copy ${want ? 'is' : 'is not'} refreshed`);
+    }
+    // past 48 h the copy is no longer good enough on its own: the reply waits for FRED; a series FRED
+    // fails is then served from the old copy, flagged stale with its age
+    const newest = Math.max(...Object.values(db.payload('econ:fred').series).map((x) => x.at));
+    eq(newest, T0 + 660_000 + 700_000, "the copy the no-EdgeRuntime sweep wrote is the newest");
+    const old = boot(code, { db, config: cfg, now: newest + 48 * 3_600_000, fred: { DGS10: down(503) } });
+    const ro = await old.call({ range: '1m' });
+    eq([old.fetchCount('fred.stlouisfed.org'), old.bg.length], [7, 0], 'past 48 h: all seven asked and waited for');
+    eq([row(ro, 'ust10y').status, row(ro, 'ust10y').value, row(ro, 'ust10y').staleSec, row(ro, 'unrate').status], ['stale', row(ra, 'ust10y').value, 48 * 3600, 'ok'], 'the failed one: the old copy, stale with its age');
+    // "Refresh now" waits for FRED whatever the copy's age
+    const fdb = fakeDb();
+    await boot(code, { db: fdb, config: cfg }).call();
+    const f = boot(code, { db: fdb, config: cfg, now: T0 + 60_000 });
+    await f.call({ force: true });
+    eq([f.fetchCount('fred.stlouisfed.org'), f.bg.length, fdb.writes('econ:fred')], [7, 0, 2], 'force: all seven asked, waited for, and stored');
+    // a copy that cannot be READ is no copy: FRED is fetched and waited for, and nothing is written over the row
+    const rdb = fakeDb();
+    await boot(code, { db: rdb, config: cfg }).call();
+    rdb.fredHooks = true;
+    rdb.read = () => new Response('{"message":"boom"}', { status: 500 });
+    const rr = boot(code, { db: rdb, config: cfg, now: T0 + 60_000 });
+    const rrr = await rr.call();
+    eq([rrr.status, rr.fetchCount('fred.stlouisfed.org'), rdb.writes('econ:fred')], [200, 7, 1], 'a failed read: FRED fetched and served, the row not rewritten');
+    // a corrupt copy: a stamp from the future, an impossible date, a non-number, an absurd value, a foreign id
+    const cdb = fakeDb();
+    await boot(code, { db: cdb, config: cfg }).call();
+    const p = JSON.parse(JSON.stringify(cdb.payload('econ:fred')));
+    p.series.DGS10.at = T0 + 86_400_000;
+    p.series.UNRATE.obs = [['2026-01-1x', 4.1], ['2026-09-01', 'x'], ['2026-08-01', 1e9]];
+    p.series.CPIAUCNS = 'junk';
+    p.series['DROP TABLE'] = { at: T0, obs: [['2026-09-01', 1]] };
+    cdb.seed(p, 'econ:fred');
+    const cx = boot(code, { db: cdb, config: cfg, now: T0 + 60_000 });
+    const rcx = await cx.call({ range: '1m' });
+    eq(cx.calls.filter((x) => x.host === 'fred.stlouisfed.org').map((x) => new URL(x.url).searchParams.get('id')).sort(), ['CPIAUCNS', 'DGS10', 'UNRATE'], 'only the corrupt copies are fetched again');
+    eq(same(rcx), same(ra), 'and every row is the real one');
+    const foreign = fakeDb();
+    foreign.seed({ rows: [1, 2, 3] }, 'econ:fred');
+    const fx = boot(code, { db: foreign, config: cfg });
+    eq([(await fx.call()).status, fx.fetchCount('fred.stlouisfed.org'), Object.keys(foreign.payload('econ:fred').series).length], [200, 7, 7], 'a foreign-shaped row reads as empty and is rewritten clean');
   }],
 
   ['SHARED STORE: cold instance A takes the lease, WAITS for a slow ("18 s") Treasury and serves it in its OWN reply; a request during that wait does not fetch; cold instance B then serves the stored rows with ZERO Treasury requests', async (code) => {
@@ -888,7 +990,10 @@ const TESTS = [
     const e = boot(code);
     await e.call();
     const rest = e.calls.filter((c) => c.host === DB_HOST);
-    eq(rest.map((c) => c.init.method || 'GET'), ['GET', 'GET', 'POST', 'GET', 'GET', 'POST'], 'read, re-read before the lease, lease, confirm, re-read before writing, merged write');
+    const keyOf = (c) => new URL(c.url).searchParams.get('key') || JSON.parse(c.init.body)[0].key;
+    const tsy = rest.filter((c) => /econ:treasury/.test(keyOf(c))), fr = rest.filter((c) => /econ:fred/.test(keyOf(c)));
+    eq(tsy.map((c) => c.init.method || 'GET'), ['GET', 'GET', 'POST', 'GET', 'GET', 'POST'], 'Treasury row: read, re-read before the lease, lease, confirm, re-read before writing, merged write');
+    eq([fr.map((c) => c.init.method || 'GET'), tsy.length + fr.length], [['GET', 'POST'], rest.length], 'FRED row: read, then the write of what was fetched; no other key');
     for (const c of rest) {
       const h = new Headers(c.init.headers);
       eq([h.get('apikey'), h.get('authorization'), h.has('user-agent')], [SERVICE_KEY, `Bearer ${SERVICE_KEY}`, false], `${c.init.method || 'GET'}: service key, no user-agent`);
@@ -898,7 +1003,7 @@ const TESTS = [
     for (const c of rest.filter((x) => x.init.method === 'POST')) {
       eq([new URL(c.url).search, new Headers(c.init.headers).get('prefer')], ['?on_conflict=key', 'resolution=merge-duplicates'], 'an upsert on the key');
     }
-    eq(rest.filter((x) => !x.init.method).map((c) => new URL(c.url).search), Array(4).fill('?select=at,payload&key=eq.econ:treasury'), 'reads select the one row');
+    eq(rest.filter((x) => !x.init.method).map((c) => new URL(c.url).search), ['?select=at,payload&key=eq.econ:fred', ...Array(4).fill('?select=at,payload&key=eq.econ:treasury')], 'reads select one row each');
     const other = boot(code, { denoEnv: { ...DENO_ENV, SUPABASE_URL: 'https://other.supabase.test' } });
     const ro = await other.call();
     eq([ro.status, other.calls.some((c) => c.host === 'other.supabase.test')], [200, true], 'the store is wherever SUPABASE_URL says');
@@ -965,7 +1070,8 @@ const TESTS = [
     const before = row(r1, 'ust10y');
     e.clock.now += 120_000;
     e.opts.fred = { DGS10: down(503) };
-    const r2 = await e.call({ range: '1m' });
+    // since v5 a 2-minute-old FRED copy is served as it is: "Refresh now" (force) is what refetches it
+    const r2 = await e.call({ range: '1m', force: true });
     const x = row(r2, 'ust10y');
     eq([r2.status, r2.json.ok], [200, true], 'still served');
     eq([x.status, x.value, x.asOf, x.staleSec], ['stale', before.value, before.asOf, 120], 'stale row keeps value + asOf, with its age');
@@ -978,7 +1084,7 @@ const TESTS = [
     f.clock.now += 120_000;
     f.throwOnWarn = true; // a refresh that THROWS part-way (the catch path)
     f.opts.fred = { DGS2: down(503) };
-    const r3 = await f.call({ range: '1m' });
+    const r3 = await f.call({ range: '1m', force: true });
     eq([r3.status, r3.json.ok, r3.json.stale], [200, true, true], 'a thrown refresh serves the last good body, flagged');
     assert(r3.json.rows.every((z) => z.status === 'stale' && z.value !== null), 'every row flagged stale, none blanked');
     const g = boot(code);
@@ -1173,8 +1279,8 @@ const TESTS = [
     const e = boot(code);
     await e.call({ range: '5y' });
     const by = (h) => e.fetchCount(h);
-    eq([by('akyachtsman.github.io'), by('fred.stlouisfed.org'), by('home.treasury.gov'), by(DB_HOST), e.calls.length], [1, 7, 2, 6, 16],
-      "the committed roster's first sweep: 1 config + 7 FRED + 2 Treasury (current + previous NY month) + 6 store calls");
+    eq([by('akyachtsman.github.io'), by('fred.stlouisfed.org'), by('home.treasury.gov'), by(DB_HOST), e.calls.length], [1, 7, 2, 8, 18],
+      "the committed roster's first sweep: 1 config + 7 FRED + 2 Treasury (current + previous NY month) + 8 store calls (6 on the Treasury row, the FRED row's read and write)");
     for (const c of e.calls) {
       assert(c.init.signal instanceof AbortSignal, `${c.host}: AbortSignal`);
       const h = new Headers(c.init.headers);
@@ -1232,7 +1338,8 @@ const TESTS = [
     const n = e.fetchCount('fred.stlouisfed.org');
     e.clock.now += 121_000;
     await e.call();
-    eq(e.fetchCount('fred.stlouisfed.org'), n + 7, 'and actually retried');
+    eq(e.fetchCount('fred.stlouisfed.org'), n + 1, 'and the missing series is actually retried (the six good ones come from the shared FRED copy, 2 min old)');
+    eq(row(await e.call(), 'ust20y').status, 'missing', 'still down: still missing, never invented');
   }],
 ];
 
@@ -1260,7 +1367,7 @@ const MUTANTS = [
   ['prefer FRED over a newer Treasury print', 'if (!newer.length) return { obs: spine, fromTreasury: 0, reason: null };', 'if (newer.length) return { obs: spine, fromTreasury: 0, reason: null };'],
   ['TTL ignores DST (fixed EST offset)', "timeZone: 'America/New_York', weekday: 'short',", "timeZone: 'Etc/GMT+5', weekday: 'short',"],
   ['NaN leaks from a Treasury N/A', 'if (!Number.isFinite(v) || v < -5 || v > 30) continue;', 'if (v < -5 || v > 30) continue;'],
-  ['single-flight removed', 'inflight ??= refresh().finally(() => { inflight = null; });', 'inflight = refresh().finally(() => { inflight = null; });'],
+  ['single-flight removed', 'inflight ??= refresh(force).finally(() => { inflight = null; });', 'inflight = refresh(force).finally(() => { inflight = null; });'],
   ['range allowlist admits prototype keys', 'typeof raw === \'string\' && Object.hasOwn(RANGES, raw) ? raw : DEFAULT_RANGE;', "typeof raw === 'string' && raw in RANGES ? raw : DEFAULT_RANGE;"],
   ['downsample drops the newest point', 'const keep = new Set<number>([0, n - 1]);', 'const keep = new Set<number>([0]);'],
   ['points newest-first', 'return [...keep].sort((a, b) => a - b).map((i) => pts[i]);', 'return [...keep].sort((a, b) => b - a).map((i) => pts[i]);'],
@@ -1314,6 +1421,19 @@ const MUTANTS = [
   ['posting window stops at 18:30 (a late post waits an hour)', "return w.dow !== 'Sat' && w.dow !== 'Sun' && w.sec >= WINDOWS[1].from;", "return w.dow !== 'Sat' && w.dow !== 'Sun' && w.sec >= WINDOWS[1].from && w.sec < WINDOWS[1].to;"],
   ['a Treasury tail sharing no date with FRED is trusted', "if (!overlap) return { obs: spine, fromTreasury: 0, reason: 'treasury: no overlap with FRED to cross-check' };", "if (overlap < 0) return { obs: spine, fromTreasury: 0, reason: 'treasury: no overlap with FRED to cross-check' };"],
   ['the old 8 s FRED timeout (FRED answers in 8.6-10.8 s since 2026-12-11)', 'const FRED_TIMEOUT_MS = 25_000;', 'const FRED_TIMEOUT_MS = 8_000;'],
+  // v5, the shared FRED copy (2026-12-11)
+  ['v5: the FRED copy never read (every reply waits ~11 s again)', '    const h = held?.get(id);', '    const h = undefined;'],
+  ['v5: a copy past 10 min never refreshed', '    if (age >= freshMs) later.push(id);', '    if (age >= FRED_SYNC_MS) later.push(id);'],
+  ['v5: the background sweep awaited by the reply', '    inBackground(backgroundFred);', '    inBackground(backgroundFred); await backgroundFred;'],
+  ['v5: the background sweep not handed to EdgeRuntime (the runtime may stop it)', '  try { if (typeof EdgeRuntime !== \'undefined\' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(p); } catch { /* runs unawaited */ }', '  void p;'],
+  ['v5: an old copy trusted for ever', '    if (forceSweep || age >= FRED_SYNC_MS) { wait.push(id); continue; }', '    if (forceSweep || !best) { wait.push(id); continue; }'],
+  ['v5: "Refresh now" served from the copy', '    if (forceSweep || age >= FRED_SYNC_MS) { wait.push(id); continue; }', '    if (age >= FRED_SYNC_MS) { wait.push(id); continue; }'],
+  ['v5: the fetched history never written back', '      if (held !== null && p.some(([, ok]) => ok)) await writeFredRow(ids);', '      void writeFredRow;'],
+  ['v5: a copy written over a row that could not be read', '      if (held !== null && p.some(([, ok]) => ok)) await writeFredRow(ids);', '      if (p.some(([, ok]) => ok)) await writeFredRow(ids);'],
+  ['v5: the release-window freshness ignored', '  return w.dow !== \'Sat\' && w.dow !== \'Sun\' && w.sec >= win.from && w.sec < win.to ? FRED_RELEASE_FRESH_MS : FRED_FRESH_MS;', '  return FRED_FRESH_MS;'],
+  ['v5: a stored stamp from the future trusted', '    if (typeof at !== \'number\' || !Number.isFinite(at) || at <= 0 || at > now + STORE_SKEW_MS) continue;', '    if (typeof at !== \'number\' || !Number.isFinite(at) || at <= 0) continue;'],
+  ['v5: a stored non-number kept', "      if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 1e7) continue;", "      if (Math.abs(v) > 1e7) continue;"],
+  ['v5: an impossible stored date kept', "      if (typeof d !== 'string' || !ISO_RE.test(d) || d > today) continue;", "      if (typeof d !== 'string' || d > today) continue;"],
   ['upstream fetch left unbounded (a hung Treasury host hangs the sweep)', 'const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(ms) });', 'const res = await fetch(url, { headers: UA });'],
   // Codex review of v3 (PR #296): final re-read failure, the retry cap after 18:30 ET, partial success
   ["a FAILED final re-read read as 'no row yet' (the pre-fetch snapshot overwrites a contender's fresher row)", 'try { cur = await readTreasuryRow(now, today); } catch { curFailed = true; }', 'try { cur = await readTreasuryRow(now, today); } catch { cur = null; }'],
@@ -1367,7 +1487,10 @@ if (process.argv.includes('--mutants')) {
   const total = MUTANTS.length + CONFIG_MUTANTS.length;
   console.log(`\nmutants (${total}: ${MUTANTS.length} of the source, ${CONFIG_MUTANTS.length} of the shipped roster) — each must be CAUGHT by at least one check`);
   let killed = 0;
+  // --only=<text>: run just the mutants whose name contains it (a quick re-check while fixing one)
+  const only = (process.argv.find((a) => a.startsWith('--only=')) || '').slice(7);
   for (const [name, find, repl] of MUTANTS) {
+    if (only && !name.includes(only)) continue;
     const n = src.split(find).length - 1;
     if (n !== 1) { console.log(`  INVALID   ${name} (anchor found ${n}x)`); exit = 1; continue; }
     let mutated;

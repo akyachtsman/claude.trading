@@ -318,6 +318,29 @@ The Economy indicators feed (`supabase/functions/desk-econ`, `config/econ-indica
   3:30 pm ET snapshot. **Rollback** = redeploy v1 — `supabase/functions/desk-econ/index.ts` as of `cd5f920` (the #294 merge on `main`, byte-identical to the `f78a03f` branch commit v1 was deployed from; that commit is no longer reachable from any branch after the squash merge) — with `verify_jwt` ON; the
   `econ:treasury` row is then simply unused.
 
+- **FRED in the shared store (v5, written 2026-12-11; NOT deployed until the owner approves).**
+  MEASURED 2026-12-11: FRED's `fredgraph.csv` now answers every series in 8.6–10.8 s (it was
+  1–3 s), so v4 (the 25 s FRED bound, deployed that day) served every row again but EVERY reply
+  waited ~11 s for FRED — every request is a fresh instance — and the panel sat on `Loading`
+  that long on every page load (the owner's "Still no 10yr." screenshot was taken inside that
+  wait). v5 keeps the last good history of each series in `desk_feed_cache` row `econ:fred`
+  (`{series: {<FRED id>: {at, obs}}}`, read with a 3 s bound beside the roster; untrusted, so
+  re-validated field by field: a known id shape, a stamp not from the future, ISO dates no later
+  than today, finite values, at most 4,000 points — anything else is dropped and that series is
+  fetched again). A copy younger than `FRED_FRESH_MS` (10 min; `FRED_RELEASE_FRESH_MS`, 2 min,
+  inside 08:25–09:15 ET for the 08:30 releases) is served as it is; an older one is served AT
+  ONCE and refreshed in the BACKGROUND (`EdgeRuntime.waitUntil`, one sweep per instance at a
+  time), which writes the newer copy back for the next request; only a series with no usable
+  copy, a copy older than `FRED_SYNC_MS` (48 h), or "Refresh now" (`force`) makes the reply
+  wait for FRED, as before. A failed background sweep changes nothing (the copy and the rows
+  stay; the next request tries again). A store read that fails is "no copy": FRED is fetched and
+  waited for and the row is not rewritten. Concurrent writers each upsert the whole row, so a
+  race can only put back an older good history, which the next sweep refreshes. Known risk:
+  `desk-heatmap` once found work after the reply unreliable on this runtime (`desk-charts`
+  relies on `waitUntil`); the 48 h bound caps how old a copy can get if the background sweep
+  never ran, and the deploy check reads the row's stamps to prove it does. Guarded by
+  `tools/econ-check.mjs` (the SHARED FRED COPY check; 13 mutants).
+
 ## The panel (UI) — `scripts/app.js` Economy block, `styles/legacy.css` `.econ-*`
 
 Built 2026-09-30 into the desk row's 4th slot (`<aside class="panel area-econ">`).
