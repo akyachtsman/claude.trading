@@ -210,7 +210,7 @@ function boot(code, opts = {}) {
     if (u.hostname === 'fred.stlouisfed.org') {
       const id = u.searchParams.get('id');
       const ov = env.opts.fred?.[id];
-      return ov ? ov(u) : fredResponse(id, u.searchParams.get('cosd'));
+      return ov ? ov(u, init) : fredResponse(id, u.searchParams.get('cosd'));
     }
     if (u.hostname === 'home.treasury.gov') {
       const m = u.searchParams.get('field_tdr_date_value_month');
@@ -482,6 +482,20 @@ const TESTS = [
     eq([row(r, 'ust20y').source, row(r, 'ust20y').asOf], ['fred', '2026-09-28'], '20Y rejected');
     eq([row(r, 'ust2y').source, row(r, 'ust2y').asOf], ['treasury', '2026-09-30'], '2Y (correct column) still Treasury');
     eq(Object.keys(e.db.payload().cols), ['2 Yr'], 'the store stays clean: the mislabelled columns were never written');
+  }],
+
+  ['a SLOW FRED (answering after "11 s", as measured from here 2026-12-11) still fills every row: the 8 s bound failed all seven', async (code) => {
+    // timeoutScale 0.01: the 25 s bound -> 250 ms, the old 8 s -> 80 ms; FRED answers after "11 s" (110 ms)
+    // The stub honours the request's AbortSignal, as a real fetch does: a bound shorter than the reply aborts it.
+    const slow = Object.fromEntries(FRED_IDS.map((id) => [id, (u, init) => new Promise((resolve, reject) => {
+      const t = setTimeout(() => resolve(fredResponse(id, u.searchParams.get('cosd'))), 110);
+      init?.signal?.addEventListener('abort', () => { clearTimeout(t); reject(init.signal.reason); }, { once: true });
+    })]));
+    const e = boot(code, { config: fredOnly(CONFIG), fred: slow, timeoutScale: 0.01 });
+    const r = await e.call({ range: '1m' });
+    eq([r.status, r.json.ok], [200, true], 'served');
+    eq(r.json.rows.map((x) => x.status === 'missing'), r.json.rows.map(() => false), 'no row missing');
+    eq(row(r, 'ust10y').source, 'fred', 'the 10Y from FRED');
   }],
 
   ['SHARED STORE: cold instance A takes the lease, WAITS for a slow ("18 s") Treasury and serves it in its OWN reply; a request during that wait does not fetch; cold instance B then serves the stored rows with ZERO Treasury requests', async (code) => {
@@ -1299,6 +1313,7 @@ const MUTANTS = [
   ["window start off by a day (today's 15:25 even before it)", 't -= (w.sec + 1) * 1000;', 'return t + (WINDOWS[1].from - w.sec) * 1000;'],
   ['posting window stops at 18:30 (a late post waits an hour)', "return w.dow !== 'Sat' && w.dow !== 'Sun' && w.sec >= WINDOWS[1].from;", "return w.dow !== 'Sat' && w.dow !== 'Sun' && w.sec >= WINDOWS[1].from && w.sec < WINDOWS[1].to;"],
   ['a Treasury tail sharing no date with FRED is trusted', "if (!overlap) return { obs: spine, fromTreasury: 0, reason: 'treasury: no overlap with FRED to cross-check' };", "if (overlap < 0) return { obs: spine, fromTreasury: 0, reason: 'treasury: no overlap with FRED to cross-check' };"],
+  ['the old 8 s FRED timeout (FRED answers in 8.6-10.8 s since 2026-12-11)', 'const FRED_TIMEOUT_MS = 25_000;', 'const FRED_TIMEOUT_MS = 8_000;'],
   ['upstream fetch left unbounded (a hung Treasury host hangs the sweep)', 'const res = await fetch(url, { headers: UA, signal: AbortSignal.timeout(ms) });', 'const res = await fetch(url, { headers: UA });'],
   // Codex review of v3 (PR #296): final re-read failure, the retry cap after 18:30 ET, partial success
   ["a FAILED final re-read read as 'no row yet' (the pre-fetch snapshot overwrites a contender's fresher row)", 'try { cur = await readTreasuryRow(now, today); } catch { curFailed = true; }', 'try { cur = await readTreasuryRow(now, today); } catch { cur = null; }'],
