@@ -32,7 +32,8 @@
 // input reaches an upstream URL (the roster is committed config, validated here;
 // `range` is an allowlist token that only selects a slice of cached data). It
 // holds the SERVICE KEY solely for desk_feed_cache (desk_006, RLS deny-all), which
-// stores public Treasury yield observations only — exactly as desk-heatmap and
+// stores public Treasury yield observations and (since v5, `econ:fred`) FRED's
+// public series history only — exactly as desk-heatmap and
 // desk-news do. No other database use, no other secret. CORS is the quote-proxy
 // ORIGIN ALLOWLIST (site origin only) — a browser-enforced speed-bump, not an auth wall.
 
@@ -92,6 +93,17 @@ const TREASURY_IDLE_EVERY_MS = 3_600_000;   // outside it, only while nothing ha
 // The shared Treasury store (desk_feed_cache row). Bounded: a slow database costs
 // the Treasury tail for one reply, never the reply.
 const STORE_KEY = 'econ:treasury';
+// FRED's history, shared the same way (v5, 2026-12-11): MEASURED that day, fredgraph.csv answers
+// every series in 8.6-10.8 s, and every request is a fresh instance, so every reply waited ~11 s
+// for FRED and the Economy panel sat on "Loading" for that long on every page load. The last good
+// history per series lives in `econ:fred`; a reply is built from it, and a copy older than
+// FRED_FRESH_MS is refreshed in the BACKGROUND (EdgeRuntime.waitUntil) and written back for the
+// next request. Only a copy older than FRED_SYNC_MS (or none, or "Refresh now") is waited for.
+const FRED_STORE_KEY = 'econ:fred';
+const FRED_FRESH_MS = 600_000;           // a stored series younger than 10 min is used as it is
+const FRED_RELEASE_FRESH_MS = 120_000;   // 08:25-09:15 ET (the 08:30 releases): 2 min
+const FRED_SYNC_MS = 48 * 3_600_000;     // older than 2 days: the reply waits for FRED again
+const FRED_STORE_MAX_OBS = 4_000;        // 76 months of business days is ~1,650
 const STORE_TIMEOUT_MS = 3_000;
 const STORE_SKEW_MS = 60_000;          // a stored stamp later than now + this is corrupt, not a lease
 
@@ -509,6 +521,86 @@ async function refreshFred(id: string, cosd: string): Promise<boolean> {
   }
 }
 
+// ── FRED: the shared store `econ:fred` (v5, 2026-12-11) ──────────────────────
+// payload { series: { <FRED id>: { at: <ms fetched>, obs: [[date, value], ...] } } }. UNTRUSTED
+// like the Treasury row: re-validated field by field and never thrown on (a foreign shape reads as
+// an empty store, which the next sweep rewrites). A read that fails is "no store this request":
+// FRED is then fetched and waited for, as before v5.
+function fredSeriesFrom(p: unknown, now: number, today: string): Map<string, { at: number; obs: Obs[] }> {
+  const out = new Map<string, { at: number; obs: Obs[] }>();
+  // deno-lint-ignore no-explicit-any
+  const series = (p && typeof p === 'object' && !Array.isArray(p)) ? (p as any).series : null;
+  if (!series || typeof series !== 'object' || Array.isArray(series)) return out;
+  for (const [id, raw] of Object.entries(series)) {
+    if (!FRED_ID_RE.test(id) || !raw || typeof raw !== 'object') continue;
+    // deno-lint-ignore no-explicit-any
+    const { at, obs } = raw as any;
+    if (typeof at !== 'number' || !Number.isFinite(at) || at <= 0 || at > now + STORE_SKEW_MS) continue;
+    if (!Array.isArray(obs) || !obs.length || obs.length > FRED_STORE_MAX_OBS) continue;
+    const byDate = new Map<string, number>();
+    for (const pt of obs) {
+      if (!Array.isArray(pt) || pt.length !== 2) continue;
+      const [d, v] = pt;
+      if (typeof d !== 'string' || !ISO_RE.test(d) || d > today) continue;
+      if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 1e7) continue;
+      byDate.set(d, v);
+    }
+    if (byDate.size) out.set(id, { at, obs: [...byDate.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)) });
+  }
+  return out;
+}
+async function readFredRow(now: number, today: string): Promise<Map<string, { at: number; obs: Obs[] }>> {
+  const url = Deno.env.get('SUPABASE_URL');
+  if (!url) throw new Error('SUPABASE_URL is not set');
+  const res = await fetch(`${url}/rest/v1/desk_feed_cache?select=at,payload&key=eq.${FRED_STORE_KEY}`,
+    { headers: storeHeaders(), signal: AbortSignal.timeout(STORE_TIMEOUT_MS) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const rows = await res.json();
+  if (!Array.isArray(rows)) throw new Error('unexpected body');
+  return rows.length ? fredSeriesFrom(rows[0]?.payload, now, today) : new Map();
+}
+// The whole row (merge-duplicates replaces the payload): every series this instance holds. true =
+// stored. Never throws. Two writers racing can only put back an OLDER good history, which the next
+// sweep refreshes; nothing but a validated parse ever enters fredStore.
+async function writeFredRow(ids: string[]): Promise<boolean> {
+  const url = Deno.env.get('SUPABASE_URL');
+  if (!url) return false;
+  const series: Record<string, { at: number; obs: Obs[] }> = {};
+  for (const id of ids) { const s = fredStore.get(id); if (s) series[id] = s; }
+  if (!Object.keys(series).length) return false;
+  try {
+    const res = await fetch(`${url}/rest/v1/desk_feed_cache?on_conflict=key`, {
+      method: 'POST',
+      headers: { ...storeHeaders(), prefer: 'resolution=merge-duplicates' },
+      body: JSON.stringify([{ key: FRED_STORE_KEY, at: new Date().toISOString(), payload: { series } }]),
+      signal: AbortSignal.timeout(STORE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      console.error(`desk-econ: FRED store write failed HTTP ${res.status} ${scrubbed(detail).slice(0, 200)}`);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error(`desk-econ: FRED store write failed ${scrubbed(msg(e))}`);
+    return false;
+  }
+}
+// How long a stored series is used before it is refreshed: 2 min around the 08:30 ET releases.
+function fredFreshMs(now: number): number {
+  const w = nyWall(now);
+  const win = WINDOWS[0];
+  return w.dow !== 'Sat' && w.dow !== 'Sun' && w.sec >= win.from && w.sec < win.to ? FRED_RELEASE_FRESH_MS : FRED_FRESH_MS;
+}
+// Work that outlives the reply. Supabase's runtime keeps the instance alive for it; anywhere
+// else (no EdgeRuntime) it simply runs on, unawaited. A failure only means the next request
+// finds the same old copy and tries again.
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
+let backgroundFred: Promise<unknown> | null = null;   // one background sweep per instance at a time
+function inBackground(p: Promise<unknown>) {
+  try { if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime?.waitUntil) EdgeRuntime.waitUntil(p); } catch { /* runs unawaited */ }
+}
+
 // ── Treasury: one shared store, refreshed under a lease (v3, 2026-10-01) ─────
 // MEASURED 2026-10-01: every desk-econ request runs on a FRESH instance, so the
 // v2 idea of a per-instance background fetch could never be seen by a later
@@ -865,7 +957,7 @@ function buildRow(r: RosterRow, freshNow: boolean, now: number): RowFull {
   };
 }
 
-async function refresh(): Promise<Dataset> {
+async function refresh(forceSweep = false): Promise<Dataset> {
   const now = Date.now();
   const roster = await loadRoster(now);
   const today = nyWall(now).date;
@@ -874,8 +966,39 @@ async function refresh(): Promise<Dataset> {
   // The shared Treasury row is read BESIDE the FRED sweep (no added latency); a
   // failed read is "no store this request" — FRED only, no Treasury attempt.
   const wantsTreasury = roster.rows.some((r) => r.treasury);
-  const [fresh, seen] = await Promise.all([
-    Promise.all(ids.map(async (id) => [id, await refreshFred(id, cosd)] as [string, boolean])).then((p) => new Map(p)),
+  // FRED: the shared copy first (3 s bound). A series held younger than FRED_SYNC_MS is served from
+  // it; one older than FRED_FRESH_MS is ALSO refreshed in the background for the next request. Only
+  // a series with no usable copy (or every series, on "Refresh now") is fetched and waited for.
+  const held = await readFredRow(now, today).catch((e) => {
+    console.warn(`desk-econ: FRED store read failed (${scrubbed(msg(e))}) — fetching FRED`);
+    return null;
+  });
+  const fresh = new Map<string, boolean>();
+  const wait: string[] = [], later: string[] = [];
+  const freshMs = fredFreshMs(now);
+  for (const id of ids) {
+    const h = held?.get(id);
+    const mine = fredStore.get(id);
+    const best = h && (!mine || h.at > mine.at) ? h : mine;
+    if (best && best !== mine) fredStore.set(id, best);
+    const age = best ? now - best.at : Infinity;
+    if (forceSweep || age >= FRED_SYNC_MS) { wait.push(id); continue; }
+    fresh.set(id, true);
+    if (age >= freshMs) later.push(id);
+  }
+  const sweep = (list: string[]) => Promise.all(list.map(async (id) => [id, await refreshFred(id, cosd)] as [string, boolean]))
+    .then(async (p) => {
+      // write back only when something new was read, and only with a store to write to
+      if (held !== null && p.some(([, ok]) => ok)) await writeFredRow(ids);
+      return p;
+    });
+  if (later.length && !backgroundFred) {
+    backgroundFred = sweep(later).catch((e) => console.warn(`desk-econ: background FRED sweep threw ${msg(e)}`))
+      .finally(() => { backgroundFred = null; });
+    inBackground(backgroundFred);
+  }
+  const [swept, seen] = await Promise.all([
+    wait.length ? sweep(wait) : Promise.resolve([] as [string, boolean][]),
     wantsTreasury
       ? readTreasuryRow(now, today).then((r) => r ?? emptyRow(), (e) => {
         console.warn(`desk-econ: Treasury store read failed (${scrubbed(msg(e))}) — FRED only`);
@@ -883,6 +1006,7 @@ async function refresh(): Promise<Dataset> {
       })
       : Promise.resolve(null),
   ]);
+  for (const [id, ok] of swept) fresh.set(id, ok);
   // After FRED (the step validates against it). Usually instant; the one request
   // holding the lease waits here for Treasury, and its reply carries the result.
   const tsy = seen ? await treasuryCycle(now, today, roster.rows, seen) : null;
@@ -980,7 +1104,7 @@ async function handle(req: Request, allowed: boolean, cors: Record<string, strin
 
   const previous = dataset;
   try {
-    inflight ??= refresh().finally(() => { inflight = null; });
+    inflight ??= refresh(force).finally(() => { inflight = null; });
     const ds = await inflight;
     const out = shape(ds, range, Date.now());
     if (!out.ok && stampedFrom !== null) lastForceAt = stampedFrom;
