@@ -1,0 +1,72 @@
+# claude.trading
+
+## Project Overview
+- **Project:** claude.trading — the user's private multi-account trading dashboard.
+- **Live URL:** https://akyachtsman.github.io/claude.trading/ (`?demo=1` = made-up data, never locked; the tests run on it)
+- **Stack:** static tier — plain HTML + CSS + vanilla JS on GitHub Pages.
+- **Build:** none.
+- **Data:** public market data from anon-callable Supabase edge functions (session-aware cached);
+  private data behind PIN-checked Supabase RPCs. Backend: the dedicated Supabase project
+  "trading dashboard" (`kwugzhyfjevzwgplhtsd`). Empty `DESK_DB.url` in `scripts/config.js` ⇒ the
+  whole site runs in demo. State: LIVE.
+- **Branch policy:** develop on a `claude/<name>` branch; PRs target `main`.
+- **Map of the code:** [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Required Commands
+| Purpose | Command |
+|---|---|
+| Validate HTML | `npx html-validate index.html` |
+| Validate workflow YAML | `python3 -c "import yaml, sys; yaml.safe_load(open('.github/workflows/qa.yml'))"` |
+| Ask model list parity (by hand for a PR that touches only `supabase/` or `tools/`) | `node tools/ask-model-parity.mjs` |
+
+## Before any database work
+Measure what this session's database credentials reach and report anything wider than recorded:
+[SECURITY.md](SECURITY.md) → *Working-credential reach*.
+
+## Opus-Start List (owner ruling, 2026-11-16)
+Per `global.md` → *Token Cost and Session Models*: every thread starts on Sonnet 5.5
+unless its job is on this list, and whoever starts the thread picks its model then.
+- PIN, security and Supabase privilege changes
+- Trade sizing
+- Option math
+- Scoring
+
+Everything else (refresh PRs, UI moves, docs, config, PR upkeep) stays on Sonnet.
+
+## Accepted security residuals
+Full list and the rules around each: [SECURITY.md](SECURITY.md).
+- The anon key is public; RLS default-deny + SECURITY DEFINER PIN RPCs are the boundary.
+- The PIN can be guessed through the RPCs: bounded by the `desk_026` lockout (10 misses an hour lock
+  every door for an hour, the user included) and a 16+ character passphrase.
+- The PIN sits in `sessionStorage` for the tab only.
+- Held-name tickers remain in git history (no rewrite; see RULINGS.md).
+- Public feeds are anon-callable: they can burn function and egress quota (bounded by caches and
+  single-flight). `quote-proxy` takes any ticker behind an Origin allowlist (a speed bump, not auth).
+  `desk-layers` replies ~2 MB.
+- The News topic box can spend a Haiku call per typing, up to `NEWS_TOPIC_AI_DAILY_CAP` a Pacific day.
+- CNBC sees each viewer's IP, user-agent and origin (the live yields are fetched by the browser).
+- pg_net's PUBLIC grant on `net.http_request_queue` (platform default, unreachable today).
+- `supabase_admin`'s own default privileges in `public` (it owns nothing there).
+
+## Open items
+- `NYSE_HOLIDAYS` (and `BOND_ONLY_HOLIDAYS`) end in 2027: extend before 2028.
+- The IBKR Flex token expires 2027-06-14: renew in Client Portal, then update the `IBKR_FLEX_TOKEN` secret.
+- `desk-econ` v5 (FRED in the shared store) is merged, not deployed: waits on the user's approval.
+- The options lean runs in shadow until a 30-session record (~2027-01-22; 500 cases and 52% a side)
+  and a second ruling turn `LAYERS_RULES.horizons.options.shadow` off.
+- The Ask model tier: Haiku 5.5 still to prove on a fetch, a quote-plus-technicals question, a
+  ✓Verify question and the SC1/SC2 cycle across all three models.
+- The News topic AI cleanup's `cerebres` → `Cerebras` is pending live verification by the user.
+- The house-style move: steps 2 (panels, one PR each, in the user's order from `DESIGN-GAPS.md`)
+  and 3 (delete `styles/legacy.css`) are not authorized yet.
+- `desk-cron-ask` (pg_cron jobid 5) is paused: a saved ⏱ schedule does not fire until it is resumed.
+- A replay of `supabase/migrations/` has never been tested.
+- `tools/sim-trades-verify.sql` (`desk_028`) was not run live: its `'msft; drop'` value trips the
+  connector's detector, so a live run goes through a claude.ai chat (SECURITY.md → *Applying a migration*).
+
+## Communication
+The shared index's *Replies* apply (never shrink a scope silently, one decisive look change, mock only
+on request). An explanation of how something works leads with a simple table, one row per component,
+plain-language columns (what / where it comes from / when it updates / how it reaches the user), no
+jargon in the cells, then at most two sentences. Measure sizes from the user's screenshots
+when a local render cannot show the real thing.

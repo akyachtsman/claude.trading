@@ -1,16 +1,15 @@
 # Architecture notes
 
-Per-panel history, measurements and owner rulings for claude.trading. Until 2026-09-29 this
-text was the body of `## Application Architecture` in `CLAUDE.md`; it was moved here
-**verbatim** (paragraphs unchanged and in their original order, one heading and one scope
-line added per file) so `CLAUDE.md` stays small enough to load into every session. These
-files carry the same authority as `CLAUDE.md`, and the map in `CLAUDE.md` links each topic
-here. `CLAUDE.md` keeps the operative rules (security constraints, coding standards, the
-test-scenario table, workflow) and a checklist of the load-bearing rules from these files.
+Per-panel history, measurements and owner rulings for claude.trading. The text was moved here
+**verbatim** from `CLAUDE.md`: the body of its `## Application Architecture` on 2026-09-29, and
+the rest of that section (each topic's map summary and load-bearing rules, appended at the end
+of its file, plus the new files below) on 2026-12-13, when `CLAUDE.md` became an entry file
+(claude.directives #529). These files carry the same authority as `.main/`; the map that routes
+here is `.main/ARCHITECTURE.md`.
 
 **How to use:** find the symbol or panel you are about to touch in the table, read that file
-first, then edit. When you change behaviour, update the matching topic file and the
-one-paragraph summary in `CLAUDE.md` in the same PR.
+first, then edit. When you change behaviour, update the matching topic file (and the
+`.main/ARCHITECTURE.md` line if the map changes) in the same PR.
 
 | Topic | File | Read before editing |
 |---|---|---|
@@ -29,6 +28,15 @@ one-paragraph summary in `CLAUDE.md` in the same PR.
 | Assistant, IBKR sync, scheduled asks | [`desk-ask-and-cron.md`](desk-ask-and-cron.md) | `desk-ask`, `buildAskContext()`, `containerId`, `desk_system_prompt` / `DEFAULT_SYSTEM`, `desk_chat_memory`, `askAbort` / `.ask-stop`, `desk-ibkr-sync`, `desk-cron-ask`, `CATCHUP_MIN`, `x-cron-secret`, `desk_005` / `desk_018` cron, `desk_020` / `OPEN_ASK_DAILY_CAP` / `anonymous` (open questions), `deskPinDeviceWipe` / `deskPinForget`, `desk_026` / `desk_pin_who` (the lockout), `desk_027` / `desk_change_pin` / `deskChangePin` / `openPinChange` (the passphrase change), `desk_021` / `desk_ask_model` / `TIER_IDS` / `TIER_FALLBACK` / `resolveTier` / `isAdmin` / `ASK_MODELS` / `askTier*` / `askTierCanChoose` (the model switch; `tools/ask-model-parity.mjs`, `tools/ask-model-tier-verify.sql`) (S15-S19, S29, S32, S33, S59, S60, S69) |
 | Morning scan and weekday emails | [`morning-scan.md`](morning-scan.md) | `tools/watchlist-scan.mjs` (`crossings`, `scanSymbol`, `dropFormingBar`, `redStreak`, `TICKER_RE`), the Routine and its prompt, `--pane`, exit codes 2/3 |
 | The 10 AM trading-signal push | [`signal-alert.md`](signal-alert.md) | `tools/signal-alert.mjs` (`weekSignals`, `buildPush`, `parseChart`, `universe`, `isLive`), the weekday task and its cutover from INVEST |
+| Page shell and config | [`page-and-config.md`](page-and-config.md) | `index.html` (asset order, the shared `?v=` token), `scripts/config.js` (`DESK_ACCOUNTS`, `DESK_DB`, the live switches), the `scripts/app.js` overview |
+| Strategies Chart, Trading signals, evidence cards | [`strategies-and-signals.md`](strategies-and-signals.md) | `scripts/layers.js`, `scripts/layers-worker.js`, `LAYERS_RULES`, `ly*`, `#layersPanel`, `#sigPanel` / `sg*`, `#layersTip` / `layersPic*` (S82, S83, S86); the rules master is `specs/layers-heat-map/LAYERS_HEAT_MAP.md` |
+| Simulated trades | [`sim-trades.md`](sim-trades.md) | `scripts/sim.js`, `.sim-*`, `#simPanel`, `desk_028`, `DESK_SIM_LIVE` (S85) |
+| The desk lock | [`desk-lock.md`](desk-lock.md) | `#deskLockScreen`, `#deskLockBtn`, `deskLockNow`, `deskLockArm`, `DESK_UNLOCK_MS` (S60) |
+| The panel strip | [`panel-strip.md`](panel-strip.md) | `#panelStrip`, `wirePanelStrip`, `stripUpdate`, `STRIP_PANELS` (S87) |
+| `desk-layers` and `desk-options` | [`layers-and-options-feeds.md`](layers-and-options-feeds.md) | `supabase/functions/desk-layers`, `supabase/functions/desk-options`, their deploy records |
+| Edge-function deploy records | [`deploy-records.md`](deploy-records.md) | every `deploy_edge_function`, the `verify_jwt` flags, rollback targets |
+| Migrations | [`migrations.md`](migrations.md) | `supabase/migrations/`, how each was applied, revert lines |
+| `specs/` and `tools/` | [`tools-and-specs.md`](tools-and-specs.md) | the gate checks, probes, mutant harnesses, `tools/unit/` |
 
 ## Conventions
 
@@ -45,17 +53,17 @@ one-paragraph summary in `CLAUDE.md` in the same PR.
 - **Cross-references inside the moved text** that say "below", "above" or "see that entry"
   resolve as follows:
   - "the `overscroll-behavior` trap below" and "the dead-wheel trap below" point to
-    *Project-Specific Coding Standards* in `CLAUDE.md`;
-  - "see the accepted residual under Security Constraints" points to *Project-Specific
-    Security Constraints* in `CLAUDE.md`;
+    `.main/CODING.md` (full record: `docs/coding-standards.md`);
+  - "see the accepted residual under Security Constraints" points to `.main/SECURITY.md` (full record:
+    `docs/security-constraints.md`);
   - "see that entry below" (`config-and-widgets.md`, the heatmap ETF cut) points to
     `edge-feeds-and-heatmap.md`;
   - "see the Watchlists panel below" (`config-and-widgets.md`) points to
     `watchlists-panel.md`;
   - "the out-of-flow arrangement (see below)" (`watchlists-panel.md`) points to
     `desk-row-layout.md`;
-  - "scenario S..." always refers to the *Project-Specific Test Scenarios* table in
-    `CLAUDE.md`.
+  - "scenario S..." always refers to the scenario table in
+    `docs/testing/scenarios.md`.
 - **Extended hours is spread over three files** by the seam it crosses: the workbench rule
   and the day-% rules are in `extended-hours-and-day-pct.md`, the index-tile / sector-strip
   display is in `markets-window.md`, and the `quote-proxy` `prepost` / `x` flag handling is

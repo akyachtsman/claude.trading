@@ -73,3 +73,12 @@ Tile gestures (quick add, double-click remove, single-click detail) and the symb
   hard-coded 20/50 pair used the generic series ramp and matched nothing. A line
   still only draws once **fully warmed**, so on a short span a ticked 100 or 200
   legitimately shows nothing — the swatch in the control is the chart's key.
+
+## From `CLAUDE.md` (moved verbatim 2026-12-13)
+
+The map summary and load-bearing rules that `CLAUDE.md` carried for this topic until the one-layout move (claude.directives #529).
+
+### Load-bearing rules
+
+- Tile gestures: `touch-action: manipulation` on `.wl-tile`; the single-click detail open is deferred by `WL_CLICK_MS` (250) and cancelled by `dblclick`, only where removal is wired; a drag cancels the hold and `wlDragEnd` suppresses the click after it; Delete/Backspace reaches the same confirm; edit controls are not tied to unlock messaging. → `watchlist-detail-and-quick-edit.md`
+- Detail window: `loading` is tracked, not inferred; a span change inside the modal is local (never retimes `wlTf`); live is real-data-or-nothing; the chart is a self-contained renderer, NOT `drawPane`. → `watchlist-detail-and-quick-edit.md`

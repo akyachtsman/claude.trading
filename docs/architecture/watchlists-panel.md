@@ -261,3 +261,30 @@ The Watchlists panel's tile / band rendering, placement, display rules and chart
   repaint tiles after the owner has switched away, and `buildSpark`'s pre/post
   special-casing is gated to intraday (on a multi-day series the pre-market
   rewrite would discard a year of history to draw a two-point line).
+
+## From `CLAUDE.md` (moved verbatim 2026-12-13)
+
+The map summary and load-bearing rules that `CLAUDE.md` carried for this topic until the one-layout move (claude.directives #529).
+
+### Map summary
+
+- **Watchlists panel** (`renderWatchlist()` + `wlTile()` + the editor) — named lists rendered
+  as TILES, each list a BAND (name and controls on the left, a grid of tiles that WRAPS onto
+  rows below — nothing scrolls sideways; a wrapped band's "Split off N" button makes the excess a
+  REAL saved list directly below it), full-width directly BELOW the Stochastic charts panel (owner 2026-10-06:
+  "move the stochastic chart up above the watchlists" — it sat above the charts from 2026-08-17 to then) and above the heatmap.
+  The roster lives in `desk_watchlists`, NOT in this repo.
+  - Rendering, placement, display rules, chart timeframe (`#wlTf`):
+    → details: `docs/architecture/watchlists-panel.md`
+  - Roster storage and writes — replace-all is version-guarded (`desk_014`); `wlMutate()` =
+    authoritative read → mutate → replace-all; delete is gated on `wlLocked`, create is not;
+    "Split off N" (`wlSplitBand`) is an owner-triggered write, never automatic:
+    → details: `docs/architecture/watchlist-roster-and-writes.md`
+  - Quick add, double-click remove, single-click detail window — `.wl-tile` keeps
+    `touch-action: manipulation`; the detail open is deferred by `WL_CLICK_MS` and cancelled
+    by `dblclick`:
+    → details: `docs/architecture/watchlist-detail-and-quick-edit.md`
+
+### Load-bearing rules
+
+- Each watchlist is a BAND with the markup unchanged (`.mkt-group` > `.wl-band-head` + `.mkt-group-tiles`) and a band NEVER scrolls sideways (owner 2026-10-04: "cap the number of stocks to this widescreen to fit it … if there's any excess, just create another watch list below it so I can see what I need to get rid of", which WITHDREW the 2026-07-29 one-scrolling-row rule): `.mkt-group-tiles` is a GRID, `repeat(auto-fill, minmax(var(--wl-tile-w), 1fr))` with `--wl-tile-w: 60px` on `.wl-strip`, `overflow: visible`, `position: relative` — NO `overflow-x: scroll`, NO `::-webkit-scrollbar` rules, NO `overscroll-behavior-x`, and the excess wraps onto rows BELOW; the head is a fixed 84px block on the left; `.wl-tile` is a grid item (60px column, stretched a few px), NOT `flex: 0 0 76px`, with a `margin: 0 -1px -1px 0` seam overlap at three-class specificity (`.mkt-tile + .mkt-tile` would pull only the second tile of each row), and what holds the size is that the TYPE steps down by string length instead of the box growing (price `is-long`/`is-xlong`/`is-xxlong`/`is-xxxlong` for 8/9/10/12 characters, pill `is-long`/`is-xlong`/`is-xxlong`/`is-xxxlong` for 7/8/9/10 characters, the TICKER 12px up to 5 characters / `is-long` 10px for 6-7 / `is-xlong` 8px from 8 (owner 2026-10-06: "remove all the ext in the symbols and just make their fonts bigger" — it was 8px; a ticker of up to 7 characters stays on ONE line); every price tier under ~49px of the 52px a tile leaves, taken at 0.62em, and every pill tier's TEXT under ~45px because the pill carries 4px of padding of its own (S27 asserts 2px of HEADROOM, not just containment); there is NO session badge on a ticker any more, neither EXT nor CLOSE (owner 2026-10-06: "remove all the ext in the symbols", then "remove close just as you have removed ext in the same places"; the extended-hours print is said in the tile's tooltip and accessible name, `Extended-hours price`, and an index after the bell says `Closing price` the same way — never during the session, when its price is live), so the `.wl-mark` class and its CSS are gone and a ticker of up to 7 characters, an index included, stays on ONE line); the drop marker is ABSOLUTE (a grid cell would reflow the tiles) and a drop's slot is read in READING ORDER (`wlDropIndex(zone, x, y)`: Y picks the row, X the place along it, a pointer below every row or past the last tile is the END); the SIDEWAYS auto-scroll (`wlAutoScroll`, `WL_EDGE_PX`) is deleted, not dormant — a wrapped band can be taller than the screen and the pointer owns the drag (an armed tile no longer sets `touch-action: none`, 2026-10-25), so a drag within `WL_PAGE_EDGE_PX` (64) of the viewport's top/bottom edge scrolls the PAGE instead (`wlPageScroll`, one rAF loop re-armed by every pointer move, cancelled in `wlDragEnd`, `wlDragPaint` redone per step; Codex review, PR #306); reorder controls are `↑`/`↓`, NEVER a bare `←`/`‹` (the UI crawler's back selector grabs them); there is no paging. → `watchlists-panel.md`
