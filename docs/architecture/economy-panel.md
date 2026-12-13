@@ -318,7 +318,7 @@ The Economy indicators feed (`supabase/functions/desk-econ`, `config/econ-indica
   3:30 pm ET snapshot. **Rollback** = redeploy v1 — `supabase/functions/desk-econ/index.ts` as of `cd5f920` (the #294 merge on `main`, byte-identical to the `f78a03f` branch commit v1 was deployed from; that commit is no longer reachable from any branch after the squash merge) — with `verify_jwt` ON; the
   `econ:treasury` row is then simply unused.
 
-- **FRED in the shared store (v5, written 2026-12-11; NOT deployed until the owner approves).**
+- **FRED in the shared store (v5, written 2026-12-11; DEPLOYED 2026-12-13, owner: "Build it, deploy once merged").**
   MEASURED 2026-12-11: FRED's `fredgraph.csv` now answers every series in 8.6–10.8 s (it was
   1–3 s), so v4 (the 25 s FRED bound, deployed that day) served every row again but EVERY reply
   waited ~11 s for FRED — every request is a fresh instance — and the panel sat on `Loading`
@@ -340,6 +340,12 @@ The Economy indicators feed (`supabase/functions/desk-econ`, `config/econ-indica
   relies on `waitUntil`); the 48 h bound caps how old a copy can get if the background sweep
   never ran, and the deploy check reads the row's stamps to prove it does. Guarded by
   `tools/econ-check.mjs` (the SHARED FRED COPY check; 13 mutants).
+  **Proved live 2026-12-13:** the first request after the deploy found no copy and waited (11.7 s);
+  the next ones answered in 1.2, 0.2 and 0.2 s with all seven rows `ok`. Eleven minutes later, with
+  the copy past `FRED_FRESH_MS`, a request answered in 1.4 s (reply stamped 01:37:15Z) and every
+  series' stamp in `econ:fred` then moved from 01:26:5xZ to 01:37:23–25Z, written AFTER the reply:
+  `EdgeRuntime.waitUntil` does run the background sweep here. No warning or error in the function
+  logs. The deploy record is in `CLAUDE.md` (`desk-econ` v5).
 
 ## The panel (UI) — `scripts/app.js` Economy block, `styles/legacy.css` `.econ-*`
 
