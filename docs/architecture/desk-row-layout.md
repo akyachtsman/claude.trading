@@ -305,3 +305,19 @@ How the desk row (Markets | News | Ask | Economy), the accounts block at the bot
   scrolled the page sideways — the fault S4 exists to catch); and `.col-rail`
   needs an explicit **380px basis rather than `auto`**, or with wrapping enabled
   it measures its own content and breaks onto a row of its own at 1440–1728.
+
+## From `CLAUDE.md` (moved verbatim 2026-12-13)
+
+The map summary and load-bearing rules that `CLAUDE.md` carried for this topic until the one-layout move (claude.directives #529).
+
+### Map summary
+
+  - **Desk row and page layout** (`styles/layout.css`) — Markets is the measuring column;
+    News and Ask are taken OUT OF FLOW; the ≥1120px gate matches `.desk-row`; the positions
+    table (not the column) is capped. The row reads Markets | News | Ask | Economy; the
+    accounts section is the LAST block on the page, its cards side by side.
+    → details: `docs/architecture/desk-row-layout.md`
+
+### Load-bearing rules
+
+- Desk row: MARKETS is the measuring column; News and Ask are OUT OF FLOW; the Ask/accounts overrides must sit LATER in the stylesheet than the rules they lift; the 1120 gate matches `.desk-row`'s; `.acct-positions` (not the column) is capped at 120px with a plain scrollbar and NO `overscroll-behavior`; lock panel `min-height`, not `height`. The accounts section is the LAST block in `<main>` (the markup was MOVED, not reordered with `order`, so the Refresh/Lock/desk-lamp reading order matches the page) and is on the shell-cap opt-out list; `.area-econ` is the 4th column, in flow, `flex: 0 0 clamp(232px, 100vw - 1067px, 320px)` (232px at 1152–1280 so Ask is never narrower than it was, 320px from 1387px up), its body `flex: 1 1 0; min-height: 0` with a plain `overflow-y: auto`, and it is NEVER `contain: size` (WebKit does not re-measure it across the 1120 gate). → `desk-row-layout.md`

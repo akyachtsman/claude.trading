@@ -83,3 +83,24 @@
   former per-panel lamps; CSS hides row + stamp when nothing renders. Read
   CLIENT-side (`fetchPublic`), not by an edge function. Mode-independent (live
   external data in demo + live).
+
+## From `CLAUDE.md` (moved verbatim 2026-12-13)
+
+The map summary and load-bearing rules that `CLAUDE.md` carried for this topic until the one-layout move (claude.directives #529).
+
+### Map summary
+
+- `config/news-feeds.json` / `config/chart-watchlist.json` / `config/map-filters.json` —
+  owner-editable rosters read by the edge functions at runtime (watchlist NEVER derived from
+  holdings — public repo). `chart-watchlist.json` is a bare JSON array, deduped, capped at
+  40, cached 1 hour.
+  → details: `docs/architecture/config-and-widgets.md`
+- `config/widgets.json` — **EMPTY as of 2026-08-07 (owner ruling)**: the desk runs NO
+  third-party vendor JS and carries zero iframes; an empty array now means "none". The embed
+  machinery (`loadWidgets()`) is intact and dormant.
+  → details: `docs/architecture/config-and-widgets.md`
+
+### Load-bearing rules
+
+- `config/chart-watchlist.json` is a bare JSON array (no `_note`), deduped, capped at 40, cached 1 hour; an EMPTY `config/widgets.json` array means "none", not "use the defaults". → `config-and-widgets.md`
+

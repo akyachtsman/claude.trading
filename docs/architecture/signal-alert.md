@@ -44,3 +44,17 @@ None: with the push dropped, there is no hand-over. Whether INVEST's own task (`
 `tools/unit/signal-alert.test.mjs` (CI's `server-checks`): the week's signals equal `layersSignals` on the demo bars at
 every as-of day, never a later session; the push's wording, order, numbering, the 1,000-character trim, the quiet day and
 the incomplete-scan sentence; the parsers and the live window.
+
+## From `CLAUDE.md` (moved verbatim 2026-12-13)
+
+The map summary and load-bearing rules that `CLAUDE.md` carried for this topic until the one-layout move (claude.directives #529).
+
+### Map summary
+
+- **The 10 AM trading-signal push** (`tools/signal-alert.mjs`; owner 2026-11-17: INVEST's weekday 9:57 AM PT alert moved here,
+  built on "Dashboard's own rules"; DROPPED the same day, below) — the week's rule 1-3 signals (Monday through today, today on its live bar) for the S&P 500
+  plus the watchlist tickers, worded as ONE push; the rules are `layersSignals` / `layersRuleAt` loaded from `scripts/layers.js`,
+  never a copy. It sends nothing itself and no ticker list enters the repo (the run passes them in). Who sends and from which
+  environment is MOOT: **the owner dropped the push on 2026-11-17** ("No need to push anything. I'm just going to look into the
+  trade dashboard"), so no task runs it and the tool sits unused. Guarded by `tools/unit/signal-alert.test.mjs`.
+  → details: `docs/architecture/signal-alert.md`

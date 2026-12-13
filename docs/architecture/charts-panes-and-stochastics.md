@@ -182,3 +182,25 @@ computed from the same constant, so the three places cannot drift. Guarded by S7
 area both ways, nothing drawn touching it above or below, and a real drag on the first strip's bar still grows that strip); by hand, seven regressions (the old 14/7
 geometry, a pill nudged sideways, the pill moved up with the band left at 14, the hit area left at the old place, either marker dropped, the pill back on the caption
 row) each fail it on desktop and mobile-chrome.
+
+## From `CLAUDE.md` (moved verbatim 2026-12-13)
+
+The map summary and load-bearing rules that `CLAUDE.md` carried for this topic until the one-layout move (claude.directives #529).
+
+### Map summary
+
+  - **Charts panes** (`renderCharts` / `drawPane`) — PRO 1 LONG-TERM, PRO 2 SWING, PRO 3 DAY
+    TRADING: the number is positional, the doctrine name is the identity, and the config
+    keys did NOT move (`cfg.p1` is SWING). LONG-TERM candles colour by the WEEKLY stochastic
+    crossover; volume average, last-price tab, sticky spans; a strip too short for its full setting draws a DASHED PARTIAL line, never an empty strip (owner 2026-10-16); the white resize-grip pill above each strip has its own row in a 20px band (`STRIP_GAP`), never over the caption (owner 2026-10-19).
+    → details: `docs/architecture/charts-panes-and-stochastics.md`
+
+### Load-bearing rules
+
+- Pane number is positional, doctrine name is identity: `cfg.p1` = SWING = displayed PRO 2, `cfg.p2` = LONG-TERM = PRO 1; a reorder moves the `wireCharts` pane seg, the settings-popover title map AND the `index.html` header bars together; tests locate panes by doctrine name. → `charts-panes-and-stochastics.md`
+- LONG-TERM candle colour = the WEEKLY stochastic (92-15-15) crossover, computed unconditionally over the WHOLE series (never the visible window); volume bars stay price-coloured; Steady confines colour changes to the 30–80 band, adds `(STEADY)` to the caption and is OFF by default; the separation-threshold variant is REJECTED. → `charts-panes-and-stochastics.md`
+- **A strip that cannot carry its full setting yet draws a PARTIAL line (owner 2026-10-16: "Can it just do a partial display?" — "build the partial display").** `stochPartial` (`data.js`) is the SAME formula as `stochSeries` with every window clipped to the bars that exist, starting at the tenth bar (`PARTIAL_MIN_BARS`), and equal to `stochSeries` from `kFrom` / `dFrom` on; `drawPane` draws it DASHED and dim (`data-partial="k|d"`) over the bars where the real line has no value, ending ON the first real point, with a `PARTIAL — N OF 120 BARS` note INSIDE the strip (never on the full caption line), ONLY while the series has no real %D at all. **It is a picture, never a signal: the doctrine marks, the LONG-TERM candle colour (price direction while there is no real %D — the note says `CANDLES BY PRICE`), `tools/watchlist-scan.mjs` (`stochSeries` is unchanged) and the plain crosshair readout keep the REAL series;** a bar the dashed line covers reads out marked `~` (`W~ 63/61`). Never change `stochSeries` for this, and never feed `stochPartial` to a mark, a colour or the scan. → `charts-panes-and-stochastics.md`
+- **The resize-grip pill above a stochastic strip has a row of its own (owner 2026-10-19: "fix the resize grip pills").** The white 56x5 pill is CENTRED on its bar while the strip caption starts at the LEFT, so in the old shared 14px band any caption wider than about half the plot ran under it and on a phone every one did. The band above each strip is `STRIP_GAP` = 20px (ONE constant: the height budget, the price pane's height, `stripTops` and the drag's `budget` all read it) and the pill's centre is `GRIP_UP` = 16px above the strip top, over the upper half of the band, clear of the caption and of the block above. The fix is VERTICAL: the pill stays centred (a sideways slide has no room on a phone, where a pane is ~110 user units wide and its caption can be wider). Markers `data-grip` / `data-grip-hit`, never the white fill. Never narrow `STRIP_GAP` to 14 or lift the pill off its own row without re-running S76. → `charts-panes-and-stochastics.md`
+- The volume average (`VOL_MA`, `data-volma`) is computed over the WHOLE series with a rolling sum and clamps to the strip top; the last-price tab reads the LIVE quote of the pane's own symbol, indexes `bars.c.length - 1` NOT `end - 1`, and paints BEFORE the crosshair. → `charts-panes-and-stochastics.md`
+- The five SMA lines each draw in a colour of their own (owner 2026-10-14: the 100-day was the 50-day's yellow): `SMA_COLORS[100]` is `--color-sma-100` — cyan `#22d3ee` in the dark charts scope, teal `#0E7490` in `tokens.css` — and the token must exist in BOTH themes (the watchlist detail window draws the same averages in daylight); it is not one of the CVD-validated `--color-series-1..3`, whose order stays; no orange; the 50 sharing the %D yellow is deliberate (different strips). → `charts-panes-and-stochastics.md`
+- Pro 1 / Pro 2 spans are sticky (`z1` / `z2` in `wb_sticky_v1`), validated against the pane's own preset list; Pro 3 is excluded. → `charts-panes-and-stochastics.md`

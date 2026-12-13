@@ -73,3 +73,20 @@ The masthead "Refresh now" button, the Markets window (`renderMarkets`, index ti
   `quote-proxy kind:'info'` gained `extPrice`/`extPct`/`extAt`, which reaches the
   charts quote readout AND the assistant at once — `desk-ask`'s `get_quote`
   forwards `info` verbatim, so it needed no change.
+
+## From `CLAUDE.md` (moved verbatim 2026-12-13)
+
+The map summary and load-bearing rules that `CLAUDE.md` carried for this topic until the one-layout move (claude.directives #529).
+
+### Map summary
+
+  - **Markets window + "Refresh now"** (`renderMarkets()`, `#refreshNowBtn`) — four index
+    tiles (NASDAQ = the Composite), normalised %-change chart, 11-cell sector grid;
+    post-market extended hours measured from the PRIOR CLOSE, indices carry a NAMED ETF
+    proxy line.
+    → details: `docs/architecture/markets-window.md`
+
+### Load-bearing rules
+
+- The extended % measures from the PRIOR CLOSE (compounded `(1+reg%)(1+post%)-1`); `regularMarketPreviousClose` is NEVER used; indices have no extended session (a NAMED ETF proxy line, VIX excluded); absent is never 0; the heatmap keeps tinting by the REGULAR day-%. → `markets-window.md`
+- The NASDAQ tile tracks the Composite (`^IXIC`), not the Nasdaq-100; every sector row shows BOTH the sparkline and the after-hours figure (S23); "Refresh now" bypasses caches only once per 30s per isolate. → `markets-window.md`

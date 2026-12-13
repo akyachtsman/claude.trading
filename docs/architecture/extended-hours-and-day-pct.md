@@ -78,3 +78,20 @@ Where pre/post bars may and may not go on the charts workbench, and how a positi
   one differ by the payout (MSFT 2026-08-20: 484.31 vs 483.40, 0.18pt). The raw
   close is taken, because desk-market uses it and panels disagreeing with each
   other by a dividend is worse than differing from Yahoo's adjusted figure.
+
+## From `CLAUDE.md` (moved verbatim 2026-12-13)
+
+The map summary and load-bearing rules that `CLAUDE.md` carried for this topic until the one-layout move (claude.directives #529).
+
+### Map summary
+
+  - **Extended hours and day-%** — pre/post bars go to Pro 3 only (`cfg.p3.ext`, OFF by
+    default); `graftTodayBar()` is regular-session only; day-% is measured against the
+    second-to-last daily bar, decided on the quote's own timestamp; an unknown position
+    day-% is NULL, never 0.
+    → details: `docs/architecture/extended-hours-and-day-pct.md`
+
+### Load-bearing rules
+
+- Pre/post bars go to Pro 3 ONLY (`cfg.p3.ext`, OFF by default, reset by the one-time marker `extDefaultOff2026_08_20` rather than a `WB_CFG_KEY` bump); `graftTodayBar()` is regular-session ONLY (`regularOnly()`); `desk-ask`'s `getTechnicals` graft omits `prepost`. → `extended-hours-and-day-pct.md`
+- A position's day-% is NULL when unknown, never 0 (em dash, sorts last); the baseline is the second-to-last daily bar picked from the QUOTE's own timestamp (`meta.regularMarketTime`), never the wall clock or `meta.chartPreviousClose`; keep the `desk-news` / `desk-ibkr-sync` copies in step; OCC padding is stripped (`upstreamSymbol`), the underlying never substituted. → `extended-hours-and-day-pct.md`
