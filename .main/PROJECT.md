@@ -51,7 +51,6 @@ Full list and the rules around each: [SECURITY.md](SECURITY.md).
 ## Open items
 - `NYSE_HOLIDAYS` (and `BOND_ONLY_HOLIDAYS`) end in 2027: extend before 2028.
 - The IBKR Flex token expires 2027-06-14: renew in Client Portal, then update the `IBKR_FLEX_TOKEN` secret.
-- `desk-econ` v5 (FRED in the shared store) is merged, not deployed: waits on the user's approval.
 - The options lean runs in shadow until a 30-session record (~2027-01-22; 500 cases and 52% a side)
   and a second ruling turn `LAYERS_RULES.horizons.options.shadow` off.
 - The Ask model tier: Haiku 5.5 still to prove on a fetch, a quote-plus-technicals question, a
