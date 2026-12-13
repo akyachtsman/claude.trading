@@ -1,0 +1,92 @@
+# Strategies Chart, Trading signals and evidence cards
+
+Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.directives #529). Routed from `.main/ARCHITECTURE.md`.
+
+## Map summary
+
+- **Strategies Chart — the Layers Heat Map's NAME since 2026-11-15 (owner: "That's the new name for our layers heat map"); code, ids, files and the rules file keep `layers` / `ly-`** (`scripts/layers.js` + the `.ly-*` block in `scripts/app.js` and `styles/layout.css`; `#layersPanel`, right
+  ABOVE the Stochastic charts panel; built 2026-11-13, owner: "Start step 1 now") — a BUY and a SELL score (0–100, letters A–K)
+  for every S&P 500 and watchlist stock. **The rules live in ONE file, `specs/layers-heat-map/LAYERS_HEAT_MAP.md`, the only
+  master** (owner 2026-11-13): project INVEST owns the scoring and sends changes by mailbox; code.TRADE writes them into that
+  file (logged in its section 12) and into `LAYERS_RULES`, never changing a rule on its own. Owner rulings A–H are that file's
+  section 7 and carry this file's authority. **Step 1 (made-up data, `?demo=1` only) is built; the panel stays `hidden` in live**
+  (real data or nothing). **Step 2, the daily feed `desk-layers`, was built 2026-11-14 (owner: "Build it now"); step 3 DEPLOYED it
+  the same day (owner: "Deploy it now", ruling H) and, the first day's sweep checked, turned `DESK_LAYERS_LIVE`
+  (`scripts/config.js`) ON**: the live panel shows real scores once a real payload is scored, and stays hidden otherwise.
+  Setting the switch back to false takes it out of live with no deploy. **Rules v21 (owner 2026-12-09, "Yes to all" on the redesign's
+  recommendations; rulings I–L in the rules file's section 7): the timing hold-back is DROPPED (`eff` equals `lean`, `held` is always false,
+  no ring; the names stay for the page and the saved simulated trades), and every scored stock carries a HORIZON score and tier for 1 week,
+  1 month, 3 months and 6 months (`layersHorizons`, called last by `layersScore`: the same letters under per-horizon layer weights and letter
+  splits, G/H/K ZERO at 1 week and 1 month; a tier is a RANK, Likely = top/bottom 2%, Lean = next 5%), shown in the write-up's Horizons
+  block, the hover card and a trade's snapshot (`hz`). The tier measurement against SPY (`layersInputAt`, `layersTierMeasure`,
+  `layersTierWord`: at least 500 cases and 52% before a hit rate is printed) RUNS IN THE BROWSER, in a background worker
+  (`scripts/layers-worker.js`: the same config.js, data.js and layers.js under the page's `?v` token, read off the layers.js tag by
+  `lyAssetQuery`; once per day's payload, every 5th session (`measure.stride`), the live result kept in `localStorage` `ly_measure_v1`
+  under its session and rules version; the server never scores; the DEMO measures its made-up numbers only when a write-up is first
+  opened, `lyMeasureWanted`, so a demo load starts no worker — at every load it cost the UI suite's slower WebKit scenarios their budgets), and the write-up's Horizons block prints each tier's record under its
+  row. **The options-market READINGS (step 2b, 2026-12-09): `desk-options`, a second anon-callable feed built like `desk-layers`
+  (one row a stock in `desk_feed_cache`, `options:y:<SYM>`, the gzipped body `options:body`), gathers each scored stock's Yahoo options
+  chain once a session (put/call, volume and open interest, premium, ATM implied volatility near and a month out, 5%-OTM skew, the ATM
+  straddle's expected move, unusual strikes, a 60-session ring — nine fields a session from v2 on) plus the ^VIX9D / ^VVIX / ^SKEW closes; the page decodes it
+  (`layersOptionsDecode`), reads today against the stock's own ring (`layersOptionsRead`) and prints an "Options market" block in
+  the write-up right after the Horizons (`lyOptionsBlock`; demo: `buildDemoOptions`, one stock MISSED), polled on its own clock
+  (`lyOptPoll`) behind its own switch `DESK_OPTIONS_LIVE` (`scripts/config.js`, ON since 2026-12-09: the function was deployed on the owner's
+  card tap, ruling H, and its first sweep checked — the record under `desk-options` below; false takes the readings out of live with no deploy). **The options lean runs in SHADOW (rules v22, owner's "Shadow first, then count" 2026-12-09 = ruling M):** three rows per stock —
+  Flow (put/call against its own ten-session average), Unusual (one side's unusual premium at twice the other), Skew (the stock's
+  5%-out skew against the day's median across stocks), split 40/35/25 at 1 week, 30/20/50 at 1 month, Skew alone at 3 and 6 months
+  (`layersOptionsRows`, `layersOptionsLean`, `layersOptionsApply`, run on the scored result after every score and every fresh options
+  body) — SHOWN in the card's Why block with the points they would add at the ruled weight, counted in NOTHING: `lyHzWeights` still
+  spreads the options weight over the other layers until a 30-session record (`tools/options-lean-measure.mjs` on saved bodies; ~2027-01-22;
+  500 cases and 52% a side) and a second ruling turn `LAYERS_RULES.horizons.options.shadow` off. The record needs `desk-options` v2's
+  nine-field ring entry (v2 DEPLOYED 2026-12-10, the record under `desk-options` below; its first nine-field session is 2026-12-10).** **The THREE DECKS (redesign step 3, owner "Yes to all" 2026-12-09; rules
+  file section 6): the panel is Picks / Weather / stock card.** The head carries a HORIZON switch (`#layersHz`, 1 week to 6 months, kept
+  in `ly_prefs_v1`), Stocks / Options (`#layersKind`; Options only while the options feed has readings), the watchlist picker and a search
+  box (Enter opens the first match's card). **Picks** (`renderLayersPicks`, `layersPicks`): two columns, Likely up and Likely down, each its
+  Likely then Lean tier best first, every tier headed by its measured record (`lyTierHead`, `.ly-hzrec`, repainted when the worker lands),
+  six rows then "N more"; a pick (`lyPickRow`, `button.ly-tile[data-sym]`) is ticker, name, price, change (Options mode: the expected move)
+  and CHIPS — the readings pulling the score the tier's way in words (`layersPickChips`, `layersShortReading`, a rule that fired first), NO
+  LETTERS (owner 2026-12-08); the toss-up is unlisted but found by search under "Other matches". **Weather** (`renderLayersWeather`): the
+  market's ten readings as tiles with their points (`layersHzBreakdown`'s macro rows) and a net bar, the eleven sectors ranked by E + F
+  (`layersSectorRank`; a click filters the picks), the options market across every stock read (`layersOptionsMarket`; readings only, ruling
+  L), each block headed by its weight at the horizon. **The stock card** (`openLayersDetail`): the Horizons LADDER (`lyLadder`, `.ly-lad[data-h]`,
+  pressing a rung rewrites Why in place) and **WHY** (`lyWhyBlock`, `layersHzBreakdown`): the score split into Stock / Options / Sector / Macro
+  with their shares and points, each into rows (`button.ly-ln[data-k]`: one-word label `LAYERS_WORDS`, the reading, its points on the
+  −100…+100 scale; rows sum to the layer, layers to the score; the Options layer's rows are the shadow rows above, muted and italic, headed `30% in shadow` and `would add …`), hover a row for the evidence
+  card; then the Options market block, Today (BUY/SELL scores and verdict), flags and charts. **The panel's height never moves on a click**
+  (owner 2026-11-15): side by side from a 900px panel the Weather column's measured height is the picks' box (`--ly-wx-h`, `lyMatchWeather`,
+  a ResizeObserver on the weather box ONLY), below it ONE 70svh box holds the picks or, on "Market weather ▸", the weather in their place;
+  every weather header note is one line at every horizon. The ledger, the tiles-by-sector view, the letter table, the colour-by switch, the
+  sector dropdown and "Signals this week only" are GONE. Guarded by `tools/unit/layers.test.mjs` (the decks' helpers) and S82.
+  → details: `specs/layers-heat-map/LAYERS_HEAT_MAP.md` (sections 4, 6, 7 and 13)
+- **Trading signals** (owner 2026-11-17: INVEST's 10 AM "Trading this week" email as a panel, "keep a history of 1 year", no toggle to flip
+  through days; `layersSignalHistory` / `layersSignalWeeks` in `scripts/layers.js`, the `sg*` block in `scripts/app.js`, `.sig-*` in
+  `styles/layout.css`; `#sigPanel`, full width between the Strategies Chart row and the Stochastic charts) — ONE list, newest week first, a
+  week headed like the email (`This week: 8 LONG, 5 SHORT`) with its LONG and SHORT lists side by side, each row `APP · $399.32 · rule 3 ·
+  Tue 11/17 · %K 31`; "Jump to week", LONG/SHORT and rule filters; a ticker charts the stock. **The rows are the Strategies Chart's own
+  `layersRuleAt` run on every session of the last year — never a second copy of a rule** — over the same input (demo:
+  `buildDemoLayersInput`; live: the `desk-layers` payload, the panel hidden until it has served one, its lamp and stamp the Strategies
+  Chart's). **The body starts COLLAPSED behind a Show / Hide switch in the head (`#sigToggle`, `#sigBody`; owner 2026-12-09:
+  "Can you make it close? The switch off and on."), remembered per browser (`sig_open_v1`) like the heatmap's; the title, lamp
+  and stamp stay, and the rows are still rendered while closed (the input is already in memory), so Show costs no work.** Scope: the scored stocks plus the watchlist ETFs (`etfs`), each ticker once, no `^` index; a past day is its final close
+  (finished sessions only, so today's rows appear after 16:15 ET — INVEST's 10 AM live check is NOT in it). The history starts where the
+  13-week %K can be read for half the tickers, at most a year back (`since`, named on the panel). Green and red are LONG and SHORT, the
+  Strategies Chart's own inks (ruling A's scope). **For a full year `desk-layers` v2 keeps 370 sessions (was 300) and sends the watchlist
+  ETFs' bars** — **v2 DEPLOYED 2026-11-17** (owner: "Deploy it now"; record under `desk-layers` below). It serves the body it already
+  holds until the next session's sweep, so the full year and the ETFs first show after the 2026-11-18 close.
+  Guarded by `tools/unit/layers.test.mjs` (the history equals `layersRuleAt` everywhere and the week's dots), `desk-layers.test.mjs` (the
+  `etfs` list) and S86 (S83 for its live feed).
+- **Evidence cards on hover (owner 2026-12-08: the readings behind a rating "as a hover over to support the rating in each of the
+  pertinent display boxes" → "proceed")** — the ONE card `#layersTip` (now in its own `.ly-scope` wrapper after `.ly-row`, outside the
+  Strategies Chart's section, which stays hidden in live until its feed answers) serves the Strategies Chart (tiles, cells, ledger boxes,
+  Tiles headings), the Trading signals rows and the Simulated trade rows: the readings with their points, each stock letter in words,
+  and a small SVG picture of the series the rule read (`layersPic*` in `scripts/layers.js` = pure data over the rule's own window with
+  its levels and marks, unit-tested; `lyPicSvg` in `scripts/app.js` draws it; `lyHoverOn` gives the other two panels the Strategies
+  Chart's hover rules — the Hover switch, never a touch pointer, Escape; KEYBOARD focus on a tile, a signal ticker or a trade row shows it too, never a tap's focus or focus a dialog hands back after one — `lyKeyInput`, Codex P2). The card is capped at the window's height and never clips in silence: in a window too short for the readings and the pictures, the pictures go, last first, and a line says so (`lyFitTip`, Codex P2); a Simulated trade's card is headed by the trade's own opening time, the snapshot's session named in its footer (Codex P2).
+  Nothing in a card is a second computation and no rule or number changed (INVEST's rules stay the master). Green and red in a picture
+  are BUY and SELL only (ruling A): the volume bars wear them because letter H scores up-day volume to BUY and down-day volume to SELL.
+  → details: `specs/strategies-evidence-card/`, `specs/layers-heat-map/LAYERS_HEAT_MAP.md` (sections 6, 12, 13)
+
+## Load-bearing rules
+
+- **Layers Heat Map: every number is in `LAYERS_RULES` (`scripts/layers.js`), one frozen table stamped with the rules file's version, and the rules file is the master** — change a number only on INVEST's word, in that file and the table together, with its unit test (`tools/unit/layers.test.mjs`). The scorer reads the dashboard's OWN `stochSeries` (92-15-15 and 14-3-3), never `stochPartial` and never a copy. **Rule 3 is the PLAIN cross of the long-term %K, with no %D test** (INVEST 2026-11-13 9:10 AM PT: under 30 → at or over 30; over 80 → at or under 80; a touch does not count) — it differs from the morning scan's `up30`/`down80` ON PURPOSE. Green and red mean BUY and SELL in this panel only (ruling A, its own `.ly-scope`). "Today" is the last COMPLETED session (16:15 ET). Live shows the panel only once real data is served; until step 3 `startLayers()` keeps it `hidden` outside demo. → `specs/layers-heat-map/LAYERS_HEAT_MAP.md`
+- **Layers feed (`desk-layers`, LIVE since 2026-11-14): the server GATHERS, the browser SCORES.** Never move a rule into the function; never let a sweep with fewer than 400 stocks or no SPY replace `layers:body`; the encoding (cents, running close, factor runs for the adjusted close, positions in one calendar) must decode EXACTLY (`tools/unit/desk-layers.test.mjs` round-trips real-shaped bars and scores the demo both ways); store calls carry NO user-agent. The page never calls it while `DESK_LAYERS_LIVE` is false (S83 step 1), and no UI scenario but the live-only ones reaches the real one (the `layersFeedStub` fixture in `app.spec.js`: every live page load would fetch its ~2 MB body). → `specs/layers-heat-map/LAYERS_HEAT_MAP.md`

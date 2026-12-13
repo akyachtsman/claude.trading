@@ -1,0 +1,46 @@
+# Rulings — claude.trading
+
+The user's standing rulings, the rule alone. Panel-specific rulings live with their rules in the
+`docs/architecture/` topic files and the Strategies rules file (section 7); the Exceptions are in
+[GLOBAL_INDEX.md](GLOBAL_INDEX.md).
+
+## Backend and data
+- Dedicated Supabase project only ("trading dashboard"): never put desk tables, RPCs or functions in
+  another project. If no slot exists, stop and ask. Any resource decision outside this repo needs the
+  user's approval first.
+- Every deploy, migration, data reset or destructive command needs the user's explicit approval, each time.
+- Live mode is real data or nothing: no panel renders demo or made-up data outside `?demo=1`; a failed
+  feed shows an empty state with a STALE lamp and a fast, visibility-aware retry, or keeps the last good live render.
+- Real balances never enter this repo or the served files; held-name tickers neither (tests use invented
+  names). The watchlist is never derived from holdings. Never copy the user's questions, answers or
+  holdings into this repo.
+- One PIN locks the whole live page (1 hour, then it locks itself); the lock is page-only — the public
+  feed functions stay anon-callable. The PIN is kept for the tab only: never a device copy, cookie or
+  other stored copy. Never put the PIN, or a way to derive it, in the repo.
+- The watchlists are PIN-only on the server (`desk_029`).
+- Ask the desk's open (no-PIN) path is off (`OPEN_ASK_DAILY_CAP=0`).
+- The user picks the model that answers Ask the desk; the database row is the gate.
+- The live yields have no fallback source: CNBC or NOT LIVE.
+- The desk runs no vendor JS and no iframes (`config/widgets.json` is `[]`).
+- The Strategies Chart's rules file (`specs/layers-heat-map/LAYERS_HEAT_MAP.md`) is the only master;
+  INVEST owns the scoring; code.TRADE writes a change only on INVEST's word.
+- Dropped and paused: the morning emails (all three, 2026-11-12; the task is kept paused — never
+  re-enable without asking), the 10 AM trading-signal push (2026-11-17), `desk-cron-ask`'s pg_cron job
+  (2026-12-09; resume with `active := true` once a schedule is saved).
+- Merge your own PRs per `git.md` → *Conditional Auto-Merge on Green*; never wait for the user to merge.
+
+## Page
+- Never `overscroll-behavior: contain` (the shorthand) or any `-y` form on this page.
+- Gain/loss colours are P&L only (the one exception is in GLOBAL_INDEX.md → *Exceptions*).
+- Never silently shrink an expected scope: build the full thing or ask first (a caption is not consent).
+
+## Settled — do not re-raise as findings
+Report one of these as SETTLED; reopen only when its trigger fires or the user asks.
+
+| Item | Ruling | Revisit when |
+|---|---|---|
+| Git-history position tickers | Leave; no history rewrite. | The user decides the held names must not be discoverable. |
+| `desk_018` cron timeout | Skip; no migration to raise the `pg_net` timeout. | Timed-out scheduled asks are seen and matter. |
+| Shared `_shared/` edge module | Skip; each edge function stays one self-contained file. | A bug traced to the copies drifting apart. |
+| Splitting `scripts/app.js` | Skip. | The file blocks a feature that cannot be done in place. |
+| LIVE lamp colour | Stays green: `--color-status-live` (`#177C4B` light, `#2ecb57` dark charts scope), its own token, never `--color-gain`. | The user asks for another colour: change the token only. |

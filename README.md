@@ -1,6 +1,6 @@
 # claude.trading
 
-A private multi-account trading dashboard: account cards, market and heatmap panels, a stochastic charts workbench, watchlists, news and an "ask the desk" assistant. The project rules, the test-scenario table and a map of the architecture live in `CLAUDE.md`; the per-panel architecture notes and owner rulings live in `docs/architecture/`.
+A private multi-account trading dashboard: account cards, market and heatmap panels, a stochastic charts workbench, watchlists, news and an "ask the desk" assistant. Sessions start at `CLAUDE.md`, which routes to the project index `.main/GLOBAL_INDEX.md` and its files (rules, security, testing, the architecture map); the per-panel architecture notes live in `docs/architecture/`.
 
 **Live:** https://akyachtsman.github.io/claude.trading/ (append `?demo=1` for deterministic demo data)
 
@@ -12,8 +12,9 @@ Plain HTML + CSS + vanilla JS served from GitHub Pages, with no build step. Live
 
 | Path | Purpose |
 |---|---|
-| `CLAUDE.md` | Always-loaded project instructions: security constraints, coding standards, the test-scenario table, workflow, and a compact architecture map with a checklist of load-bearing rules |
-| `docs/architecture/` | Per-panel architecture notes and owner rulings, moved verbatim out of `CLAUDE.md` (charts rail, panes, watchlists, edge functions, ...); start at its `README.md` index |
+| `CLAUDE.md` | The entry file: read the shared index, then `.main/GLOBAL_INDEX.md` |
+| `.main/` | The project's rules, one subject per file (`PROJECT.md` and `RULINGS.md` read at every start; the index routes to the rest) |
+| `docs/architecture/` | Per-panel architecture notes and owner rulings, each ending with its load-bearing rules (charts rail, panes, watchlists, edge functions, ...); start at its `README.md` index |
 | `index.html` | Markup only, plus three script tags |
 | `scripts/` | `config.js` (accounts, backend endpoints), `data.js` (formatters, demo data, feed wrappers), `app.js` (all rendering) |
 | `styles/` | `tokens.css` (design primitives), `components.css` + `components.js` (the house components and page script, verbatim), `legacy.css` (the desk's own components until each panel moves), `layout.css` (page layout) |
@@ -22,6 +23,7 @@ Plain HTML + CSS + vanilla JS served from GitHub Pages, with no build step. Live
 | `specs/` | Spec-driven-development records; `specs/README.md` indexes them with status |
 | `strategies/` | Trading-strategy notes the charts panel is built to serve |
 | `tools/` | Re-runnable evidence scripts (`node tools/<name>.mjs`) |
+| `docs/` | Full records behind the `.main/` outlines: `security-constraints.md`, `ci-local-deviations.md`, `coding-standards.md`, `testing/` (the scenario table, sandboxed runs) |
 | `.github/` | CI workflows, the contrast check and the Playwright UI kit (`scripts/ui-tests`) |
 | `.agent-reports/` | Per-run agent and CI evidence (see its README) |
 | `learnings.jsonl` | Append-only log of durable lessons and owner preferences |

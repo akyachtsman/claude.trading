@@ -75,3 +75,29 @@
   stack and never lets it escape): a render fault inside it was reported as a FEED
   failure (STALE on a healthy feed), and one throw in `renderMasthead` stopped
   market polling after two calls.
+
+## From `CLAUDE.md` (moved verbatim 2026-12-13)
+
+The map summary and load-bearing rules that `CLAUDE.md` carried for this topic until the one-layout move (claude.directives #529).
+
+### Map summary
+
+- `scripts/data.js` — formatters, seeded demo generator, trading-day calendar, mode
+  resolution, `deskFeed()`, `liveLampFor` staleness lamps, uniform `fmtUpdated` stamps.
+  Every clock is pinned to Pacific (`DESK_TZ`); the price lamp reads EOD (not LIVE) once the
+  market is shut; a news row dates itself whenever it is not from today; `NYSE_HOLIDAYS`
+  runs through 2027 — extend it before 2028.
+  → details: `docs/architecture/data-and-clocks.md`
+  - **Feed poller and lamps** — 5 min market-open / 60 min closed (plus
+    `CLOSE_SETTLE_GRACE_MIN` after the bell), paused while the tab is hidden. A feed lamp
+    AGES even when its poll fails; renders sit OUTSIDE the fetch `try`.
+    → details: `docs/architecture/data-and-clocks.md`
+
+### Load-bearing rules
+
+- Every clock is Pacific (`DESK_TZ` via `fmtClock` / `fmtBarT` / `newsWhen` / `askWhen`) — never the viewer's locale, never raw UTC. → `data-and-clocks.md`
+- The price lamp reads EOD, not LIVE, once the market is shut; a stamp's clock is when the DATA last changed (session close for price feeds), not the fetch. → `data-and-clocks.md`
+- Every number formatter answers an em dash for null/undefined/NaN/±Infinity — `fmtPct(null)` must never print `+0.00%`. → `data-and-clocks.md`
+- A news row dates itself (`Mon D` above the clock) whenever it is not from TODAY's Pacific calendar date; the age is deliberately NOT filtered; `utcHmToPt` stays as the pre-`ts` fallback. → `data-and-clocks.md`
+- A feed lamp AGES even when its poll fails, and renders stay OUTSIDE the fetch `try` (`renderAfterFetch`). → `data-and-clocks.md`
+- `NYSE_HOLIDAYS` ends in 2027 — extend it before 2028. → `data-and-clocks.md`
