@@ -12827,6 +12827,40 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   expect(rowOk, 'each pick: ticker, name, price, change, its chips the tier\'s way, no letters').toBe(true);
   await noSideways('picks');
 
+  // 1b. The weather light (owner ruling N, 2026-12-24): the head names the day Fear, Ordinary or Greed from the VIX close
+  // and the breadth the scorer already read, with what the S&P 500 did after such days (LAYERS_LIGHT_RECORD), and "The
+  // record" opens the count behind it. Its words follow the day, never a button: step 2 holds the panel's height.
+  const light = await page.evaluate(() => {
+    const w = layersWeatherLight(lyData), R = LAYERS_LIGHT_RECORD;
+    return { state: w.state, word: w.word, size: w.size, vix: lyData.outer.vix, breadth: lyData.breadth, L: LAYERS_RULES.light, rec: w.record, fear: R.fear };
+  });
+  // the state worked from the two readings by hand, never through the helper
+  const lightByHand = (light.vix >= light.L.fearVix || light.breadth < light.L.fearBreadth) ? 'fear' : light.breadth >= light.L.greedBreadth ? 'greed' : 'ordinary';
+  expect(light.state, 'the demo carries both readings, so the day has a state').toBe(lightByHand);
+  await expect(page.locator('#layersLight')).toBeVisible();
+  await expect(page.locator('#layersLight')).toHaveAttribute('data-state', lightByHand);
+  await expect(page.locator('#layersLightState')).toHaveText('Weather: ' + { fear: 'Fear', ordinary: 'Ordinary', greed: 'Greed' }[lightByHand]);
+  await expect(page.locator('#layersLightState')).toHaveClass(new RegExp('ly-lstate--' + lightByHand));
+  await expect(page.locator('#layersLightRead')).toHaveText(`VIX ${light.vix.toFixed(1)} · ${Math.round(light.breadth)}% of S&P 500 stocks above their 50-day`);
+  await expect(page.locator('#layersLightRec')).toHaveText(new RegExp(`^(After (fear|greed) days|On ordinary days) the S&P 500 rose over the next month ${light.rec.m1.up}% of the time, [+−]\\d\\.\\d% on average \\([\\d,]+ days( in \\d+ episodes)?\\); over the next week ${light.rec.w1.up}%\\. Recipe: ${light.size}\\.$`));
+  expect(await page.evaluate(() => getComputedStyle(document.getElementById('layersLightState')).color !== getComputedStyle(document.querySelector('#layersGrid .ly-chip--sell')).color), 'no state wears the SELL ink').toBe(true);
+  const lightBtn = page.locator('#layersLight .ly-note > button');
+  await expect(lightBtn).toHaveText('The record');
+  await lightBtn.click();
+  await expect(lightBtn).toHaveAttribute('aria-expanded', 'true');
+  const lightPop = page.locator('#layersNoteLight');
+  await expect(lightPop).toBeVisible();
+  await expect(lightPop).toContainText(`${light.fear.days} days in ${light.fear.episodes} episodes`);
+  await expect(lightPop).toContainText(`in ${light.fear.first} of ${light.fear.episodes}; averaged over the episode's days, in ${light.fear.spread} of ${light.fear.episodes}`);
+  await expect(lightPop).toContainText('never an order');
+  expect(await lightPop.evaluate(p => { const r = p.getBoundingClientRect(); return r.left >= -1 && r.right <= document.documentElement.clientWidth + 1; }), 'the record note stays inside the window').toBe(true);
+  await noSideways('the weather light\'s note');
+  await page.keyboard.press('Escape');
+  await expect(lightBtn).toHaveAttribute('aria-expanded', 'false');
+  // a hovering pointer still on the button holds the note open (the Hover switch is on): closed once it leaves
+  await page.mouse.move(2, 2);
+  await expect(lightPop, 'closed once the pointer leaves').toBeHidden();
+
   // 2. The horizon switch rebuilds the picks for that horizon and never moves the panel's edges (owner 2026-11-15: "I
   // don't want the panel to resize when clicking buttons"). The weights line follows.
   const h0 = await lyH();

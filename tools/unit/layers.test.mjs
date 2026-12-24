@@ -23,7 +23,7 @@ const J_ = (x) => JSON.parse(JSON.stringify(x));   /* arrays made inside the pag
 test('the letter maxima add up to 100 a side, and the table is frozen', () => {
   const d = load();
   const R = d.LAYERS_RULES;
-  assert.equal(R.version, 'v22');
+  assert.equal(R.version, 'v23');
   assert.equal(Object.values(R.max).reduce((a, b) => a + b, 0), 100);
   assert.ok(Object.isFrozen(R));
   assert.deepEqual([...d.LAYERS_LETTERS].join(''), 'ABCDEFGHIJK');
@@ -51,7 +51,7 @@ test('no hold-back (ruling I, 2026-12-09): the verdict is the lean itself whatev
 test('horizon rules: the letter split sums to 100 per horizon, G/H/K are zero at 1W and 1M, the layer weights sum to 100', () => {
   const d = load();
   const H = d.LAYERS_RULES.horizons;
-  assert.equal(d.LAYERS_RULES.version, 'v22');
+  assert.equal(d.LAYERS_RULES.version, 'v23');
   assert.deepEqual(J_(H.order), ['w1', 'm1', 'm3', 'm6']);
   assert.deepEqual(J_(H.sessions), { w1: 5, m1: 21, m3: 63, m6: 126 });
   for (const h of H.order) {
@@ -169,7 +169,7 @@ test('layersTierMeasure counts cases, hits and excess over SPY per horizon and t
   const d = load();
   const inp = d.buildDemoLayersInput(new d.Date());
   const m = d.layersTierMeasure(inp, d.LAYERS_RULES, { stride: 60 });
-  assert.equal(m.version, 'v22'); assert.equal(m.stride, 60);
+  assert.equal(m.version, 'v23'); assert.equal(m.stride, 60);
   assert.ok(m.cuts >= 3 && m.from === inp.market.spy.t[120] && m.to < '2026-11-13', JSON.stringify([m.cuts, m.from, m.to]));
   for (const h of ['w1', 'm1', 'm3', 'm6']) {
     const cells = m.per[h], total = [-2, -1, 0, 1, 2].reduce((s, t) => s + cells[t].n, 0);
@@ -1145,7 +1145,7 @@ test('LAYERS_RULES.horizons.options: shadow is on, every horizon\'s split sums t
   assert.deepEqual(J_(O.split.m6), J_(O.split.m3));
   assert.deepEqual(J_(O.max), { flow: 4, unusual: 3, skew: 3 });
   assert.deepEqual([H.layers.w1.options, H.layers.m1.options, H.layers.m3.options, H.layers.m6.options], [30, 20, 10, 5]);
-  assert.equal(d.LAYERS_RULES.version, 'v22');
+  assert.equal(d.LAYERS_RULES.version, 'v23');
 });
 
 test('layersOptionsRows: Flow against the stock\'s own average, the level alone while it has none, a thin day not read', () => {
@@ -1333,4 +1333,60 @@ test('layersOptionsDecode: a nine-field ring entry carries the skew and the unus
   assert.deepEqual([h[2].skew, h[2].uc, h[2].up, h[2].uca, h[2].upa], [null, null, null, 1.5, 2]);
   assert.equal(d.layersOptionsReadAt(h, '2026-12-08').ringOld, true);
   assert.equal(d.layersOptionsReadAt(h, '2026-12-09').ringOld, false);
+});
+
+// ── the weather light (owner ruling N, 2026-12-24; rules v23) ────────────────
+test('the weather light: fear on either reading, greed and ordinary on both, no state when one is missing', () => {
+  const d = load();
+  const L = d.LAYERS_RULES.light, REC = d.LAYERS_LIGHT_RECORD;
+  assert.deepEqual(J_(L), { fearVix: 25, fearBreadth: 25, greedBreadth: 80 });
+  const at = (vix, breadth) => d.layersWeatherLight({ outer: { vix }, breadth });
+  const st = (vix, breadth) => { const w = at(vix, breadth); return [w.state, w.why]; };
+  assert.deepEqual(st(25, 50), ['fear', 'vix']);              // the VIX at the line counts
+  assert.deepEqual(st(24.99, 24.9), ['fear', 'breadth']);     // under 25% above their 50-day
+  assert.deepEqual(st(31, 12), ['fear', 'both']);
+  assert.deepEqual(st(24.99, 25), ['ordinary', null]);        // 25% is not under 25%
+  assert.deepEqual(st(12, 79.9), ['ordinary', null]);
+  assert.deepEqual(st(12, 80), ['greed', null]);              // 80% counts
+  assert.deepEqual(st(26, 85), ['fear', 'vix']);              // fear wins over a broad market
+  assert.deepEqual(st(NaN, 20), ['fear', 'breadth']);         // fear needs only one reading
+  assert.deepEqual(st(30, NaN), ['fear', 'vix']);
+  assert.deepEqual(st(NaN, 50), [null, 'no VIX close']);      // ordinary and greed need both
+  assert.deepEqual(st(12, NaN), [null, 'no breadth']);
+  assert.deepEqual(st(NaN, NaN), [null, 'no VIX close and no breadth']);
+  const f = at(27.4, 18);
+  assert.equal(f.word, 'Fear'); assert.equal(f.size, 'full size, bought in parts over several days');
+  assert.equal(f.record, REC.fear); assert.equal(f.vix, 27.4); assert.equal(f.breadth, 18);
+  assert.equal(at(14, 50).word, 'Ordinary'); assert.equal(at(14, 50).size, 'half size'); assert.equal(at(14, 50).record, REC.ordinary);
+  assert.equal(at(14, 90).word, 'Greed'); assert.equal(at(14, 90).size, 'add nothing new'); assert.equal(at(14, 90).record, REC.greed);
+  const none = at(NaN, 50);
+  assert.equal(none.word, null); assert.equal(none.size, null); assert.equal(none.record, null); assert.equal(none.vix, null);
+  assert.equal(none.all, REC.all); assert.equal(none.measured, '2026-12-24');
+});
+test('the weather light\'s record: frozen, its three states add up to every day, and fear is the best of them', () => {
+  const d = load();
+  const REC = d.LAYERS_LIGHT_RECORD;
+  assert.ok(Object.isFrozen(REC) && Object.isFrozen(REC.fear) && Object.isFrozen(REC.fear.m1) && Object.isFrozen(d.LAYERS_LIGHT_WORDS));
+  assert.equal(REC.fear.days + REC.ordinary.days + REC.greed.days, REC.all.days);
+  assert.deepEqual(J_([REC.fear.m1, REC.ordinary.m1, REC.greed.m1, REC.all.m1]), [{ up: 76, avg: 3.4 }, { up: 66, avg: 0.7 }, { up: 63, avg: 0.3 }, { up: 67, avg: 1.2 }]);
+  assert.deepEqual(J_([REC.fear.w1, REC.ordinary.w1, REC.greed.w1, REC.all.w1]), [{ up: 62, avg: 0.7 }, { up: 60, avg: 0.2 }, { up: 58, avg: 0.1 }, { up: 60, avg: 0.3 }]);
+  assert.deepEqual([REC.fear.episodes, REC.fear.first, REC.fear.spread, REC.greed.episodes, REC.greed.first, REC.greed.spread], [24, 14, 21, 16, 12, 9]);
+  assert.ok(REC.fear.first <= REC.fear.episodes && REC.fear.spread <= REC.fear.episodes);
+  assert.ok(REC.from < REC.to && REC.to < REC.measured);
+  // the every-day rate is the days-weighted mix of the three states (to the rounding of whole percents)
+  const mix = (REC.fear.days * REC.fear.m1.up + REC.ordinary.days * REC.ordinary.m1.up + REC.greed.days * REC.greed.m1.up) / REC.all.days;
+  assert.ok(Math.abs(mix - REC.all.m1.up) < 1, 'mix ' + mix);
+});
+test('the weather light reads the scored day\'s own VIX and breadth, and scores nothing', () => {
+  const d = load();
+  const input = d.buildDemoLayersInput(new d.Date());
+  const res = d.layersScore(input);
+  const w = d.layersWeatherLight(res), L = d.LAYERS_RULES.light;
+  assert.equal(w.vix, res.outer.vix); assert.equal(w.breadth, res.breadth);
+  const byHand = (res.outer.vix >= L.fearVix || res.breadth < L.fearBreadth) ? 'fear' : res.breadth >= L.greedBreadth ? 'greed' : 'ordinary';
+  assert.equal(w.state, byHand);
+  // a day with another weather scores every stock the same: the light is a reading, never a rule
+  const before = JSON.stringify(res.stocks.map(s => [s.sym, s.L, s.S, s.hz]));
+  d.layersWeatherLight(res);
+  assert.equal(JSON.stringify(d.layersScore(input).stocks.map(s => [s.sym, s.L, s.S, s.hz])), before);
 });
