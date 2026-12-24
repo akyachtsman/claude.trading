@@ -148,3 +148,89 @@ function simDemoOptionSeries(p, under) {
   });
   return { t: under.t.slice(), c };
 }
+
+/* ── the line and the clock of an option paper trade (owner ruling P, 2026-12-24; rules file section 4, "The options
+   strategy", steps 6 and 7) ──
+   A call that is BOUGHT carries both from the moment it is opened, in its snapshot (`snap.line`): the option price at
+   which it is sold (`o`, the price paid less LAYERS_RULES.optionsPlan.optLine), the stock's price at purchase (`u`) and
+   the stock price at which it is sold (`s`, `fall` under it; both null when the stock had no price then), and the last
+   day to hold (`last`, the `clock`-th session after the day it was opened; `n` = the clock). null without a price paid. */
+function simLineFor(entry, underPx, openedDay, R = LAYERS_RULES) {
+  const P = R.optionsPlan, e = Number(entry), u = Number(underPx);
+  if (!(Number.isFinite(e) && e > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(String(openedDay))) return null;
+  const r2 = x => Math.round(x * 100) / 100, hasU = Number.isFinite(u) && u > 0;
+  return { v: 1, o: r2(e * (1 - P.optLine)), u: hasU ? r2(u) : null, s: hasU ? r2(u * (1 - P.fall)) : null, last: lyAddSessions(openedDay, P.clock), n: P.clock };
+}
+/* Where a trade stands against its line and its clock on `x.today` (New York dates; a closed trade passes the day it
+   closed). `x.opt` and `x.und` are the option's and the stock's { price (now), series (daily bars) }.
+   The stock's line is crossed on the first session after the opening day whose bar opens at or under it (`gap`: sold
+   at that open, under the line — step 6) or trades or closes at or under it, on the opening day itself only by its
+   close once that session is over and the bars were read after it (its low, and a close read during the session, may
+   have come before the purchase), or now by the price; the option's the same way on its own bars.
+   The clock runs out on `line.last`. `hit` is the earliest of them (same day: the stock, then the option, then the
+   clock), `state` 'line', 'clock' or 'holds'; `days` the sessions held, `room` how far each price stands above its
+   line in percent (null when unknown), `blind` what could not be checked. A CLOSED trade (`x.closed`, `x.today` the
+   day it closed, `x.opt.price` its exit price) is judged on what came before its exit only: the closing day's bar is
+   not read (its low and close may be from after the exit; Codex P2, PR #405) — that day counts by the exit price, and
+   by a crossing seen while the trade was open — and closing ON the last day is inside the clock. Pure. */
+function simLineStatus(line, x) {
+  if (!line || !x || !x.openedDay || !x.today) return null;
+  const days = lySessionsBetween(x.openedDay, x.today), num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : NaN);
+  const first = (q, level) => {
+    const ser = q && q.series;
+    if (ser && ser.t && ser.c) for (let i = 0; i < ser.t.length; i++) {
+      const d = String(ser.t[i]).slice(0, 10);
+      if (d < x.openedDay || d > x.today) continue;
+      if (x.closed && d === x.today) continue;   /* the closing day's bar holds prices from after the exit */
+      const o = num(ser.o && ser.o[i]), l = num(ser.l && ser.l[i]), c = num(ser.c[i]);
+      /* the opening day counts by its close alone, and only by a FINAL close: while that session is still today, or in
+         bars read on that day (`seriesDay`: the page reads them once a day), the "close" is a price from before the
+         purchase as likely as after it — the price now is read below instead (Codex P2, PR #405) */
+      if (d === x.openedDay) { if (x.today > d && !(q.seriesDay && q.seriesDay <= d) && c <= level) return { on: d, at: c, gap: false }; continue; }
+      if (o <= level) return { on: d, at: o, gap: true };
+      if (l <= level || c <= level) return { on: d, at: level, gap: false };
+    }
+    const p = num(q && q.price);
+    return p <= level ? { on: x.today, at: p, gap: false } : null;
+  };
+  const hits = [], blind = [];
+  if (line.s == null) blind.push('the stock had no price when the trade was opened, so its line was not drawn');
+  else {
+    const h = first(x.und, line.s);
+    if (h) hits.push({ which: h.gap ? 'gap' : 'stock', on: h.on, at: h.at });
+    else if (!(x.und && (num(x.und.price) > 0 || (x.und.series && x.und.series.t && x.und.series.t.length)))) blind.push('no price for the stock');
+  }
+  const ho = first(x.opt, line.o);
+  if (ho) hits.push({ which: 'option', on: ho.on, at: ho.at });
+  else if (!(x.opt && num(x.opt.price) > 0)) blind.push('no price for the option');
+  /* A crossing this device already SAW (`x.seen`, kept by the page): a price read at or under a line stays a crossing
+     after the price recovers — the daily bars are read once a day and the opening day's low is not read at all, so
+     neither would bring it back (Codex P2, PR #405). The earliest of the seen one and the bars' still wins below. */
+  const sn = x.seen;
+  if (sn && (sn.which === 'stock' || sn.which === 'gap' || sn.which === 'option') && sn.on >= x.openedDay && sn.on <= x.today
+    && !(sn.which !== 'option' && line.s == null)) hits.push({ which: sn.which, on: sn.on, at: Number.isFinite(num(sn.at)) ? num(sn.at) : null });
+  if (line.last && (x.closed ? x.today > line.last : x.today >= line.last)) hits.push({ which: 'clock', on: line.last, at: null });   /* closed ON the last day is inside the clock */
+  const order = { gap: 0, stock: 0, option: 1, clock: 2 };
+  hits.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : order[a.which] - order[b.which]));
+  const hit = hits[0] || null, room = (p, level) => (num(p) > 0 && level > 0 ? Math.round((num(p) / level - 1) * 1000) / 10 : null);
+  return { days, n: line.n, last: line.last, state: !hit ? 'holds' : hit.which === 'clock' ? 'clock' : 'line', hit, hits, blind,
+    room: { stock: line.s == null ? null : room(x.und && x.und.price, line.s), option: room(x.opt && x.opt.price, line.o) } };
+}
+const simDayShort = iso => { const [, m, d] = String(iso).split('-').map(Number); return m ? SIM_MONTHS[m - 1] + ' ' + d : '—'; };
+/* The status in a sentence, for the trade's row and its detail window. `closed` = the trade was closed on `x.today`. */
+function simLineWords(line, st, closed) {
+  if (!line || !st) return '';
+  const px = v => (Number.isFinite(v) ? '$' + v.toFixed(2) : '—'), day = 'day ' + Math.min(st.days, 999) + ' of ' + st.n;
+  const h = st.hit;
+  const what = !h ? '' : h.which === 'gap' ? 'the stock opened at ' + px(h.at) + ', under its ' + px(line.s) + ' line'
+    : h.which === 'stock' ? 'the stock reached its ' + px(line.s) + ' line' : h.which === 'option' ? 'the option reached its ' + px(line.o) + ' line' : '';
+  if (closed) return 'Closed on ' + day + (!h ? ', inside its line and its clock' : h.which === 'clock' ? ', after its clock ran out ' + simDayShort(h.on) : ', after its line was crossed ' + simDayShort(h.on) + ' (' + what + ')');
+  if (!h) {
+    const parts = [];
+    if (st.room.stock != null) parts.push('stock ' + st.room.stock.toFixed(1) + '% above its line');
+    if (st.room.option != null) parts.push('option ' + Math.round(st.room.option) + '% above its line');
+    return 'Line holds · ' + day + (parts.length ? ' · ' + parts.join(', ') : '') + (st.blind.length ? ' · not checked: ' + st.blind.join('; ') : '');
+  }
+  if (h.which === 'clock') return (h.on === st.last && st.days === st.n ? 'Clock: ' + day + ', sell by today\'s close' : 'Clock ran out ' + simDayShort(h.on) + ' (' + day + '): sell');
+  return 'Line crossed ' + simDayShort(h.on) + ': ' + what + (h.which === 'gap' ? ', sold at the open' : ': sell');
+}

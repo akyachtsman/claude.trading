@@ -16,6 +16,10 @@
    v24 (owner ruling O, 2026-12-24): wording only. The down tiers read "Likely to lag" and "Lean to lag" (their record
    is against the S&P 500, and such stocks still rose more often than they fell), and the 1-week horizon carries a
    "no edge shown" note (LAYERS_HZ_NOTES, layersHzNote). No score, rank or tier changed.
+   v25 (owner ruling P, 2026-12-24, "Build it, funds and stocks"): the options strategy, for paper trading. The Options
+   side lists the two index funds and the stocks that pass (LAYERS_RULES.optionsPlan, layersOptionsList): which call,
+   what one costs, the line as two prices and the last day to hold (layersOptionsPlan, layersOptionsCheck). It
+   replaces ruling L's Options-mode line (an expiry 7 to 14 sessions out). No score, rank or tier changed.
 
    Plain functions, no DOM: app.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -31,7 +35,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v24',                 /* the rules file version these numbers come from */
+  version: 'v25',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -129,6 +133,21 @@ const LAYERS_RULES = Object.freeze({
      or over `fearVix`, or under `fearBreadth` % of the S&P 500 stocks above their 50-day; greed = not fear, and
      `greedBreadth` % or more above it; ordinary otherwise. Its measured record is LAYERS_LIGHT_RECORD below. */
   light: { fearVix: 25, fearBreadth: 25, greedBreadth: 80 },
+  /* The options strategy (owner ruling P, 2026-12-24; the rules file's section 4, "The options strategy"). `funds` are
+     listed whatever the stocks do; a stock is on the list only when it is `gate.tier` at `gate.h` or its 13-week %K is
+     `gate.kMax` or less, no earnings report falls on or before the last day to hold, and the contract's bid/ask gap is
+     under `spreadMax` % of its price. The contract: the call nearest `below` under the price on the expiry the feed
+     reads (`expiry` days out, the latest of them), stepped down a strike at a time, no lower than `floor` under the
+     price, while a `fall` in the stock costs it more than `cost[1]` %. The line: the option `optLine` under the price
+     paid or the stock `fall` under its price at purchase, whichever comes first; the clock: `clock` sessions. In greed
+     weather no new call. `stake`: the money put in is that many times the loss accepted. */
+  optionsPlan: {
+    funds: [['SPY', 'S&P 500 fund'], ['QQQ', 'Nasdaq 100 fund']],
+    gate: { h: 'm1', tier: 2, kMax: 10 },
+    expiry: { min: 60, max: 90 },
+    below: 0.05, floor: 0.15, fall: 0.05, optLine: 0.5, cost: [35, 45],
+    spreadMax: 5, clock: 21, stake: 2,
+  },
   rules: {
     r3: { low: 30, high: 80 },
     run: { move: 0.015, window: 60, lowAge: 10, near: 0.08, kBuyMax: 30, kSellMin: 70 },
@@ -853,18 +872,25 @@ function layersOptionsDecode(p) {
     if (s.missed) { stocks.set(s.s, { sym: s.s, missed: true, hist: hist(s.hist) }); continue; }
     const r = s.read && typeof s.read === 'object' ? s.read : null;
     if (!r) continue;
+    /* ruling P (desk-options v3): the plan chain's calls, lowest strike first, and the next earnings report */
+    const plan = s.plan && typeof s.plan === 'object' && LY_ISO.test(String(s.plan.e)) && Array.isArray(s.plan.c)
+      ? { e: s.plan.e, d: lyFin(s.plan.d), c: s.plan.c.filter(c => Array.isArray(c) && lyNum(c[0]) > 0)
+        .map(c => ({ k: lyNum(c[0]), b: lyFin(c[1]) || 0, a: lyFin(c[2]) || 0, l: lyFin(c[3]) || 0, oi: lyFin(c[4]) || 0 })).sort((x, y) => x.k - y.k) } : null;
+    const er = Array.isArray(s.er) && LY_ISO.test(String(s.er[0])) && LY_ISO.test(String(s.er[1])) ? { d0: s.er[0], d1: s.er[1], est: s.er[2] === true } : null;
     const un = (Array.isArray(r.un) ? r.un : []).filter(u => u && (u.t === 'C' || u.t === 'P') && lyNum(u.k) > 0 && LY_ISO.test(String(u.e)))
       .map(u => ({ t: u.t, k: lyNum(u.k), e: u.e, d: lyFin(u.d), v: lyFin(u.v) || 0, oi: lyFin(u.oi) || 0, pm: lyFin(u.pm) || 0, ask: u.ask === true ? true : u.ask === false ? false : null }));
     const read = { cv: lyFin(r.cv) || 0, pv: lyFin(r.pv) || 0, co: lyFin(r.co) || 0, po: lyFin(r.po) || 0, cp: lyFin(r.cp) || 0, pp: lyFin(r.pp) || 0,
       iv: lyFin(r.iv), ivM: lyFin(r.ivM), skew: lyFin(r.skew), move: lyFin(r.move), moveExp: LY_ISO.test(String(r.moveExp)) ? r.moveExp : null,
       moveDays: lyFin(r.moveDays), n: lyFin(r.n) || 0, exps: (Array.isArray(r.exps) ? r.exps : []).filter(e => LY_ISO.test(String(e))), un };
-    stocks.set(s.s, { sym: s.s, spot: lyFin(s.spot), read, hist: hist(s.hist) });
+    stocks.set(s.s, { sym: s.s, spot: lyFin(s.spot), read, hist: hist(s.hist), plan, er });
   }
   const idx = {};
   for (const [k, arr] of Object.entries(p.idx && typeof p.idx === 'object' ? p.idx : {})) {
     idx[k] = (Array.isArray(arr) ? arr : []).filter(r => Array.isArray(r) && LY_ISO.test(String(r[0])) && Number.isFinite(lyNum(r[1]))).map(r => ({ d: r[0], v: lyNum(r[1]) }));
   }
-  return { asOf: p.asOf, source: 'live', built: p.built || null, n: lyFin(p.n) || 0, missed: lyFin(p.missed) || 0, stocks, idx };
+  /* `plans`: the body comes from a feed that gathers the plan chain and the earnings dates (v3 says `v: 2`); an
+     older body has neither, which is "not gathered", never "no chain listed" or "no date named" */
+  return { asOf: p.asOf, source: 'live', built: p.built || null, n: lyFin(p.n) || 0, missed: lyFin(p.missed) || 0, stocks, idx, plans: lyNum(p.v) >= 2 };
 }
 /* Today's readings against the stock's own past: the put/call and the volume against the average of its last ten
    sessions — of the sessions in that window that HAVE the reading (a session with no call volume stores no ratio), at
@@ -988,13 +1014,35 @@ function layersOptionsApply(scored, opt, R = LAYERS_RULES) {
   return out;
 }
 const lyAddDays = (iso, n) => new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
-/* ?demo=1: made-up readings on the demo stocks (deterministic), one stock MISSED, a few unusual strikes. */
+/* A call's price by Black-Scholes with no interest, for the DEMO's made-up plan chain only (never a live number). */
+function lyDemoCall(S, K, T, iv) {
+  const cdf = x => { const t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2);
+    const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; };
+  const sd = iv * Math.sqrt(T), d1 = (Math.log(S / K) + sd * sd / 2) / sd;
+  return S * cdf(d1) - K * cdf(d1 - sd);
+}
+/* The demo's plan chain for a spot and an implied volatility: calls 77 days out, strikes a round step apart from 16%
+   under to 3% over, each [strike, bid, ask, last, open interest] as the feed's v3 rows; `wide` = a 9% bid/ask gap. */
+function lyDemoPlan(asOf, spot, iv, wide) {
+  const step = spot < 25 ? 1 : spot < 100 ? 2.5 : spot < 250 ? 5 : 10, r2 = x => Math.round(x * 100) / 100, c = [];
+  for (let k = Math.ceil(spot * 0.84 / step) * step; k <= spot * 1.03; k += step) {
+    const px = lyDemoCall(spot, k, 77 / 365, iv), half = wide ? 0.045 : 0.012;
+    c.push({ k, b: r2(px * (1 - half)), a: r2(px * (1 + half)), l: r2(px), oi: 400 + Math.round(k) % 900 });
+  }
+  return { e: lyAddDays(asOf, 77), d: 77, c };
+}
+/* ?demo=1: made-up readings on the demo stocks (deterministic), one stock MISSED, a few unusual strikes; and, for the
+   options strategy (ruling P), a plan chain and a next earnings date a stock (every 7th with a wide bid/ask gap, every
+   5th reporting inside the month, one in eleven with no date named) plus the two funds, made up the same way. */
 function buildDemoOptions(input) {
   const asOf = input.asOf, dates = ((input.market || {}).spy || {}).t || [], days = dates.slice(-61);
   const r2 = x => Math.round(x * 100) / 100, r4 = x => Math.round(x * 10000) / 10000;
   const stocks = new Map();
-  (input.stocks || []).forEach((s, i) => {
-    const rnd = lcg(4242 + i * 17 + s.sym.length), c = s.bars.c, spot = c[c.length - 1];
+  const spy = ((input.market || {}).spy || {}).c || [], spySpot = Number(spy[spy.length - 1]);
+  const all = (input.stocks || []).map(s => ({ sym: s.sym, spot: s.bars.c[s.bars.c.length - 1] }));
+  if (spySpot > 0) for (const [k, [sym]] of LAYERS_RULES.optionsPlan.funds.entries()) all.push({ sym, spot: r2(spySpot * (k ? 0.87 : 1)), fund: true });
+  all.forEach((s, i) => {
+    const rnd = lcg(4242 + i * 17 + s.sym.length), spot = s.spot;
     if (i === 5) { stocks.set(s.sym, { sym: s.sym, missed: true, hist: days.slice(0, -1).map(d => ({ d, pc: r2(0.7 + rnd() * 0.6), iv: r4(0.25 + rnd() * 0.2), vol: Math.round(8000 + rnd() * 20000) })) }); return; }
     const hist = days.map(d => ({ d, pc: r2(0.5 + rnd() * 0.9), iv: r4(0.18 + rnd() * 0.35), vol: Math.round(4000 + rnd() * 60000), skew: r2((rnd() - 0.3) * 9), uc: 0, up: 0, uca: 0, upa: 0 }));
     const h = hist[hist.length - 1], cv = Math.round(h.vol / (1 + h.pc)), pv = h.vol - cv;
@@ -1006,12 +1054,142 @@ function buildDemoOptions(input) {
     Object.assign(h, layersUnusualSums(un));   /* the ring's last entry is today's, as the feed writes it */
     const read = { cv, pv, co: cv * 7, po: pv * 6, cp: Math.round(cv * spot * 0.02 * 100), pp: Math.round(pv * spot * 0.018 * 100), iv: h.iv, ivM: r4(h.iv * 0.96),
       skew: h.skew, move: r2(h.iv * Math.sqrt(7 / 252) * 100), moveExp: near, moveDays: 10, n: 3 * 2 * 40, exps, un: un.sort((a, b) => b.pm - a.pm) };
-    stocks.set(s.sym, { sym: s.sym, spot, read, hist });
+    const plan = lyDemoPlan(asOf, spot, s.fund ? 0.17 : h.iv, !s.fund && i % 7 === 3);
+    const er = s.fund || i % 11 === 4 ? null : i % 5 === 0 ? { d0: lyAddDays(asOf, 12), d1: lyAddDays(asOf, 12), est: false } : { d0: lyAddDays(asOf, 40 + (i * 7) % 50), d1: lyAddDays(asOf, 40 + (i * 7) % 50), est: i % 2 === 0 };
+    stocks.set(s.sym, { sym: s.sym, spot, read, hist, plan, er });
   });
   const rnd = lcg(99);
   const idx = {};
   [['^VIX9D', 14, 6], ['^VVIX', 88, 20], ['^SKEW', 135, 15]].forEach(([k, base, span]) => { idx[k] = days.map(d => ({ d, v: r2(base + rnd() * span) })); });
-  return { asOf, source: 'demo', built: null, n: stocks.size - 1, missed: 1, stocks, idx };
+  return { asOf, source: 'demo', built: null, n: stocks.size - 1, missed: 1, stocks, idx, plans: true };
+}
+
+/* ── the options strategy (owner ruling P, 2026-12-24; rules v25): who is on the list, which call, the line ──
+   Pure, like everything here. The numbers are LAYERS_RULES.optionsPlan; the words are the rules file's section 4. */
+/* The n-th trading session after `iso` (n ≥ 1), on the page's own holiday calendar (data.js NYSE_HOLIDAYS). */
+function lyAddSessions(iso, n) {
+  const hol = typeof NYSE_HOLIDAYS !== 'undefined' ? NYSE_HOLIDAYS : new Set();
+  let t = Date.parse(iso + 'T12:00:00Z'), left = n;
+  if (!Number.isFinite(t) || !(n >= 1)) return null;
+  while (left > 0) {
+    t += 86400000;
+    const d = new Date(t), dow = d.getUTCDay();
+    if (dow !== 0 && dow !== 6 && !hol.has(d.toISOString().slice(0, 10))) left--;
+  }
+  return new Date(t).toISOString().slice(0, 10);
+}
+/* How many trading sessions fall after `a` up to and including `b` (0 when b is not after a). */
+function lySessionsBetween(a, b) {
+  const hol = typeof NYSE_HOLIDAYS !== 'undefined' ? NYSE_HOLIDAYS : new Set();
+  let t = Date.parse(a + 'T12:00:00Z'), n = 0;
+  const end = Date.parse(b + 'T12:00:00Z');
+  if (!Number.isFinite(t) || !Number.isFinite(end)) return null;
+  while (t < end) {
+    t += 86400000;
+    const d = new Date(t), dow = d.getUTCDay();
+    if (dow !== 0 && dow !== 6 && !hol.has(d.toISOString().slice(0, 10))) n++;
+  }
+  return n;
+}
+/* The contract the plan names for one stock or fund, from its feed row (`spot` and the plan chain's calls).
+   { ok: false, why } when there is nothing to name: 'none' (no chain 60 days out or more is listed), 'unquoted' (no
+   call in it carries both a bid and an ask). Otherwise the call: its expiry `exp` and `days`, whether that is inside
+   the ruled window (`inWindow`; a later one is the rule's own fallback), `strike`, `bid`, `ask`, `mid`, what one
+   contract costs (`cost`, the mid × 100), the bid/ask gap as a percent of the mid (`spread`), open interest, how many
+   strikes it was stepped down (`steps`), what a `fall` in the stock costs it in percent (`fallCost`: read off the SAME
+   chain — a call struck K with the stock 5% lower is worth 0.95 × the call struck K / 0.95 today, the neighbours'
+   mids joined by a straight line — null when no strike reaches that far), and the line as two prices: `stockLine`
+   and `optLine`. Prices are the feed's closing quotes. */
+function layersOptionsPlan(row, R = LAYERS_RULES) {
+  const P = R.optionsPlan;
+  if (!row || row.missed || !(row.spot > 0)) return { ok: false, why: 'unread' };
+  const pl = row.plan, S = row.spot;
+  if (!pl || !pl.c || !pl.c.length) return { ok: false, why: 'none' };
+  const base = { exp: pl.e, days: pl.d, inWindow: pl.d >= P.expiry.min && pl.d <= P.expiry.max, spot: S };
+  const q = pl.c.filter(c => c.b > 0 && c.a >= c.b).map(c => ({ k: c.k, b: c.b, a: c.a, oi: c.oi, m: (c.b + c.a) / 2 }));
+  if (!q.length) return Object.assign({ ok: false, why: 'unquoted' }, base);
+  const at = K => {   /* the mid at strike K, between the two quoted strikes around it */
+    if (K < q[0].k || K > q[q.length - 1].k) return null;
+    for (let i = 1; i < q.length; i++) if (K <= q[i].k) { const lo = q[i - 1], hi = q[i]; return lo.m + (hi.m - lo.m) * (K - lo.k) / (hi.k - lo.k); }
+    return q[0].m;
+  };
+  const fallOf = c => { const up = at(c.k / (1 - P.fall)); return up == null || !(c.m > 0) ? null : Math.round((1 - (1 - P.fall) * up / c.m) * 1000) / 10; };
+  const want = S * (1 - P.below);
+  let i = 0;
+  for (let j = 1; j < q.length; j++) if (Math.abs(q[j].k - want) < Math.abs(q[i].k - want)) i = j;
+  let steps = 0, fall = fallOf(q[i]);
+  while (fall != null && fall > P.cost[1] && i > 0 && q[i - 1].k >= S * (1 - P.floor)) {
+    const f = fallOf(q[i - 1]);
+    if (f == null) break;
+    i--; steps++; fall = f;
+  }
+  const c = q[i], r2 = x => Math.round(x * 100) / 100;
+  return Object.assign({ ok: true, strike: c.k, bid: c.b, ask: c.a, mid: r2(c.m), cost: Math.round(c.m * 100), spread: Math.round((c.a - c.b) / c.m * 1000) / 10, oi: c.oi,
+    steps, fallCost: fall, stockLine: r2(S * (1 - P.fall)), optLine: r2(c.m * (1 - P.optLine)) }, base);
+}
+/* Whether a NEW call may be bought on a stock (`st`, a scored stock) or a fund (`st` null) today, step by step. Each
+   check is { ok, text }; `pass` is all of them. `buyDay` is the session after the close the readings are of and
+   `lastDay` the `clock`-th session after it: the report check asks for no earnings on or before `lastDay`.
+   `feed` is what is known of the body that served `row`: `gathered` false = it does not gather the plan chain or the
+   dates yet (said, never guessed); `asOf` = the close its quotes are of. A body of ANOTHER close than the scores'
+   (its next sweep still running, or the scores a session behind) approves nothing: its prices and its days to expiry
+   belong to that day, so the contract is shown for reference and held back as stale (Codex P2, PR #405). `feed` may
+   be a plain boolean, read as `gathered` with no date to compare. */
+function layersOptionsCheck(st, row, plan, light, asOf, feed, R = LAYERS_RULES) {
+  const P = R.optionsPlan, fund = !st;
+  const gathered = feed === true || !!(feed && feed.gathered), optAsOf = (feed && feed.asOf) || null, stale = !!optAsOf && optAsOf !== asOf;
+  const buyDay = lyAddSessions(asOf, 1), lastDay = lyAddSessions(buyDay, P.clock);
+  const out = { fund, buyDay, lastDay, stale, checks: {} };
+  const state = light ? light.state : null;
+  out.checks.weather = state === 'greed' ? { ok: false, text: 'greed weather: no new call' }
+    : { ok: true, text: state === 'fear' ? 'fear weather: buy in two or three parts over several days, each part its own trade and line' : state === 'ordinary' ? 'ordinary weather' : 'the weather could not be read (' + ((light && light.why) || 'no reading') + '), so the greed rule is not checked' };
+  if (!fund) {
+    const x = st.hz && st.hz[P.gate.h], likely = !!x && x.tier === P.gate.tier, low = Number.isFinite(st.k) && st.k <= P.gate.kMax;
+    const kTxt = Number.isFinite(st.k) ? '13-week %K ' + (Math.round(st.k * 10) / 10) : 'no 13-week %K';
+    out.checks.gate = { ok: likely || low, likely, low,
+      text: likely && low ? 'Likely up at 1 month and ' + kTxt : likely ? 'Likely up at 1 month' : low ? kTxt + ', ' + P.gate.kMax + ' or less' : 'not Likely up at 1 month, and ' + kTxt + ' is over ' + P.gate.kMax };
+    const er = row ? row.er : null;
+    out.checks.earn = !gathered ? { ok: false, text: 'earnings date not gathered yet' }
+      : !row || row.missed ? { ok: false, text: 'no chain read for the session' }
+      : !er ? { ok: false, text: 'no earnings date named' }
+      : er.d0 <= lastDay ? { ok: false, text: 'reports ' + (er.d0 === er.d1 ? er.d0 : er.d0 + ' to ' + er.d1) + (er.est ? ' (estimate)' : '') + ', inside the hold', er }
+      : { ok: true, text: 'next report ' + er.d0 + (er.est ? ' (estimate)' : '') + ', after the last day to hold', er };
+  }
+  out.checks.contract = gathered && stale ? { ok: false, text: 'the options quotes are of ' + optAsOf + ', not of the close the scores are of (' + asOf + ')' }
+    : plan && plan.ok ? { ok: true, text: 'a call ' + plan.days + ' days out' + (plan.inWindow ? '' : ', later than ' + P.expiry.max + ' (none listed inside ' + P.expiry.min + ' to ' + P.expiry.max + ')') }
+    : { ok: false, text: !gathered ? 'the 2 to 3 month chain is not gathered yet' : !plan || plan.why === 'unread' ? 'no chain read for the session' : plan.why === 'none' ? 'no expiry ' + P.expiry.min + ' days out or more is listed' : 'no call in the chain is quoted on both sides' };
+  if (plan && plan.ok) out.checks.spread = plan.spread < P.spreadMax ? { ok: true, text: 'bid/ask gap ' + plan.spread.toFixed(1) + '%' } : { ok: false, text: 'bid/ask gap ' + plan.spread.toFixed(1) + '%, ' + P.spreadMax + '% or more' };
+  out.pass = Object.values(out.checks).every(c => c.ok);
+  /* one line a reason: a stock whose chain was not read fails two checks in the same words */
+  out.fails = Object.entries(out.checks).filter(([, c]) => !c.ok).map(([k, c]) => ({ k, text: c.text })).filter((f, i, all) => all.findIndex(g => g.text === f.text) === i);
+  return out;
+}
+/* One stock's (or, with `st` null, one fund's) feed row, contract and checks: what its card prints. */
+function layersOptionsOne(scored, opt, st, sym, R = LAYERS_RULES) {
+  const row = (opt && opt.stocks ? opt.stocks.get(st ? st.sym : sym) : null) || null, plan = layersOptionsPlan(row, R);
+  return { row, plan, check: layersOptionsCheck(st || null, row, plan, layersWeatherLight(scored, R), scored.asOf, { gathered: !!(opt && opt.plans), asOf: opt ? opt.asOf : null }, R) };
+}
+/* The Options side's list (ruling P): the weather light, the funds, the stocks that pass (Likely up first, best
+   score first; then the deeply oversold, lowest %K first) and the ones the gate lets through that another step holds
+   back, counted by the step. `opt` is the decoded options body (null = no feed). Pure. */
+function layersOptionsList(scored, opt, R = LAYERS_RULES) {
+  const P = R.optionsPlan, light = layersWeatherLight(scored, R), asOf = scored.asOf, gathered = !!(opt && opt.plans);
+  const feed = { gathered, asOf: opt ? opt.asOf : null }, stale = !!feed.asOf && feed.asOf !== asOf;
+  const rowOf = sym => (opt && opt.stocks ? opt.stocks.get(sym) : null) || null;
+  const one = (st, sym) => { const row = rowOf(sym), plan = layersOptionsPlan(row, R); return { row, plan, check: layersOptionsCheck(st, row, plan, light, asOf, feed, R) }; };
+  const funds = P.funds.map(([sym, name]) => Object.assign({ sym, name }, one(null, sym)));
+  const pass = [], held = [], heldBy = {};
+  const h = P.gate.h;
+  const rank = st => (st.hz && st.hz[h] && st.hz[h].tier === P.gate.tier ? 0 : 1);
+  const cands = scored.stocks.map(st => Object.assign({ st }, one(st, st.sym))).filter(x => x.check.checks.gate.ok)
+    .sort((a, b) => rank(a.st) - rank(b.st) || (rank(a.st) === 0 ? b.st.hz[h].score - a.st.hz[h].score : a.st.k - b.st.k) || (a.st.sym < b.st.sym ? -1 : 1));
+  for (const x of cands) {
+    if (x.check.pass) { pass.push(x); continue; }
+    held.push(x);
+    const first = x.check.fails[0].k;
+    heldBy[first] = (heldBy[first] || 0) + 1;
+  }
+  return { asOf, light, gathered, stale, optAsOf: feed.asOf, funds, pass, held, heldBy, buyDay: lyAddSessions(asOf, 1), lastDay: lyAddSessions(lyAddSessions(asOf, 1), P.clock) };
 }
 
 /* ── everything ───────────────────────────────────────────────────────────── */

@@ -131,3 +131,134 @@ test('a new trade is sized to about $100,000 of stock or $10,000 of options, in 
   assert.equal(d.simSizeQty(0.05, 1), 1000000);     /* 2,000,000 would not save */
   assert.equal(d.simSizeQty(0.0001, 100), 1000000);
 });
+
+// ── the line and the clock of an option paper trade (owner ruling P, 2026-12-24) ──
+test('simLineFor: half the price paid, 5% under the stock at purchase, the 21st session after the opening day', () => {
+  const d = load();
+  assert.deepEqual(J_(d.simLineFor(18.16, 192.08, '2026-12-28')), { v: 1, o: 9.08, u: 192.08, s: 182.48, last: '2027-01-28', n: 21 });
+  assert.deepEqual(J_(d.simLineFor(4, null, '2026-12-28')), { v: 1, o: 2, u: null, s: null, last: '2027-01-28', n: 21 });   // no stock price then: no stock line
+  assert.equal(d.simLineFor(0, 100, '2026-12-28'), null);
+  assert.equal(d.simLineFor(4, 100, 'today'), null);
+});
+
+test('simLineStatus keeps a crossing the device already saw: a recovered price does not unsay it, and the earliest crossing still wins', () => {
+  const d = load();
+  const O = '2026-12-28', line = d.simLineFor(10, 100, O);   // option line 5.00, stock line 95.00
+  const bars = rows => ({ t: rows.map(r => r[0]), o: rows.map(r => r[1]), l: rows.map(r => r[2]), c: rows.map(r => r[3]) });
+  const st = (today, und, opt, seen) => d.simLineStatus(line, { openedDay: O, today, und, opt, seen });
+  // the opening day: the stock was read at 94.50 after the purchase and is back at 99 — the day's low is not read, so only the seen crossing says it
+  const back = { price: 99, series: bars([[O, 101, 94, 99]]) };
+  assert.equal(st(O, back, { price: 9 }).state, 'holds');
+  const kept = st(O, back, { price: 9 }, { which: 'stock', on: O, at: 94.5 });
+  assert.equal(kept.state, 'line'); assert.deepEqual(J_(kept.hit), { which: 'stock', on: O, at: 94.5 });
+  assert.equal(d.simLineWords(line, kept, false), 'Line crossed Dec 28: the stock reached its $95.00 line: sell');
+  // days later, with bars that never show it: still crossed, on the day it was seen
+  const calm = { price: 101, series: bars([[O, 101, 94, 99], ['2026-12-29', 99, 98, 100], ['2026-12-30', 100, 99, 101]]) };
+  assert.equal(st('2026-12-30', calm, { price: 11 }, { which: 'option', on: '2026-12-29', at: 4.9 }).hit.on, '2026-12-29');
+  // an EARLIER crossing in the bars beats a later seen one; a later one in the bars does not replace the seen one
+  const dipped = { price: 101, series: bars([[O, 101, 99, 100], ['2026-12-29', 99, 94, 100], ['2026-12-30', 100, 99, 101]]) };
+  assert.deepEqual(J_(st('2026-12-30', dipped, { price: 11 }, { which: 'option', on: '2026-12-30', at: 5 }).hit), { which: 'stock', on: '2026-12-29', at: 95 });
+  assert.deepEqual(J_(st('2026-12-30', dipped, { price: 11 }, { which: 'option', on: O, at: 5 }).hit), { which: 'option', on: O, at: 5 });
+  // a seen crossing outside the trade's days, of an unknown kind, or of a stock line that was never drawn, is not read
+  assert.equal(st('2026-12-30', calm, { price: 11 }, { which: 'stock', on: '2026-12-24', at: 90 }).state, 'holds');
+  assert.equal(st('2026-12-30', calm, { price: 11 }, { which: 'stock', on: '2026-12-31', at: 90 }).state, 'holds');
+  assert.equal(st('2026-12-30', calm, { price: 11 }, { which: 'clock', on: '2026-12-29', at: null }).state, 'holds');
+  const noU = d.simLineFor(10, null, O);
+  assert.equal(d.simLineStatus(noU, { openedDay: O, today: '2026-12-30', und: { price: 50 }, opt: { price: 9 }, seen: { which: 'stock', on: '2026-12-29', at: 40 } }).state, 'holds');
+  // a closed trade says it was closed after the crossing
+  assert.equal(d.simLineWords(line, st('2026-12-30', { series: calm.series }, { price: 11 }, { which: 'stock', on: '2026-12-29', at: 94.5 }), true), 'Closed on day 2 of 21, after its line was crossed Dec 29 (the stock reached its $95.00 line)');
+});
+
+test('simLineStatus reads the opening day\'s close only once it is final: a close read during that session is not a crossing', () => {
+  const d = load();
+  const O = '2026-12-28', N = '2026-12-29', line = d.simLineFor(10, 100, O);   // stock line 95.00
+  const bars = rows => ({ t: rows.map(r => r[0]), o: rows.map(r => r[1]), l: rows.map(r => r[2]), c: rows.map(r => r[3]) });
+  const st = (today, und) => d.simLineStatus(line, { openedDay: O, today, und, opt: { price: 9 } });
+  // the bars were read in the morning at 94; the stock then rose to 100 and the call was bought: nothing has crossed
+  const morning = bars([[O, 96, 93, 94]]);
+  assert.equal(st(O, { price: 100, series: morning, seriesDay: O }).state, 'holds');
+  assert.equal(st(O, { price: 100, series: morning }).state, 'holds', 'the same without a read day: the session is still today');
+  // while that session runs, the price NOW is what is read
+  assert.deepEqual(J_(st(O, { price: 94.9, series: morning, seriesDay: O }).hit), { which: 'stock', on: O, at: 94.9 });
+  // the next day, before the bars are read again: yesterday's "close" is still the morning's
+  assert.equal(st(N, { price: 100, series: morning, seriesDay: O }).state, 'holds');
+  // read again the next day: a final close at or under the line is the crossing, on the opening day
+  const final = bars([[O, 96, 93, 94.5], [N, 99, 98, 100]]);
+  assert.deepEqual(J_(st(N, { price: 100, series: final, seriesDay: N }).hit), { which: 'stock', on: O, at: 94.5 });
+  assert.deepEqual(J_(st(N, { price: 100, series: final }).hit), { which: 'stock', on: O, at: 94.5 });
+  // a later day's bar is read whenever it was read: its open and low are after the purchase
+  assert.deepEqual(J_(st(N, { price: 100, series: bars([[O, 101, 99, 100], [N, 99, 94, 96]]), seriesDay: N }).hit), { which: 'stock', on: N, at: 95 });
+});
+
+test('simLineStatus on a CLOSED trade reads nothing from after the exit: the closing day counts by the exit price and by what was seen, and the last day is inside the clock', () => {
+  const d = load();
+  const O = '2026-12-28', line = d.simLineFor(10, 100, O);   // option line 5.00, stock line 95.00, last day 2027-01-28
+  const bars = rows => ({ t: rows.map(r => r[0]), o: rows.map(r => r[1]), l: rows.map(r => r[2]), c: rows.map(r => r[3]) });
+  const cl = (today, undBars, exit, optBars, seen) => d.simLineStatus(line, { openedDay: O, today, und: { series: bars(undBars) }, opt: { price: exit, series: optBars ? bars(optBars) : undefined }, seen, closed: true });
+  // closed on 12-30 with both lines holding; that afternoon the stock fell through its line and the option through its own
+  const und = [[O, 101, 99, 100], ['2026-12-29', 100, 98, 99], ['2026-12-30', 99, 93, 94]], opt = [[O, 10, 9, 10], ['2026-12-29', 10, 8, 9], ['2026-12-30', 9, 4, 4.5]];
+  const inside = cl('2026-12-30', und, 8.5, opt);
+  assert.equal(inside.state, 'holds'); assert.equal(inside.days, 2);
+  assert.equal(d.simLineWords(line, inside, true), 'Closed on day 2 of 21, inside its line and its clock');
+  // the same bars on an OPEN trade the next day do show the crossing: the rule is about the exit, not the bars
+  assert.equal(d.simLineStatus(line, { openedDay: O, today: '2026-12-31', und: { price: 94, series: bars(und) }, opt: { price: 4.5, series: bars(opt) } }).hit.on, '2026-12-30');
+  // a crossing on a day BEFORE the closing day is still read, and so is an exit at or under the option's line
+  assert.deepEqual(J_(cl('2026-12-30', [[O, 101, 99, 100], ['2026-12-29', 100, 94, 99], ['2026-12-30', 99, 98, 99]], 8.5).hit), { which: 'stock', on: '2026-12-29', at: 95 });
+  assert.deepEqual(J_(cl('2026-12-30', und, 4.8, opt).hit), { which: 'option', on: '2026-12-30', at: 4.8 });
+  // a crossing seen on the closing day while the trade was open counts: it was seen before the exit
+  assert.equal(d.simLineWords(line, cl('2026-12-30', und, 8.5, opt, { which: 'stock', on: '2026-12-30', at: 94.9 }), true), 'Closed on day 2 of 21, after its line was crossed Dec 30 (the stock reached its $95.00 line)');
+  // opened and closed the same day: that day's close is after the exit too
+  assert.equal(cl(O, [[O, 101, 93, 94]], 9).state, 'holds');
+  // the clock: closed ON the last day is inside it, the day after is not; an OPEN trade on the last day is told to sell
+  assert.equal(cl(line.last, [[O, 101, 99, 100]], 9).state, 'holds');
+  assert.equal(cl(d.lyAddSessions(line.last, 1), [[O, 101, 99, 100]], 9).state, 'clock');
+  assert.equal(d.simLineStatus(line, { openedDay: O, today: line.last, und: { price: 100 }, opt: { price: 9 } }).state, 'clock');
+});
+
+test('simLineStatus: the line holds, is crossed by the stock, by a gap, by the option, on the opening day only by its close; then the clock', () => {
+  const d = load();
+  const line = d.simLineFor(10, 100, '2026-12-28');   // option line 5.00, stock line 95.00, last day 2027-01-28
+  const O = '2026-12-28';
+  const bars = rows => ({ t: rows.map(r => r[0]), o: rows.map(r => r[1]), l: rows.map(r => r[2]), c: rows.map(r => r[3]) });
+  const st = (today, und, opt) => d.simLineStatus(line, { openedDay: O, today, und, opt });
+  const holds = st('2026-12-31', { price: 98, series: bars([[O, 101, 94, 100], ['2026-12-29', 99, 96, 97], ['2026-12-30', 97, 95.01, 98]]) }, { price: 8 });
+  assert.equal(holds.state, 'holds'); assert.equal(holds.days, 3); assert.equal(holds.hit, null);
+  assert.deepEqual(J_(holds.room), { stock: 3.2, option: 60 });
+  assert.equal(d.simLineWords(line, holds, false), 'Line holds · day 3 of 21 · stock 3.2% above its line, option 60% above its line');
+  // the opening day's LOW of 94 is not a cross (it may have come before the purchase); its close would be
+  assert.equal(st(O, { price: 100, series: bars([[O, 101, 94, 100]]) }, { price: 10 }).state, 'holds');
+  assert.deepEqual(J_(st('2026-12-29', { price: 96, series: bars([[O, 101, 94, 94.5]]) }, { price: 9 }).hit), { which: 'stock', on: O, at: 94.5 });
+  // a later session trading at or under the line, even if it closed back above it
+  const touch = st('2026-12-31', { price: 99, series: bars([[O, 101, 99, 100], ['2026-12-29', 99, 95, 98], ['2026-12-30', 98, 97, 99]]) }, { price: 9 });
+  assert.equal(touch.state, 'line'); assert.deepEqual(J_(touch.hit), { which: 'stock', on: '2026-12-29', at: 95 });
+  assert.equal(d.simLineWords(line, touch, false), 'Line crossed Dec 29: the stock reached its $95.00 line: sell');
+  // a session that OPENS under the line: sold at that open, under the line
+  const gap = st('2026-12-30', { price: 93, series: bars([[O, 101, 99, 100], ['2026-12-29', 92.4, 91, 93]]) }, { price: 6 });
+  assert.deepEqual(J_(gap.hit), { which: 'gap', on: '2026-12-29', at: 92.4 });
+  assert.equal(d.simLineWords(line, gap, false), 'Line crossed Dec 29: the stock opened at $92.40, under its $95.00 line, sold at the open');
+  // the option's own line, by its price now; the stock's cross the same day comes first, an earlier one wins
+  const optNow = st('2026-12-30', { price: 97 }, { price: 5 });
+  assert.deepEqual(J_(optNow.hit), { which: 'option', on: '2026-12-30', at: 5 });
+  assert.equal(d.simLineWords(line, optNow, false), 'Line crossed Dec 30: the option reached its $5.00 line: sell');
+  const both = st('2026-12-30', { price: 94 }, { price: 4, series: { t: ['2026-12-29'], c: [4.9] } });
+  assert.deepEqual(J_(both.hits.map(h => h.which + ' ' + h.on)), ['option 2026-12-29', 'stock 2026-12-30']);
+  assert.deepEqual(J_(st('2026-12-30', { price: 94 }, { price: 4 }).hits.map(h => h.which)), ['stock', 'option']);
+  // the clock: the 21st session is the last day, and a day later it has run out; a line crossed before it still comes first
+  const lastDay = st('2027-01-28', { price: 104 }, { price: 12 });
+  assert.equal(lastDay.state, 'clock'); assert.equal(lastDay.days, 21);
+  assert.equal(d.simLineWords(line, lastDay, false), 'Clock: day 21 of 21, sell by today\'s close');
+  assert.equal(st('2027-01-27', { price: 104 }, { price: 12 }).state, 'holds');
+  assert.equal(d.simLineWords(line, st('2027-02-01', { price: 104 }, { price: 12 }), false), 'Clock ran out Jan 28 (day 23 of 21): sell');
+  assert.equal(st('2027-02-01', { price: 104, series: bars([['2027-01-05', 99, 94, 96]]) }, { price: 12 }).state, 'line');
+  // what could not be checked is said; a trade with no stock line is checked on the option and the clock alone
+  const blind = st('2026-12-30', null, {});
+  assert.deepEqual(J_(blind.blind), ['no price for the stock', 'no price for the option']);
+  assert.equal(d.simLineWords(line, blind, false), 'Line holds · day 2 of 21 · not checked: no price for the stock; no price for the option');
+  const noU = d.simLineFor(10, null, O), s2 = d.simLineStatus(noU, { openedDay: O, today: '2026-12-30', und: { price: 50 }, opt: { price: 9 } });
+  assert.equal(s2.state, 'holds'); assert.equal(s2.room.stock, null); assert.match(s2.blind[0], /its line was not drawn/);
+  // a closed trade: inside the rules, or after a line
+  assert.equal(d.simLineWords(line, st('2027-01-08', { price: 103 }, { price: 12 }), true), 'Closed on day 8 of 21, inside its line and its clock');
+  assert.equal(d.simLineWords(line, touch, true), 'Closed on day 3 of 21, after its line was crossed Dec 29 (the stock reached its $95.00 line)');
+  assert.equal(d.simLineWords(line, st('2027-02-01', { price: 104 }, { price: 12 }), true), 'Closed on day 23 of 21, after its clock ran out Jan 28');
+  assert.equal(d.simLineStatus(null, {}), null); assert.equal(d.simLineWords(null, null, false), '');
+});

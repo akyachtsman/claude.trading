@@ -23,7 +23,7 @@ const J_ = (x) => JSON.parse(JSON.stringify(x));   /* arrays made inside the pag
 test('the letter maxima add up to 100 a side, and the table is frozen', () => {
   const d = load();
   const R = d.LAYERS_RULES;
-  assert.equal(R.version, 'v24');
+  assert.equal(R.version, 'v25');
   assert.equal(Object.values(R.max).reduce((a, b) => a + b, 0), 100);
   assert.ok(Object.isFrozen(R));
   assert.deepEqual([...d.LAYERS_LETTERS].join(''), 'ABCDEFGHIJK');
@@ -51,7 +51,7 @@ test('no hold-back (ruling I, 2026-12-09): the verdict is the lean itself whatev
 test('horizon rules: the letter split sums to 100 per horizon, G/H/K are zero at 1W and 1M, the layer weights sum to 100', () => {
   const d = load();
   const H = d.LAYERS_RULES.horizons;
-  assert.equal(d.LAYERS_RULES.version, 'v24');
+  assert.equal(d.LAYERS_RULES.version, 'v25');
   assert.deepEqual(J_(H.order), ['w1', 'm1', 'm3', 'm6']);
   assert.deepEqual(J_(H.sessions), { w1: 5, m1: 21, m3: 63, m6: 126 });
   for (const h of H.order) {
@@ -172,7 +172,7 @@ test('layersTierMeasure counts cases, hits and excess over SPY per horizon and t
   const d = load();
   const inp = d.buildDemoLayersInput(new d.Date());
   const m = d.layersTierMeasure(inp, d.LAYERS_RULES, { stride: 60 });
-  assert.equal(m.version, 'v24'); assert.equal(m.stride, 60);
+  assert.equal(m.version, 'v25'); assert.equal(m.stride, 60);
   assert.ok(m.cuts >= 3 && m.from === inp.market.spy.t[120] && m.to < '2026-11-13', JSON.stringify([m.cuts, m.from, m.to]));
   for (const h of ['w1', 'm1', 'm3', 'm6']) {
     const cells = m.per[h], total = [-2, -1, 0, 1, 2].reduce((s, t) => s + cells[t].n, 0);
@@ -904,7 +904,8 @@ test('layersOptionsRead reads today against the stock\'s own ring with its floor
   const o1 = d.buildDemoOptions(input), o2 = d.buildDemoOptions(input);
   assert.equal(o1.source, 'demo');
   assert.equal(o1.asOf, input.asOf);
-  assert.equal(o1.stocks.size, input.stocks.length);
+  assert.equal(o1.stocks.size, input.stocks.length + 2);   // every demo stock and the two funds, SPY and QQQ, as the live feed reads them
+  assert.ok(o1.stocks.has('SPY') && o1.stocks.has('QQQ') && o1.plans === true);
   assert.equal([...o1.stocks.values()].filter(s => s.missed).length, 1);
   assert.ok([...o1.stocks.values()].some(s => s.read && s.read.un.length));
   assert.deepEqual(JSON.parse(JSON.stringify([...o1.stocks.values()])), JSON.parse(JSON.stringify([...o2.stocks.values()])));
@@ -1131,7 +1132,7 @@ test('layersOptionsMarket: the day\'s put/call over every stock read, the ten-se
   assert.equal(d.layersOptionsMarket({ asOf: T }), null);
   // the demo
   const dm = d.layersOptionsMarket(d.buildDemoOptions(input));
-  assert.equal(dm.n, input.stocks.length - 1);   // one stock MISSED
+  assert.equal(dm.n, input.stocks.length + 1);   // one stock MISSED; the two funds are read like the stocks
   assert.ok(dm.pc > 0 && dm.pc10 > 0 && dm.pcDays === 10 && dm.nM === dm.n && dm.pcM === dm.pc && dm.callHeavy + dm.putHeavy <= dm.n);
   assert.ok(dm.vix9d > 0 && dm.vvix > 0 && dm.skew > 100);
 });
@@ -1148,7 +1149,7 @@ test('LAYERS_RULES.horizons.options: shadow is on, every horizon\'s split sums t
   assert.deepEqual(J_(O.split.m6), J_(O.split.m3));
   assert.deepEqual(J_(O.max), { flow: 4, unusual: 3, skew: 3 });
   assert.deepEqual([H.layers.w1.options, H.layers.m1.options, H.layers.m3.options, H.layers.m6.options], [30, 20, 10, 5]);
-  assert.equal(d.LAYERS_RULES.version, 'v24');
+  assert.equal(d.LAYERS_RULES.version, 'v25');
 });
 
 test('layersOptionsRows: Flow against the stock\'s own average, the level alone while it has none, a thin day not read', () => {
@@ -1408,4 +1409,151 @@ test('the horizon note: 1 week says no edge was shown, with the study\'s two rat
   const res = d.layersScore(d.buildDemoLayersInput(new d.Date()));
   assert.deepEqual(J_(res.horizons.order), ['w1', 'm1', 'm3', 'm6']);
   assert.ok(res.stocks.every(s => Number.isFinite(s.hz.w1.score) && [-2, -1, 0, 1, 2].includes(s.hz.w1.tier)));
+});
+
+// ── the options strategy (owner ruling P, 2026-12-24; rules v25) ─────────────
+const optCall = (k, b, a, oi = 100) => ({ k, b, a, l: 0, oi });
+const optRow = (spot, c, d = 77, extra = {}) => ({ sym: 'X', spot, read: {}, hist: [], plan: { e: '2027-03-11', d, c }, er: null, ...extra });
+
+test('the trading-day arithmetic the clock runs on: weekends and the page\'s own holidays are skipped', () => {
+  const d = load();
+  assert.equal(d.lyAddSessions('2026-12-24', 1), '2026-12-28');   // Thursday → Monday: Christmas is Friday the 25th
+  assert.equal(d.lyAddSessions('2026-12-28', 21), '2027-01-28');  // New Year's Day and Martin Luther King Day fall inside
+  assert.equal(d.lyAddSessions('2026-12-26', 1), '2026-12-28');   // from a Saturday
+  assert.equal(d.lyAddSessions('junk', 1), null); assert.equal(d.lyAddSessions('2026-12-24', 0), null);
+  assert.equal(d.lySessionsBetween('2026-12-24', '2026-12-28'), 1);
+  assert.equal(d.lySessionsBetween('2026-12-28', '2027-01-28'), 21);
+  assert.equal(d.lySessionsBetween('2026-12-28', '2026-12-28'), 0);
+  assert.equal(d.lySessionsBetween('2026-12-28', '2026-12-24'), 0);
+  assert.equal(d.lySessionsBetween('2026-12-31', '2027-01-03'), 0);   // the holiday and a weekend
+});
+
+test('the rule\'s numbers are the ruled ones (ruling P): funds, the gate, 60 to 90 days, 5% under, the two lines, 21 sessions', () => {
+  const P = load().LAYERS_RULES.optionsPlan;
+  assert.deepEqual(J_(P), { funds: [['SPY', 'S&P 500 fund'], ['QQQ', 'Nasdaq 100 fund']], gate: { h: 'm1', tier: 2, kMax: 10 }, expiry: { min: 60, max: 90 },
+    below: 0.05, floor: 0.15, fall: 0.05, optLine: 0.5, cost: [35, 45], spreadMax: 5, clock: 21, stake: 2 });
+});
+
+test('layersOptionsPlan: the call nearest 5% under the price, stepped down while a 5% fall costs over 45%, with the line as two prices', () => {
+  const d = load();
+  /* spot 100. Mids: 85 → 16.0, 90 → 11.6, 95 → 7.6, 100 → 4.3. The 95 call with the stock 5% lower is worth
+     0.95 × the 100 call = 4.085, a fall of 1 − 4.085 / 7.6 = 46.3%: over 45, so one strike down. The 90 call then is
+     0.95 × the call struck 90 / 0.95 = 94.737, on the line from 11.6 (90) to 7.6 (95): 11.6 − 4 × 4.737 / 5 = 7.811;
+     0.95 × 7.811 = 7.420, a fall of 1 − 7.420 / 11.6 = 36.0%. */
+  const row = optRow(100, [optCall(85, 15.9, 16.1), optCall(90, 11.5, 11.7, 640), optCall(95, 7.5, 7.7), optCall(100, 4.2, 4.4)]);
+  assert.deepEqual(J_(d.layersOptionsPlan(row)), { ok: true, strike: 90, bid: 11.5, ask: 11.7, mid: 11.6, cost: 1160, spread: 1.7, oi: 640, steps: 1, fallCost: 36,
+    stockLine: 95, optLine: 5.8, exp: '2027-03-11', days: 77, inWindow: true, spot: 100 });
+  /* a dearer chain (more time value): the 95 call's fall is 1 − 0.95 × 6.5 / 9.5 = 35.0%: it stays, no step */
+  const rich = d.layersOptionsPlan(optRow(100, [optCall(90, 12.9, 13.1), optCall(95, 9.4, 9.6), optCall(100, 6.4, 6.6)]));
+  assert.deepEqual([rich.strike, rich.steps, rich.fallCost, rich.optLine, rich.cost], [95, 0, 35, 4.75, 950]);
+  /* never lower than 15% under the price: at 84 the walk stops on 85 even though its fall is still over 45% */
+  const steep = d.layersOptionsPlan(optRow(100, [optCall(84, 16.0, 16.2), optCall(85, 15.0, 15.2), optCall(90, 10.05, 10.15), optCall(95, 5.1, 5.2), optCall(100, 1.0, 1.1)]));
+  assert.equal(steep.strike, 85); assert.equal(steep.steps, 2); assert.ok(steep.fallCost > 30);
+  /* a strike with one side missing is not quoted: it is skipped, and with none quoted there is no contract */
+  const oneSided = d.layersOptionsPlan(optRow(100, [optCall(90, 0, 11.7), optCall(95, 7.5, 0), optCall(100, 4.2, 4.4)]));
+  assert.equal(oneSided.strike, 100); assert.equal(oneSided.fallCost, null);   // nothing reaches 105.3: the fall is not read
+  assert.deepEqual(J_(d.layersOptionsPlan(optRow(100, [optCall(95, 0, 7.7)]))), { ok: false, why: 'unquoted', exp: '2027-03-11', days: 77, inWindow: true, spot: 100 });
+  /* a later expiry than the window is named as one; no plan chain, a MISSED stock and no row say why */
+  assert.equal(d.layersOptionsPlan(optRow(100, [optCall(95, 7.5, 7.7), optCall(100, 4.2, 4.4)], 112)).inWindow, false);
+  assert.deepEqual(J_(d.layersOptionsPlan({ sym: 'X', spot: 100, read: {}, hist: [], plan: null })), { ok: false, why: 'none' });
+  assert.deepEqual(J_(d.layersOptionsPlan({ sym: 'X', missed: true, hist: [] })), { ok: false, why: 'unread' });
+  assert.deepEqual(J_(d.layersOptionsPlan(null)), { ok: false, why: 'unread' });
+});
+
+test('layersOptionsCheck: weather, the gate, the earnings date, the contract and the bid/ask gap each pass or say why not', () => {
+  const d = load();
+  const T = '2026-12-24';   // bought 12-28, the 21st session after it 2027-01-28
+  const row = optRow(100, [optCall(90, 12.9, 13.1), optCall(95, 9.4, 9.6), optCall(100, 6.4, 6.6)], 77, { er: { d0: '2027-02-02', d1: '2027-02-02', est: false } });
+  const plan = d.layersOptionsPlan(row);
+  const st = (tier, k) => ({ sym: 'X', k, hz: { m1: { tier, score: 10 } } });
+  const ord = { state: 'ordinary' }, chk = (s, r = row, p = plan, light = ord, gathered = true) => d.layersOptionsCheck(s, r, p, light, T, gathered);
+  const ok = chk(st(2, 50));
+  assert.equal(ok.pass, true); assert.equal(ok.buyDay, '2026-12-28'); assert.equal(ok.lastDay, '2027-01-28'); assert.equal(ok.fund, false);
+  assert.deepEqual(Object.keys(J_(ok.checks)), ['weather', 'gate', 'earn', 'contract', 'spread']);
+  assert.equal(ok.checks.gate.text, 'Likely up at 1 month');
+  assert.equal(ok.checks.earn.text, 'next report 2027-02-02, after the last day to hold');
+  assert.equal(ok.checks.spread.text, 'bid/ask gap 2.1%');
+  // the gate: Likely up at 1 month OR a 13-week %K of 10 or less
+  assert.equal(chk(st(0, 10)).pass, true); assert.equal(chk(st(0, 10)).checks.gate.text, '13-week %K 10, 10 or less');
+  assert.equal(chk(st(1, 10.1)).pass, false); assert.equal(chk(st(1, 10.1)).fails[0].k, 'gate');
+  assert.equal(chk(st(1, 10.1)).checks.gate.text, 'not Likely up at 1 month, and 13-week %K 10.1 is over 10');
+  assert.equal(chk(st(2, 4)).checks.gate.text, 'Likely up at 1 month and 13-week %K 4');
+  // greed: no new call, a fund included; fear and ordinary go on; an unread day is said, not blocked
+  assert.equal(chk(st(2, 50), row, plan, { state: 'greed' }).pass, false);
+  assert.deepEqual(J_(chk(null, row, plan, { state: 'greed' }).fails), [{ k: 'weather', text: 'greed weather: no new call' }]);
+  assert.match(chk(st(2, 50), row, plan, { state: 'fear' }).checks.weather.text, /^fear weather: buy in two or three parts/);
+  assert.equal(chk(st(2, 50), row, plan, { state: null, why: 'no VIX close' }).pass, true);
+  assert.match(chk(st(2, 50), row, plan, { state: null, why: 'no VIX close' }).checks.weather.text, /could not be read \(no VIX close\)/);
+  // a fund has no gate and no earnings
+  assert.deepEqual(Object.keys(J_(chk(null).checks)), ['weather', 'contract', 'spread']); assert.equal(chk(null).pass, true);
+  // earnings: on the last day to hold is inside; a window counts from its first day; none named and not gathered both fail, in their own words
+  const er = (d0, d1 = d0, est = false) => ({ ...row, er: { d0, d1, est } });
+  assert.equal(chk(st(2, 50), er('2027-01-28')).checks.earn.text, 'reports 2027-01-28, inside the hold');
+  assert.equal(chk(st(2, 50), er('2027-01-29')).pass, true);
+  assert.equal(chk(st(2, 50), er('2027-01-26', '2027-02-01', true)).checks.earn.text, 'reports 2027-01-26 to 2027-02-01 (estimate), inside the hold');
+  assert.equal(chk(st(2, 50), { ...row, er: null }).checks.earn.text, 'no earnings date named');
+  assert.equal(chk(st(2, 50), row, plan, ord, false).checks.earn.text, 'earnings date not gathered yet');
+  const missed = chk(st(2, 50), { sym: 'X', missed: true, hist: [] }, d.layersOptionsPlan({ sym: 'X', missed: true }));
+  assert.equal(missed.checks.earn.text, 'no chain read for the session');
+  assert.deepEqual(J_(missed.fails), [{ k: 'earn', text: 'no chain read for the session' }]);   // said once, though the contract check fails in the same words
+  // the contract and its gap
+  const wide = d.layersOptionsPlan(optRow(100, [optCall(95, 9.25, 9.75), optCall(100, 6.4, 6.6)]));
+  assert.equal(chk(st(2, 50), row, wide).checks.spread.text, 'bid/ask gap 5.3%, 5% or more'); assert.equal(chk(st(2, 50), row, wide).pass, false);
+  const none = d.layersOptionsPlan({ sym: 'X', spot: 100, plan: null });
+  assert.equal(chk(st(2, 50), row, none).checks.contract.text, 'no expiry 60 days out or more is listed'); assert.equal('spread' in chk(st(2, 50), row, none).checks, false);
+  assert.equal(chk(st(2, 50), row, none, ord, false).checks.contract.text, 'the 2 to 3 month chain is not gathered yet');
+  assert.match(chk(st(2, 50), row, d.layersOptionsPlan(optRow(100, [optCall(95, 9.4, 9.6), optCall(100, 6.4, 6.6)], 112))).checks.contract.text, /^a call 112 days out, later than 90/);
+  // quotes of ANOTHER close than the scores' approve nothing (Codex P2, PR #405): the contract stays for reference, held as stale
+  const same = chk(st(2, 50), row, plan, ord, { gathered: true, asOf: T });
+  assert.equal(same.pass, true); assert.equal(same.stale, false);
+  for (const other of ['2026-12-23', '2026-12-28']) {
+    const old = chk(st(2, 50), row, plan, ord, { gathered: true, asOf: other });
+    assert.equal(old.pass, false); assert.equal(old.stale, true);
+    assert.equal(old.checks.contract.text, 'the options quotes are of ' + other + ', not of the close the scores are of (' + T + ')');
+    assert.deepEqual(J_(old.fails.map(f => f.k)), ['contract']);
+    assert.equal(chk(null, row, plan, ord, { gathered: true, asOf: other }).pass, false, 'a fund too');
+  }
+  assert.equal(chk(st(2, 50), row, none, ord, { gathered: false, asOf: '2026-12-23' }).checks.contract.text, 'the 2 to 3 month chain is not gathered yet');
+});
+
+test('layersOptionsList on the demo: the two funds, the stocks that pass (Likely up first), the rest counted by what holds them back; greed lets nothing through', () => {
+  const { d, input, sc } = demoScored();
+  const opt = d.buildDemoOptions(input), L = d.layersOptionsList(sc, opt);
+  assert.deepEqual(J_(L.funds.map(f => f.sym)), ['SPY', 'QQQ']);
+  assert.ok(L.funds.every(f => f.plan.ok && f.check.fund && f.plan.fallCost <= 45));
+  assert.equal(L.gathered, true); assert.equal(L.buyDay, d.lyAddSessions(sc.asOf, 1)); assert.equal(L.lastDay, d.lyAddSessions(L.buyDay, 21));
+  const gate = st => (st.hz.m1.tier === 2) || st.k <= 10;
+  assert.equal(L.pass.length + L.held.length, sc.stocks.filter(gate).length);
+  assert.ok(L.pass.length >= 2 && L.held.length >= 1, 'the demo shows both kinds');
+  assert.ok(L.pass.every(x => x.check.pass && x.plan.ok && x.plan.spread < 5 && x.row.er && x.row.er.d0 > L.lastDay));
+  assert.ok(L.held.every(x => !x.check.pass && x.check.checks.gate.ok));
+  assert.equal(Object.values(J_(L.heldBy)).reduce((s, n) => s + n, 0), L.held.length);
+  const ranks = L.pass.map(x => (x.st.hz.m1.tier === 2 ? 0 : 1));
+  assert.deepEqual(J_(ranks), J_(ranks).sort());                       // Likely up before the oversold
+  // greed weather: the same day with every stock above its 50-day and a calm VIX
+  const greedy = { ...sc, breadth: 90, outer: { ...sc.outer, vix: 12 } };
+  const G = d.layersOptionsList(greedy, opt);
+  assert.equal(G.light.state, 'greed'); assert.equal(G.pass.length, 0); assert.ok(G.funds.every(f => !f.check.pass && f.check.fails[0].k === 'weather'));
+  assert.equal(G.heldBy.weather, G.held.length);
+  // no options body at all, and a body from the feed before it gathered plans
+  const N = d.layersOptionsList(sc, null);
+  assert.equal(N.pass.length, 0); assert.equal(N.gathered, false); assert.equal(N.funds[0].check.checks.contract.text, 'the 2 to 3 month chain is not gathered yet');
+  assert.equal(L.stale, false); assert.equal(L.optAsOf, sc.asOf); assert.equal(N.stale, false);
+  // the same body under scores of the NEXT close (the options sweep still running): nothing passes, every candidate is held as stale
+  const later = d.lyAddSessions(sc.asOf, 1), S = d.layersOptionsList({ ...sc, asOf: later }, opt);
+  assert.equal(S.stale, true); assert.equal(S.optAsOf, sc.asOf); assert.equal(S.pass.length, 0);
+  assert.equal(S.held.length, L.pass.length + L.held.length);
+  assert.ok(S.funds.every(f => !f.check.pass && f.plan.ok && /^the options quotes are of /.test(f.check.checks.contract.text)));
+});
+
+test('layersOptionsDecode reads a v3 body\'s plan and earnings date, sorts the calls, and says an older body gathered neither', () => {
+  const d = load();
+  const wire = (v, extra) => ({ ok: true, v, asOf: '2026-12-24', n: 1, missed: 0, idx: {}, stocks: [{ s: 'AAA', spot: 100, read: { cv: 1, pv: 1 }, hist: [], ...extra }] });
+  const o = d.layersOptionsDecode(wire(2, { plan: { e: '2027-03-19', d: 85, c: [[95, 7.5, 7.7, 7.6, 500], [90, 11.5, 11.7, 0, 40], ['junk'], [0, 1, 1, 1, 1]] }, er: ['2027-01-28', '2027-02-01', true] }));
+  assert.equal(o.plans, true);
+  assert.deepEqual(J_(o.stocks.get('AAA').plan), { e: '2027-03-19', d: 85, c: [{ k: 90, b: 11.5, a: 11.7, l: 0, oi: 40 }, { k: 95, b: 7.5, a: 7.7, l: 7.6, oi: 500 }] });
+  assert.deepEqual(J_(o.stocks.get('AAA').er), { d0: '2027-01-28', d1: '2027-02-01', est: true });
+  const old = d.layersOptionsDecode(wire(1, {}));
+  assert.equal(old.plans, false); assert.equal(old.stocks.get('AAA').plan, null); assert.equal(old.stocks.get('AAA').er, null);
+  assert.equal(d.layersOptionsDecode(wire(2, { plan: { e: 'soon', c: [] }, er: ['x', 'y'] })).stocks.get('AAA').plan, null);
 });

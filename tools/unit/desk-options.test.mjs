@@ -14,7 +14,8 @@ import { gunzipSync } from 'node:zlib';
 import { loadEdge, loadData } from './lib.mjs';
 
 const NAMES = ['targetSession', 'settleMs', 'isTradingDay', 'daysBetween', 'expiryDate', 'parseChain', 'pickExpiries', 'readings', 'rowFor',
-  'parseIndex', 'upTo', 'atmPair', 'rosterFrom', 'buildPayload', 'isIn', 'EXPIRY', 'UNUSUAL', 'EXTRA_SYMS', 'INDEXES', 'yahooTicker', 'unusualSums'];
+  'parseIndex', 'upTo', 'atmPair', 'rosterFrom', 'buildPayload', 'isIn', 'EXPIRY', 'UNUSUAL', 'EXTRA_SYMS', 'INDEXES', 'yahooTicker', 'unusualSums',
+  'PLAN', 'pickPlanExpiry', 'planFrom', 'earnFrom'];
 const edge = (opts = {}) => loadEdge('desk-options', NAMES, opts);
 const page = () => loadData({ now: Date.parse('2026-12-09T02:00:00Z'), also: ['scripts/layers.js'] });
 const J_ = (x) => JSON.parse(JSON.stringify(x));
@@ -314,7 +315,7 @@ test('a request sweeps the roster, stores rows, assembles a gzip body the page d
 
 /* A stubbed Yahoo + store for `n` single stocks whose previous rows hold one past session each; `onRows` sees every store
    GET of previous rows (the `in.(` reads) and may answer for it. */
-function bigStore(n, onRows = () => null) {
+function bigStore(n, onRows = () => null, chainFor = null) {
   const store = new Map();
   const syms = Array.from({ length: n }, (_, i) => 'S' + String(i).padStart(3, '0'));
   const layersRows = syms.map((s) => ({ key: 'layers:y:' + s, type: 'EQUITY', cur: 'USD' }));
@@ -327,6 +328,8 @@ function bigStore(n, onRows = () => null) {
     if (u.includes('/v1/test/getcrumb')) return new Response('crumb123');
     if (u.includes('/v7/finance/options/')) {
       const sym = decodeURIComponent(u.split('/v7/finance/options/')[1].split('?')[0]);
+      const own = chainFor ? chainFor(sym, u) : null;
+      if (own) return json(own);
       // one expiry only: a single chain call a stock, the fast case Codex named
       return json(body(sym, 10, CLOSE, ['2026-12-11'], chain('2026-12-11', 10)));
     }
@@ -397,4 +400,100 @@ test('a store that cannot be read answers 503 with the failed flag and no invent
   assert.equal(res.status, 503);
   assert.equal(res.headers.get('x-options-failed'), '1');
   assert.equal((await res.json()).ok, false);
+});
+
+/* ── v3 (owner ruling P, 2026-12-24): the options plan's chain and the next earnings date ── */
+test('the plan expiry is the latest one 60 to 90 days out, else the first one after up to 135; none is null', () => {
+  const e = edge();
+  assert.deepEqual(J_(e.PLAN), { min: 60, max: 90, late: 135, lo: 0.84, hi: 1.03, keep: 30 });
+  const pick = (...days) => { const x = e.pickPlanExpiry(days.map((d) => epoch(new Date(Date.parse(T + 'T00:00:00Z') + d * 86400000).toISOString().slice(0, 10))), T); return x === null ? null : e.daysBetween(T, e.expiryDate(x)); };
+  assert.equal(pick(3, 10, 38, 66, 87, 101), 87);          // two in the window: the later
+  assert.equal(pick(3, 10, 38, 60), 60);                    // the edges count
+  assert.equal(pick(3, 10, 38, 90, 91), 90);
+  assert.equal(pick(3, 38, 59, 101, 129), 101);             // none in the window: the first after it
+  assert.equal(pick(3, 38, 59, 135), 135);
+  assert.equal(pick(3, 38, 59, 136, 200), null);            // too far: no plan chain
+  assert.equal(pick(), null);
+});
+
+test('planFrom keeps the calls from 16% under the spot to 3% over, lowest first, a dense chain thinned; nothing priced is null', () => {
+  const e = edge();
+  const call = (k, bid, ask, last = 0, oi = 10) => ({ k, last, bid, ask, v: 0, oi, iv: 0.3, itm: k < 100 });
+  const ch = { exp: '2027-03-05', days: 87, calls: [call(110, 1, 1.2), call(103, 3, 3.2), call(95, 8, 8.4, 8.1, 500), call(84, 17, 17.6), call(83, 18, 18.6), call(90, 0, 0, 0), call(88, 0, 0, 13.1)], puts: [] };
+  assert.deepEqual(J_(e.planFrom(ch, 100)), { e: '2027-03-05', d: 87, c: [[84, 17, 17.6, 0, 10], [88, 0, 0, 13.1, 10], [95, 8, 8.4, 8.1, 500], [103, 3, 3.2, 0, 10]] });
+  assert.equal(e.planFrom(ch, NaN), null);
+  assert.equal(e.planFrom(null, 100), null);
+  assert.equal(e.planFrom({ exp: '2027-03-05', days: 87, calls: [call(110, 1, 1.2), call(90, 0, 0, 0)], puts: [] }, 100), null);
+  // 95 strikes a dollar apart on a $500 fund: every 4th is kept (95 / 30 rounded up), the lowest among them
+  const dense = { exp: '2027-03-05', days: 87, calls: Array.from({ length: 200 }, (_, i) => call(400 + i, 1, 1.1)), puts: [] };
+  const p = e.planFrom(dense, 500);
+  assert.equal(p.c.length, 24);                             // strikes 420..515 are 96 → every 4th
+  assert.equal(p.c[0][0], 420); assert.equal(p.c[1][0], 424); assert.equal(p.c[23][0], 512);
+});
+
+test('earnFrom reads the next report as New York dates: a window, one set date, and nothing for a past report or a fund', () => {
+  const e = edge();
+  const at = (iso) => Date.parse(iso) / 1000;
+  assert.deepEqual(J_(e.earnFrom({ earningsTimestamp: at('2026-11-02T21:00:00Z'), earningsTimestampStart: at('2027-01-28T21:00:00Z'), earningsTimestampEnd: at('2027-02-01T21:00:00Z'), isEarningsDateEstimate: true }, T)),
+    ['2027-01-28', '2027-02-01', true]);
+  assert.deepEqual(J_(e.earnFrom({ earningsTimestamp: at('2027-01-14T13:30:00Z'), earningsTimestampStart: at('2027-01-14T13:30:00Z'), earningsTimestampEnd: at('2027-01-14T13:30:00Z'), isEarningsDateEstimate: false }, T)),
+    ['2027-01-14', '2027-01-14', false]);
+  assert.deepEqual(J_(e.earnFrom({ earningsTimestamp: at('2027-01-14T13:30:00Z') }, T)), ['2027-01-14', '2027-01-14', false]);
+  assert.deepEqual(J_(e.earnFrom({ earningsTimestampStart: at('2026-12-08T21:30:00Z'), earningsTimestampEnd: at('2026-12-08T21:30:00Z') }, T)), ['2026-12-08', '2026-12-08', false]);   // after today's close: still ahead
+  assert.equal(e.earnFrom({ earningsTimestamp: at('2026-11-02T21:00:00Z') }, T), null);            // already reported, the next not named
+  assert.equal(e.earnFrom({ earningsTimestampStart: at('2026-11-02T21:00:00Z'), earningsTimestampEnd: at('2026-12-07T21:00:00Z') }, T), null);
+  assert.equal(e.earnFrom({ symbol: 'SPY' }, T), null);
+  assert.equal(e.earnFrom(null, T), null);
+  // parseChain carries it
+  const b = body('AAA', 100, CLOSE, ['2026-12-11'], chain('2026-12-11', 100));
+  b.optionChain.result[0].quote.earningsTimestampStart = at('2027-01-28T21:00:00Z');
+  b.optionChain.result[0].quote.earningsTimestampEnd = at('2027-01-28T21:00:00Z');
+  assert.deepEqual(J_(e.parseChain(b, T).er), ['2027-01-28', '2027-01-28', false]);
+  assert.equal(e.parseChain(body('SPY', 100, CLOSE, ['2026-12-11'], chain('2026-12-11', 100)), T).er, null);
+});
+
+test('the plan chain rides beside the readings and changes none of them; a MISSED row and a row with no plan carry none', () => {
+  const e = edge();
+  const near = e.parseChain(body('AAA', 100, CLOSE, ['2026-12-11', '2027-03-05'], chain('2026-12-11', 100)), T);
+  const far = e.parseChain(body('AAA', 100, CLOSE, ['2026-12-11', '2027-03-05'], chain('2027-03-05', 100)), T).chain;
+  near.er = ['2027-01-28', '2027-01-28', true];
+  const without = e.rowFor(T, near, [near.chain], null);
+  const withPlan = e.rowFor(T, near, [near.chain], null, far);
+  assert.deepEqual(J_(withPlan.read), J_(without.read));                       // not one reading moved
+  assert.deepEqual(J_(withPlan.hist), J_(without.hist));
+  assert.equal('plan' in without, false);
+  assert.equal(withPlan.plan.e, '2027-03-05'); assert.equal(withPlan.plan.d, 87);
+  assert.deepEqual(J_(withPlan.plan.c.map((r) => r[0])), [85, 90, 95, 100]);    // 84..103 of a 100 spot, strikes every 5
+  assert.deepEqual(J_(withPlan.plan.c[2]), [95, 9.1, 9.3, 9.2, 1000]);          // strike, bid, ask, last, open interest
+  assert.deepEqual(J_(withPlan.er), ['2027-01-28', '2027-01-28', true]);
+  const rolled = e.rowFor(T, { ...near, at: '2026-12-09' }, [near.chain], null, far);
+  assert.equal(rolled.missed, true); assert.equal('plan' in rolled, false); assert.equal('er' in rolled, false);
+  // buildPayload passes both on, and a v2 row (neither) stays as it was
+  const p = e.buildPayload(T, ['AAA', 'BBB'], new Map([['AAA', withPlan], ['BBB', without]]), {}, 'x');
+  assert.equal(p.v, 2);
+  assert.deepEqual(Object.keys(J_(p.stocks[0])).sort(), ['er', 'hist', 'plan', 'read', 's', 'spot']);
+  assert.deepEqual(Object.keys(J_(p.stocks[1])).sort(), ['er', 'hist', 'read', 's', 'spot']);
+});
+
+test('a sweep asks Yahoo once more a stock for the plan expiry, and not at all when the nearest expiry is already it', async () => {
+  const asked = [];
+  const day = (d) => new Date(Date.parse(T + 'T00:00:00Z') + d * 86400000).toISOString().slice(0, 10);
+  const st = bigStore(2, () => null, (sym, u) => {
+    asked.push(sym + (u.includes('date=') ? ' ' + e0.expiryDate(Number(new URL(u).searchParams.get('date'))) : ' first'));
+    const date = u.includes('date=') ? e0.expiryDate(Number(new URL(u).searchParams.get('date'))) : null;
+    if (sym === 'S000') return body(sym, 100, CLOSE, [day(3), day(14), day(31), day(66), day(87)], chain(date || day(3), 100));
+    if (sym === 'S001') return body(sym, 100, CLOSE, [day(70), day(160)], chain(date || day(70), 100));   // quarterly only: its nearest expiry is the plan's
+    return null;
+  });
+  const e0 = edge();
+  const e = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st.fetch });
+  const r = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(asked.filter((a) => a.startsWith('S000')), ['S000 first', 'S000 ' + day(14), 'S000 ' + day(31), 'S000 ' + day(87)]);
+  assert.deepEqual(asked.filter((a) => a.startsWith('S001')), ['S001 first']);
+  const a = st.store.get('options:y:S000').payload, b = st.store.get('options:y:S001').payload;
+  assert.equal(a.plan.e, day(87)); assert.equal(a.plan.d, 87);
+  assert.deepEqual(J_(a.read.exps), [day(3), day(14), day(31)]);                // the readings' three expiries, the plan's not among them
+  assert.equal(b.plan.e, day(70));
+  assert.deepEqual(J_(b.read.exps), [day(70)]);
 });
