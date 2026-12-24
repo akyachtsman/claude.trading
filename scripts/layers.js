@@ -1,8 +1,9 @@
-/* Layers Heat Map — the SCORER (owner rulings A–H, 2026-11-13). The rules are INVEST's and live in ONE file,
+/* Layers Heat Map — the SCORER (owner rulings A–H, 2026-11-13). The rules were written in INVEST and live in ONE file,
    specs/layers-heat-map/LAYERS_HEAT_MAP.md (section 4); this file only carries them out. Every point value, cut-off,
    verdict line, horizon weight, tier cut and colour divisor is in LAYERS_RULES below, so a new issue of the rules is an
    edit to that table and its tests (tools/unit/layers.test.mjs), nothing else. Never change a rule here on your own: a
-   rule change comes from INVEST, or from the owner (section 7), and is logged in the master file's section 12.
+   rule change comes from the owner (section 7; INVEST, which first wrote the rules, was closed on 2026-11-18) and is
+   logged in the master file's section 12.
    v21 (owner rulings I to L, 2026-12-09): the timing hold-back is gone, and every stock also carries a score and a tier
    for four horizons (1 week, 1 month, 3 months, 6 months) built from the same letters with weights of their own
    (layersHorizons), measured against the S&P 500 by layersTierMeasure.
@@ -12,6 +13,9 @@
    v23 (owner ruling N, 2026-12-24): the weather light — the day named Fear, Ordinary or Greed from the VIX close and the
    breadth (layersWeatherLight), with the S&P 500's measured record after such days (LAYERS_LIGHT_RECORD). A reading with
    no points: no score changed.
+   v24 (owner ruling O, 2026-12-24): wording only. The down tiers read "Likely to lag" and "Lean to lag" (their record
+   is against the S&P 500, and such stocks still rose more often than they fell), and the 1-week horizon carries a
+   "no edge shown" note (LAYERS_HZ_NOTES, layersHzNote). No score, rank or tier changed.
 
    Plain functions, no DOM: app.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -27,7 +31,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v23',                 /* the rules file version these numbers come from */
+  version: 'v24',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -1073,7 +1077,25 @@ function layersScore(input, R = LAYERS_RULES) {
 }
 
 /* ── horizon scores and tiers (owner rulings J and K, 2026-12-09) ─────────── */
-const LAYERS_TIER_WORDS = { 2: 'Likely up', 1: 'Lean up', 0: 'Toss-up', '-1': 'Lean down', '-2': 'Likely down' };
+/* The down tiers are named for what their record measures (owner ruling O, 2026-12-24; rules v24): a stock in them
+   trailed the S&P 500 more often than not over ten years and still ROSE more often than it fell, so "down" promised
+   a fall the record does not show. The tier numbers, the ranks and the up side's words are unchanged. */
+const LAYERS_TIER_WORDS = { 2: 'Likely up', 1: 'Lean up', 0: 'Toss-up', '-1': 'Lean to lag', '-2': 'Likely to lag' };
+/* A horizon whose tiers have shown no edge says so beside its scores (ruling O). The 1-week figures are the 2026-12-24
+   study's: the panel's own scorer replayed over ten years on the index's members as they stood on each date, each
+   stock against the S&P 500 over the next 5 sessions. `up` = % of Likely-up stocks that beat it, `lag` = % of
+   Likely-to-lag stocks that trailed it. A re-measurement is a new issue of the rules. */
+const LAYERS_HZ_NOTES = Object.freeze({
+  w1: Object.freeze({ measured: '2026-12-24', up: 51, lag: 50 }),
+});
+function layersHzNote(h, NOTES = LAYERS_HZ_NOTES) {
+  const n = NOTES[h];
+  if (!n) return null;
+  return { short: 'No edge shown at 1 week: over ten years its tiers were a coin flip against the S&P 500.',
+    long: 'No edge shown at 1 week: over ten years of history, on the index\'s members as they stood on each date, Likely up beat the S&P 500 over the next week '
+      + n.up + '% of the time and Likely to lag trailed it ' + n.lag + '%, a coin flip. The 1-week score ranks the stocks; it has not shown that it predicts them.',
+    up: n.up, lag: n.lag, measured: n.measured };
+}
 /* The layer weights of a horizon in percent. Until the options feed serves (`haveOptions`), its share is spread over
    stock, sector and macro in proportion, so the three still sum to 100 and no layer is quietly over-weighted. */
 

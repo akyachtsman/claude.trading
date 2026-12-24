@@ -23,7 +23,8 @@ The user's standing rulings, the rule alone. Panel-specific rulings live with th
 - The live yields have no fallback source: CNBC or NOT LIVE.
 - The desk runs no vendor JS and no iframes (`config/widgets.json` is `[]`).
 - The Strategies Chart's rules file (`specs/layers-heat-map/LAYERS_HEAT_MAP.md`) is the only master;
-  INVEST owns the scoring; code.TRADE writes a change only on INVEST's word.
+  the owner rules on the scoring (INVEST, which wrote it, was closed 2026-11-18); code.TRADE writes a
+  change only on his ruling.
 - Dropped and paused: the morning emails (all three, 2026-11-12; the task is kept paused — never
   re-enable without asking), the 10 AM trading-signal push (2026-11-17), `desk-cron-ask`'s pg_cron job
   (2026-12-09; resume with `active := true` once a schedule is saved).
