@@ -29,7 +29,13 @@
 //     last five since v2, 2026-12-09, for the options lean's 30-session record; an older ring's
 //     rows have four), so the page reads today against the stock's OWN past (its 10-day
 //     average, its IV percentile) and the record's tool rebuilds every past session's rows;
-//   - the volatility indexes ^VIX9D, ^VVIX and ^SKEW, three months of daily closes.
+//   - the volatility indexes ^VIX9D, ^VVIX and ^SKEW, three months of daily closes;
+//   - since v3 (owner ruling P, 2026-12-24, the options strategy; rules file sections 4 and 7): ONE more chain a
+//     stock, the expiry the options plan reads — the latest one 60 to 90 calendar days out, else the first one
+//     after that up to 135 days — kept APART from the readings above (its contracts are in no volume, premium
+//     or unusual figure, so every ring stays comparable with its past): the calls from 16% under the spot to 3%
+//     over it, each [strike, bid, ask, last, open interest] (`plan`), and the NEXT earnings date the chain's own
+//     quote names (`er`: [first day, last day, estimate?], null when Yahoo names none still ahead).
 //
 // How (the desk-layers pattern, same table, same time-boxed sweep): every request ADVANCES
 // a sweep by a small, AWAITED step and persists what it fetched to desk_feed_cache
@@ -62,7 +68,7 @@ const UA = { 'user-agent': 'Mozilla/5.0 (desk options; +https://akyachtsman.gith
 const FETCH_TIMEOUT_MS = 6000;
 const CRUMB_TIMEOUT_MS = 4000;
 const STORE_TIMEOUT_MS = 8000;
-const STEP_BUDGET_MS = 3500;     // ~6 lanes × ~3 chains × ~0.2 s ≈ 30–40 stocks a step
+const STEP_BUDGET_MS = 3500;     // ~6 lanes × ~4 chains × ~0.2 s ≈ 25–30 stocks a step (four chains a stock since v3)
 const LANES = 6;
 const LATE_RETRY_MS = 2 * 3600_000;
 const CRUMB_KEEP_MS = 20 * 60_000;
@@ -77,6 +83,10 @@ export function unusualSums(un: Unusual[]): { uc: number; up: number; uca: numbe
 }
 const INDEX_KEEP = 63;           // ~3 months of daily closes an index keeps
 export const EXPIRY = { near: 14, month: 30, monthMin: 21, max: 45 };   // calendar days from the session
+/* The options plan's chain (ruling P): the LATEST expiry `min`..`max` days out (a later expiry loses less to a fall),
+   else the first one after `max` up to `late`; the calls kept are those from `lo` to `hi` × the spot, at most `keep`
+   of them (a fund's dollar-wide strikes are thinned evenly). */
+export const PLAN = { min: 60, max: 90, late: 135, lo: 0.84, hi: 1.03, keep: 30 };
 export const UNUSUAL = { minVol: 500, volToOi: 3, minPremium: 250_000, itm: 0.05, otm: 0.25, keep: 8 };
 
 const LAYERS_PREFIX = 'layers:y:';
@@ -139,7 +149,10 @@ export const expiryDate = (epochSec: number) => new Date(epochSec * 1000).toISOS
 // ── parsing a chain ──────────────────────────────────────────────────────────
 export type Contract = { k: number; last: number; bid: number; ask: number; v: number; oi: number; iv: number; itm: boolean };
 export type Chain = { exp: string; days: number; calls: Contract[]; puts: Contract[] };
-export type Parsed = { spot: number; at: string; expiries: number[]; chain: Chain | null };
+export type Earn = [string, string, boolean];   // the next report: first day, last day (the same when one is named), an estimate?
+export type Parsed = { spot: number; at: string; expiries: number[]; chain: Chain | null; er: Earn | null };
+export type PlanRow = [number, number, number, number, number];   // strike, bid, ask, last, open interest
+export type Plan = { e: string; d: number; c: PlanRow[] };
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : NaN);
 const nz = (v: unknown): number => { const n = num(v); return Number.isFinite(n) && n >= 0 ? n : 0; };
 function contract(c: unknown): Contract | null {
@@ -174,7 +187,21 @@ export function parseChain(json: unknown, target: string): Parsed | null {
         puts: (Array.isArray(first.puts) ? first.puts : []).map(contract).filter((x: Contract | null): x is Contract => !!x) };
     }
   }
-  return { spot: spot > 0 ? spot : NaN, at, expiries, chain };
+  return { spot: spot > 0 ? spot : NaN, at, expiries, chain, er: earnFrom(q, target) };
+}
+/* The next earnings report the chain's quote names, as New York dates: `earningsTimestampStart`..`End` (Yahoo gives a
+   window while the date is an estimate, one moment once the company has set it; measured 2026-12-24) or, without them,
+   `earningsTimestamp`. null when none is named or the last day is before `target`: a report already made says nothing
+   about the next one. A fund's quote carries none. */
+// deno-lint-ignore no-explicit-any
+export function earnFrom(q: any, target: string): Earn | null {
+  if (!q || typeof q !== 'object') return null;
+  const one = num(q.earningsTimestamp), s0 = num(q.earningsTimestampStart), e0 = num(q.earningsTimestampEnd);
+  const a = s0 > 0 ? s0 : one, b = e0 > 0 ? e0 : a;
+  if (!(a > 0) || !(b > 0)) return null;
+  const d0 = NY_DATE.format(new Date(Math.min(a, b) * 1000)), d1 = NY_DATE.format(new Date(Math.max(a, b) * 1000));
+  if (d1 < target) return null;
+  return [d0, d1, q.isEarningsDateEstimate === true];
 }
 /* Which expiries to fetch BESIDES the first: the one nearest EXPIRY.near days out and the
    one nearest EXPIRY.month (at least monthMin), both within EXPIRY.max; never the first again. */
@@ -188,6 +215,25 @@ export function pickExpiries(expiries: number[], first: number | null, target: s
   const out: number[] = [];
   for (const e of [nearest(EXPIRY.near), nearest(EXPIRY.month, EXPIRY.monthMin)]) if (e !== null && e !== first && !out.includes(e)) out.push(e);
   return out;
+}
+/* The plan's expiry (ruling P): the latest listed PLAN.min..PLAN.max days out, else the first one after, up to
+   PLAN.late; null when the stock lists neither. */
+export function pickPlanExpiry(expiries: number[], target: string): number | null {
+  const cands = expiries.map((e) => ({ e, d: daysBetween(target, expiryDate(e)) })).sort((x, y) => x.d - y.d);
+  const inWin = cands.filter((x) => x.d >= PLAN.min && x.d <= PLAN.max);
+  if (inWin.length) return inWin[inWin.length - 1].e;
+  const after = cands.find((x) => x.d > PLAN.max && x.d <= PLAN.late);
+  return after ? after.e : null;
+}
+/* The plan chain's calls the page prices a contract from: strikes PLAN.lo..PLAN.hi × the spot that carry any price,
+   lowest first, thinned evenly to PLAN.keep. null when the chain has none or the spot is unknown. Pure. */
+export function planFrom(ch: Chain | null, spot: number): Plan | null {
+  if (!ch || !(spot > 0)) return null;
+  const all = ch.calls.filter((c) => c.k >= spot * PLAN.lo && c.k <= spot * PLAN.hi && (c.bid > 0 || c.ask > 0 || c.last > 0)).sort((x, y) => x.k - y.k);
+  if (!all.length) return null;
+  const step = Math.ceil(all.length / PLAN.keep);
+  const kept = step > 1 ? all.filter((_, i) => i % step === 0) : all;
+  return { e: ch.exp, d: ch.days, c: kept.map((c): PlanRow => [c.k, c.bid, c.ask, c.last, c.oi]) };
 }
 
 // ── the readings ─────────────────────────────────────────────────────────────
@@ -273,7 +319,7 @@ export function readings(chains: Chain[], spot: number): Read {
    the first session the feed read the stock — what the options lean's record (tools/options-lean-measure.mjs) relies on
    to count a short ring's head (Codex P2, PR #395; v1 trimmed a missed stock's ring to HIST_KEEP − 1). */
 // deno-lint-ignore no-explicit-any
-export function rowFor(target: string, parsed: Parsed, chains: Chain[], prev: any): Record<string, unknown> {
+export function rowFor(target: string, parsed: Parsed, chains: Chain[], prev: any, planChain: Chain | null = null): Record<string, unknown> {
   const kept: HistRow[] = (Array.isArray(prev?.hist) ? prev.hist : [])
     .filter((h: unknown) => Array.isArray(h) && ISO_RE.test(String(h[0])) && String(h[0]) !== target);
   if (parsed.at !== target) return { last: target, missed: true, at: parsed.at, hist: kept.slice(-HIST_KEEP) };
@@ -282,7 +328,9 @@ export function rowFor(target: string, parsed: Parsed, chains: Chain[], prev: an
   const vol = read.cv + read.pv;
   const u = unusualSums(read.un);
   hist.push([target, read.cv > 0 ? r4(read.pv / read.cv) : null, read.iv, vol, read.skew, u.uc, u.up, u.uca, u.upa]);
-  return { last: target, spot: parsed.spot, at: parsed.at, read, hist };
+  /* v3: the plan's calls and the next earnings date ride beside the readings, never inside them */
+  const plan = planFrom(planChain, parsed.spot);
+  return { last: target, spot: parsed.spot, at: parsed.at, read, hist, ...(plan ? { plan } : {}), ...(parsed.er ? { er: parsed.er } : {}) };
 }
 /* Only the sessions up to `target`: a chart asked for during the next session carries that session's partial bar, and the
    body says its readings are the close of `target` (Codex P2, PR #391). */
@@ -429,6 +477,7 @@ async function fetchOne(sym: string, target: string, auth: () => Promise<Auth | 
   if (first === null) return null;
   if (first === 'none' || !first.expiries.length || !first.chain) return { key: ROW_PREFIX + sym, payload: { last: '', err: 'no options', hist: Array.isArray(prev?.hist) ? prev.hist : [] } };
   const chains: Chain[] = [first.chain];
+  let planChain: Chain | null = null;
   if (first.at === target) {   // a chain that has rolled to the next session is MISSED whatever its other expiries say
     const firstEpoch = first.expiries.find((e) => expiryDate(e) === first.chain!.exp) ?? null;
     for (const e of pickExpiries(first.expiries, firstEpoch, target)) {
@@ -436,8 +485,16 @@ async function fetchOne(sym: string, target: string, auth: () => Promise<Auth | 
       if (more === null) return null;                       // every chosen expiry is part of the answer: ask again
       if (more !== 'none' && more.chain) chains.push(more.chain);
     }
+    /* the plan's expiry (v3): one more request, unless the stock's nearest expiry is already that far out */
+    const pe = pickPlanExpiry(first.expiries, target);
+    if (pe !== null && pe === firstEpoch) planChain = first.chain;
+    else if (pe !== null) {
+      const far = await getChain(sym, target, a, pe);
+      if (far === null) return null;
+      if (far !== 'none' && far.chain) planChain = far.chain;
+    }
   }
-  return { key: ROW_PREFIX + sym, payload: rowFor(target, first, chains, prev) };
+  return { key: ROW_PREFIX + sym, payload: rowFor(target, first, chains, prev, planChain) };
 }
 export function isIn(p: { at: number; last: string | null } | undefined, target: string): boolean {
   if (!p) return false;
@@ -502,9 +559,10 @@ export function buildPayload(target: string, syms: string[], rows: Map<string, a
     if (p.missed) { missed++; stocks.push({ s, missed: true, hist }); continue; }
     if (!p.read || typeof p.read !== 'object') continue;
     n++;
-    stocks.push({ s, spot: p.spot, read: p.read, hist });
+    /* `plan` and `er` are v3's (ruling P); a row a v2 sweep stored has neither and the page reads that as "not gathered" */
+    stocks.push({ s, spot: p.spot, read: p.read, hist, ...(p.plan ? { plan: p.plan } : {}), ...(Array.isArray(p.er) ? { er: p.er } : {}) });
   }
-  return { ok: true, v: 1, asOf: target, built, n, missed, stocks, idx: idx || {} };
+  return { ok: true, v: 2, asOf: target, built, n, missed, stocks, idx: idx || {} };
 }
 async function gzip(text: string): Promise<Uint8Array> {
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));

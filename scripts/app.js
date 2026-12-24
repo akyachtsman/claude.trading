@@ -11255,6 +11255,10 @@ function lyOptPaint() {
   const body = document.getElementById('layersDetailBody'), cur = lyDetailSt && lyData && lyData.stocks.includes(lyDetailSt);
   const old = body && cur ? body.querySelector('.ly-options') : null;
   if (old) old.replaceWith(lyOptionsBlock(lyDetailSt));
+  const plan = body && cur ? body.querySelector('.ly-plan') : null;   /* the Options plan reads the same body (ruling P) */
+  if (plan) plan.replaceWith(lyPlanBlock(lyDetailSt.sym, layersOptionsOne(lyData, lyOpt, lyDetailSt)));
+  const back = document.getElementById('layersDetailBackdrop');
+  if (lyDetailFund && lyData && lyOpt && back && !back.hidden && !lyDetailSt) { const top = body.scrollTop; lyFundFill(lyDetailFund); body.scrollTop = top; }
   const why = body && cur ? body.querySelector('.ly-why') : null;   /* the Why block's options rows read the same body */
   if (why) why.replaceWith(lyWhyBlock(lyDetailSt));
 }
@@ -11277,10 +11281,74 @@ function lyOptRow(b, label, value, note) {
   if (note) row.appendChild(el('span', 'ly-optnote', note));
   b.appendChild(row);
 }
-function lyOptionsBlock(st) {
+/* The card's Options plan (owner ruling P): whether a new call passes the rules today and, when the chain names one,
+   the contract, what one costs, the line as two prices, what a 5% fall costs it and the last day to hold. `sym` is the
+   stock's or the fund's ticker, `x` its { row, plan, check } (layersOptionsOne). The numbers are the feed's closing
+   quotes; the trade's own line is set from the price paid when it is opened (simLineFor). */
+function lyPlanBlock(sym, x) {
+  const b = el('div', 'ly-block ly-plan'), P = LAYERS_RULES.optionsPlan, plan = x.plan, ck = x.check;
+  b.dataset.pass = String(!!ck.pass);
+  const h = el('div', 'ly-layer-h');
+  h.append(el('h3', null, 'Options plan'), el('span', 'ly-muted', 'The options rules, for paper trading'));
+  b.appendChild(h);
+  const state = lyOptState();
+  if (state) { b.appendChild(el('p', 'ly-muted ly-optstate', 'No options readings: ' + state + '.')); return b; }
+  const gate = ck.checks.gate;
+  b.appendChild(el('p', 'ly-planv', ck.pass ? 'Passes the options rules today' + (gate ? ': ' + gate.text + '.' : '.')
+    : (ck.fund || (gate && gate.ok) ? 'Held back today: ' : 'Not on the options list: ') + ck.fails.map(f => f.text).join('; ') + '.'));
+  if (plan.ok) {
+    lyOptRow(b, 'Contract', lyOplStrike(plan.strike) + ' call, ' + lyDay(plan.exp), plan.days + ' days out'
+      + (plan.steps ? ' · ' + plan.steps + ' strike' + (plan.steps === 1 ? '' : 's') + ' under the one nearest ' + Math.round(P.below * 100) + '% below the price, so that a ' + Math.round(P.fall * 100) + '% fall costs it no more than ' + P.cost[1] + '%'
+        : ' · the strike nearest ' + Math.round(P.below * 100) + '% below the price'));
+    lyOptRow(b, 'One contract', lyOplMoney(plan.cost), 'the mid of ' + fmtUsd(plan.bid) + ' bid and ' + fmtUsd(plan.ask) + ' ask, × 100 shares · open interest ' + lyOptK(plan.oi)
+      + ' · put in ' + P.stake + '× the loss you accept: the line stops this one near ' + lyOplMoney(plan.cost * P.optLine));
+    lyOptRow(b, 'The line', 'stock ' + fmtUsd(plan.stockLine) + ' or option ' + fmtUsd(plan.optLine), 'sell at whichever comes first: ' + sym + ' ' + Math.round(P.fall * 100) + '% under ' + fmtUsd(plan.spot)
+      + ', or the option at half its price. If the stock opens under its line, sell at the open.');
+    lyOptRow(b, 'A ' + Math.round(P.fall * 100) + '% fall costs', plan.fallCost == null ? '—' : Math.round(plan.fallCost) + '%',
+      plan.fallCost == null ? 'the chain has no strike high enough to read it' : 'of this call, read off its own chain'
+        + (plan.fallCost > P.cost[1] ? ' · over ' + P.cost[1] + '%: the option\'s line comes before the stock\'s' : plan.fallCost < P.cost[0] ? ' · under ' + P.cost[0] + '%: the stock\'s line comes first' : ' · the two lines sit close together'));
+    lyOptRow(b, 'Last day to hold', lyDay(ck.lastDay), 'the ' + P.clock + 'st session after a purchase on ' + lyDay(ck.buyDay));
+  }
+  if (ck.checks.earn) lyOptRow(b, 'Earnings', ck.checks.earn.ok ? 'clear' : 'held', ck.checks.earn.text.replace(/\d{4}-\d{2}-\d{2}/g, d => lyDay(d)));
+  if (ck.checks.spread) lyOptRow(b, 'Bid/ask gap', plan.spread.toFixed(1) + '%', ck.checks.spread.ok ? 'under ' + P.spreadMax + '% of the option\'s price' : P.spreadMax + '% or more of the option\'s price: too wide to trade well');
+  if (!plan.ok) lyOptRow(b, 'Contract', 'none', ck.checks.contract.text);
+  lyOptRow(b, 'Weather', lyData && ck.checks.weather ? (layersWeatherLight(lyData).word || 'not read') : '—', ck.checks.weather.text);
+  if (plan.ok && simOn()) {
+    const occ = simOcc(sym, plan.exp, 'C', plan.strike);
+    if (occ) { const sb = el('button', 'ly-btn ly-plansim', 'Simulate this call'); sb.type = 'button'; sb.dataset.occ = occ; b.appendChild(sb); }
+  }
+  b.appendChild(el('p', 'ly-muted', 'Closing quotes of ' + lyDay(lyOpt.asOf) + (lyOpt.source === 'demo' ? ' (demo: made-up numbers)' : '')
+    + '. The line and the clock of a trade are set from the price actually paid. Paper trade first: the past option prices behind these rules were modelled, not measured.'));
+  return b;
+}
+/* A fund's card (SPY, QQQ): the same dialog as a stock's, with the two blocks a fund has — its Options plan and the
+   options market's readings — and no ladder, since a fund is not scored. */
+let lyDetailFund = null;
+function lyFundFill(sym) {
+  const body = document.getElementById('layersDetailBody'), x = layersOptionsOne(lyData, lyOpt, null, sym);
+  const name = (LAYERS_RULES.optionsPlan.funds.find(f => f[0] === sym) || [sym, ''])[1];
+  document.getElementById('layersDetailTitle').textContent = sym;
+  document.getElementById('layersDetailName').textContent = name;
+  const simBtn = document.getElementById('layersSimBtn');
+  if (simBtn) { simBtn.dataset.sym = sym; simBtn.hidden = !simOn(); }
+  body.textContent = '';
+  const meta = el('div', 'ly-meta');
+  meta.append(el('p', null, 'Index fund · not scored: it has no tier, no earnings report and no sector'),
+    el('p', 'ly-num', x.row && Number.isFinite(x.row.spot) ? fmtUsd(x.row.spot) + ' at the close of ' + lyDay(lyOpt.asOf) : 'No price read'));
+  body.append(meta, lyPlanBlock(sym, x), lyOptionsBlock({ sym }, true));
+}
+function openLayersFund(sym, opener) {
+  const back = document.getElementById('layersDetailBackdrop'), body = document.getElementById('layersDetailBody');
+  if (!back || !body || !lyData || !lyOpt) return;
+  lyDetailSt = null; lyDetailFund = sym;
+  lyFundFill(sym);
+  openModal(back, { initialFocus: document.getElementById('layersDetailClose'), restoreFocusTo: opener && opener.isConnected ? opener : null });
+  body.scrollTop = 0;
+}
+function lyOptionsBlock(st, fund) {
   const b = el('div', 'ly-block ly-options');
   const h = el('div', 'ly-layer-h');
-  h.append(el('h3', null, 'Options market'), el('span', 'ly-muted', 'Readings; the points they would add are in Why above, in shadow'));
+  h.append(el('h3', null, 'Options market'), el('span', 'ly-muted', fund ? 'Readings of the fund\'s own chain; a fund is not scored' : 'Readings; the points they would add are in Why above, in shadow'));
   b.appendChild(h);
   const note = t => { b.appendChild(el('p', 'ly-muted ly-optstate', t)); return b; };
   const state = lyOptState();
@@ -11431,7 +11499,6 @@ const LY_SEC_ABBR = { 'Information Technology': 'Tech', 'Communication Services'
   'Utilities': 'Util', 'Real Estate': 'RE', 'Materials': 'Mat' };
 const lySecAbbr = i => { const n = lyData.sectors[i].name; return LY_SEC_ABBR[n] || n.slice(0, 7); };
 /* The options readings of a stock at the close showing, or null (no feed, missed, not gathered). */
-function lyOptRead(st) { return lyOpt && lyOpt.stocks ? layersOptionsRead(lyOpt.stocks.get(st.sym), lyOpt.asOf) : null; }
 const lyKind = () => (lyState.kind === 'options' && lyOpt ? 'options' : 'stocks');
 
 /* ── the head: the horizon switch, Stocks / Options, the watchlist picker, the weights line ── */
@@ -11448,7 +11515,7 @@ function renderLayersControls() {
     if (b.dataset.kind === 'options') {
       const why = lyOptState();
       b.disabled = !!why;
-      b.title = why ? 'No options readings: ' + why : 'Each pick with its expected move and options flow';
+      b.title = why ? 'No options readings: ' + why : 'The options rules: the two index funds and the stocks that pass, each with its call and its line';
     }
   });
   const wl = document.getElementById('layersWl');
@@ -11477,6 +11544,11 @@ function renderLayersControls() {
 }
 /* What the horizon weighs and what its Likely tiers have done (ruling K's measured record), in one line. */
 function lyCalText() {
+  if (lyKind() === 'options') {   /* ruling P: the Options side reads its own rules, whatever horizon is showing */
+    const P = LAYERS_RULES.optionsPlan;
+    return 'Options rules, for paper trading: a call ' + P.expiry.min + ' to ' + P.expiry.max + ' days out, struck about ' + Math.round(P.below * 100) + '% under the price. Sell when the option is down '
+      + Math.round(P.optLine * 100) + '% or the stock ' + Math.round(P.fall * 100) + '%, whichever comes first, and by the ' + P.clock + 'st session. No new call in greed weather; never a put. The list reads the 1-month tier whatever horizon is showing.';
+  }
   const h = lyState.h, w = lyWeights(h), M = LAYERS_RULES.horizons;
   let t = 'At ' + lyHzName(h) + ' the score weighs the stock ' + lyWPct(w.stock) + ', its sector ' + lyWPct(w.sector) + ' and the market ' + lyWPct(w.macro);
   t += w.options ? ' and the options market ' + lyWPct(w.options) + '.' : '; the options market\'s ' + M.layers[h].options + '% is in shadow, spread over them until its record is in.';
@@ -11490,30 +11562,19 @@ function lyCalText() {
 /* ── the Picks deck ── */
 const LY_PICK_ROWS = 6;   /* rows shown a tier before "N more" */
 function lyPickRow(st, h, L) {
-  const b = el('button', 'ly-tile'), kind = lyKind();
+  const b = el('button', 'ly-tile');
   b.type = 'button'; b.dataset.sym = st.sym;
   const x = st.hz && st.hz[h];
   b.setAttribute('aria-label', st.sym + ', ' + st.name + ', ' + (x ? lyTierWord(x.tier) + ' at ' + lyHzName(h) + ', score ' + lyHzNum(x.score) : '') + '. Opens the stock card.');
   const who = el('span', 'ly-who');
   who.append(el('span', 'ly-tk', st.sym), el('span', 'ly-nm', st.name));
   const px = el('span', 'ly-px');
-  const o = kind === 'options' ? lyOptRead(st) : null;
-  if (kind === 'options') {
-    px.append(el('span', 'ly-num', fmtUsd(st.px)), el('span', 'ly-mv', o && o.move != null ? '±' + o.move.toFixed(1) + '% by ' + lyShortDay(o.moveExp) : o ? 'no straddle read' : 'no options read'));
-  } else {
-    const c = el('span', 'ly-num ly-chg' + (st.chg > 0 ? ' ly-p--buy' : st.chg < 0 ? ' ly-p--sell' : ''), fmtPct(st.chg));
-    px.append(el('span', 'ly-num', fmtUsd(st.px)), c);
-  }
+  const c = el('span', 'ly-num ly-chg' + (st.chg > 0 ? ' ly-p--buy' : st.chg < 0 ? ' ly-p--sell' : ''), fmtPct(st.chg));
+  px.append(el('span', 'ly-num', fmtUsd(st.px)), c);
   const chips = el('span', 'ly-chips');
   const add = (cls, text, title) => { const c = el('span', 'ly-chip' + (cls ? ' ly-chip--' + cls : ''), text); if (title) c.title = title; chips.appendChild(c); };
   if (st.sig.length) { const g = st.sig[st.sig.length - 1]; add('rule', g[0] + ' · ' + lyShortDay(g[1]), st.sig.map(s => s[0] + ' fired ' + lyDay(s[1])).join('; ')); }
-  const n = kind === 'options' ? 2 : 3;
-  for (const c of layersPickChips(st, lyData, h, n + 1).filter(c => c.k !== 'rule').slice(0, n)) add(c.pts > 0 ? 'buy' : 'sell', c.word + ' · ' + c.short, c.word + ': ' + lyHzPts(c.pts) + ' pts toward the ' + lyHzName(h) + ' score');
-  if (kind === 'options' && o) {
-    if (o.cv > 0 || o.pv > 0) add('opt', !(o.pv > 0) ? 'Calls only' : !(o.cv > 0) ? 'Puts only' : o.pv > o.cv ? 'Puts ' + (o.pv / o.cv).toFixed(1) + '× calls' : 'Calls ' + (o.cv / o.pv).toFixed(1) + '× puts', 'Calls traded ' + lyOptK(o.cv) + ', puts ' + lyOptK(o.pv) + (o.pc != null ? ' · put/call ' + o.pc.toFixed(2) : '') + (o.pc10 != null ? ' · ten-session average ' + o.pc10.toFixed(2) : ''));
-    if (o.un.length) add('opt', o.un.length + ' unusual strike' + (o.un.length === 1 ? '' : 's'), o.un.map(u => (u.t === 'C' ? 'CALL ' : 'PUT ') + u.k + ' ' + lyDay(u.e)).join('; '));
-    if (o.iv != null && o.ivPct != null) add('opt', 'IV ' + lyOptPct(o.iv) + (o.ivPct >= 75 ? ', dear' : o.ivPct <= 25 ? ', cheap' : ''), 'At-the-money implied volatility, ' + o.ivPct + 'th percentile of its last ' + o.days + ' sessions');
-  }
+  for (const c of layersPickChips(st, lyData, h, 4).filter(c => c.k !== 'rule').slice(0, 3)) add(c.pts > 0 ? 'buy' : 'sell', c.word + ' · ' + c.short, c.word + ': ' + lyHzPts(c.pts) + ' pts toward the ' + lyHzName(h) + ' score');
   const on = lyOnLists(st, L);
   if (on.length) b.title = 'On your ' + on.join(', ') + ' list' + (on.length > 1 ? 's' : '');
   b.append(who, px, chips);
@@ -11553,7 +11614,91 @@ function lyPickColumn(side, picks, h, L, full) {
   }
   return col;
 }
+/* ── the Options side (owner ruling P, 2026-12-24, "Build it, funds and stocks"; rules file section 4): the two index
+   funds on top, then only the stocks that pass the options rules, each with the call the rules name, what one costs and
+   the line as two prices; the stocks another step holds back are counted by that step and listed on request. In greed
+   weather the list says no new call. A row opens the stock's card (its Options plan block) or the fund's. ── */
+const lyOplMoney = v => (Number.isFinite(v) ? '$' + Math.round(v).toLocaleString('en-US') : '—');
+const lyOplStrike = k => '$' + (+Number(k).toFixed(2));
+const lyOplHeldWords = { weather: 'greed weather', earn: 'earnings inside the hold or no date', contract: 'no contract to name', spread: 'a bid/ask gap of 5% or more', gate: 'not Likely up or oversold' };
+function lyOplRow(x) {
+  const b = el('button', 'ly-tile ly-opl'), st = x.st || null, sym = st ? st.sym : x.sym, plan = x.plan, ck = x.check;
+  b.type = 'button';
+  if (st) b.dataset.sym = sym; else b.dataset.fund = sym;
+  b.dataset.pass = String(!!ck.pass);
+  const who = el('span', 'ly-who');
+  who.append(el('span', 'ly-tk', sym), el('span', 'ly-nm', st ? st.name : x.name));
+  const px = el('span', 'ly-px'), spot = st ? st.px : x.row && x.row.spot;
+  px.append(el('span', 'ly-num', Number.isFinite(spot) ? fmtUsd(spot) : '—'), el('span', 'ly-mv', plan.ok ? lyOplStrike(plan.strike) + ' call · ' + lyShortDay(plan.exp) : 'no contract'));
+  const chips = el('span', 'ly-chips');
+  const add = (cls, text, title) => { const c = el('span', 'ly-chip' + (cls ? ' ly-chip--' + cls : ''), text); if (title) c.title = title; chips.appendChild(c); };
+  if (st && ck.checks.gate.ok) add('buy', ck.checks.gate.likely ? 'Likely up 1M' + (ck.checks.gate.low ? ' · %K ' + Math.round(st.k) : '') : '%K ' + (Math.round(st.k * 10) / 10), ck.checks.gate.text);
+  if (plan.ok) {
+    add('opt', 'One contract ' + lyOplMoney(plan.cost), 'The mid of ' + fmtUsd(plan.bid) + ' bid and ' + fmtUsd(plan.ask) + ' ask, × 100 shares');
+    add('opt', 'Line ' + fmtUsd(plan.stockLine) + ' or option ' + fmtUsd(plan.optLine), 'Sell when the stock is 5% under its price or the option is at half its price, whichever comes first');
+    if (plan.fallCost != null) add('opt', '5% fall costs ' + Math.round(plan.fallCost) + '%', 'What a 5% fall in the stock takes off this call, read off its own chain');
+  }
+  for (const f of ck.fails) add('rule', 'Held: ' + f.text, 'This step of the options rules holds it back');
+  b.setAttribute('aria-label', sym + ', ' + (st ? st.name : x.name) + ', ' + (plan.ok ? lyOplStrike(plan.strike) + ' call expiring ' + lyDay(plan.exp) + ', one contract ' + lyOplMoney(plan.cost) : 'no contract')
+    + (ck.pass ? ', passes the options rules' : ', held back: ' + ck.fails.map(f => f.text).join('; ')) + '. Opens the card.');
+  b.append(who, px, chips);
+  return b;
+}
+function renderLayersOptionsList(grid) {
+  const L = lyLists(), O = layersOptionsList(lyData, lyOpt), P = LAYERS_RULES.optionsPlan, state = O.light.state;
+  const keep = l => l.filter(x => lyPasses(x.st, L));
+  const pass = keep(O.pass), held = keep(O.held), full = !lyFiltered();
+  grid.textContent = '';
+  const box = el('div', 'ly-oplist');
+  box.dataset.weather = state || 'unread';
+  const ban = el('p', 'ly-oplban' + (state === 'greed' ? ' is-greed' : ''),
+    state === 'greed' ? 'Greed weather: no new call today. The contracts below are what the rules would name, for reference.'
+      : state === 'fear' ? 'Fear weather: the rules go on. Buy in two or three parts over several days; each part is its own trade with its own line.'
+      : state === 'ordinary' ? 'Ordinary weather: the rules go on.' : 'The weather could not be read today (' + (O.light.why || 'no reading') + '), so the greed rule is not checked.');
+  box.appendChild(ban);
+  if (!O.gathered) box.appendChild(el('p', 'ly-oplban is-wait', 'The options feed does not gather the 2 to 3 month chain or the earnings dates yet, so no contract can be named. The feed change waits on its deploy.'));
+  const fh = el('h3', 'ly-colh', 'Index funds');
+  fh.appendChild(el('span', 'ly-muted', ' · the default'));
+  box.appendChild(fh);
+  O.funds.forEach(f => box.appendChild(lyOplRow(f)));
+  const sh = el('h3', 'ly-colh', 'Stocks that pass');
+  sh.appendChild(el('span', 'ly-muted', ' · ' + pass.length + (full ? '' : ' of ' + O.pass.length) + ' · Likely up at 1 month or 13-week %K ' + P.gate.kMax + ' or less, no earnings before ' + lyShortDay(O.lastDay) + ', bid/ask gap under ' + P.spreadMax + '%'));
+  box.appendChild(sh);
+  const moreP = !!lyState.more['opl:pass'];
+  pass.forEach((x, i) => { if (moreP || i < LY_PICK_ROWS) box.appendChild(lyOplRow(x)); });
+  if (!pass.length) box.appendChild(el('p', 'ly-muted ly-none', state === 'greed' ? 'No new call in greed weather.' : full ? 'No stock passes the options rules today.' : 'None of the filtered stocks passes the options rules.'));
+  if (!moreP && pass.length > LY_PICK_ROWS) { const m = el('button', 'ly-link ly-oplmore', (pass.length - LY_PICK_ROWS) + ' more ▸'); m.type = 'button'; m.dataset.more = 'opl:pass'; box.appendChild(m); }
+  if (held.length) {
+    const by = {};
+    held.forEach(x => { const k = x.check.fails[0].k; by[k] = (by[k] || 0) + 1; });
+    const hh = el('h3', 'ly-colh ly-oplheldh', 'Held back');
+    hh.appendChild(el('span', 'ly-muted', ' · ' + held.length + ' · ' + Object.entries(by).map(([k, n]) => n + ' ' + lyOplHeldWords[k]).join(', ')));
+    box.appendChild(hh);
+    if (lyState.more['opl:held']) held.forEach(x => box.appendChild(lyOplRow(x)));
+    else { const m = el('button', 'ly-link ly-oplmore', 'Show them ▸'); m.type = 'button'; m.dataset.more = 'opl:held'; box.appendChild(m); }
+  }
+  /* a search reaches any stock: one that is not on the list shows why (the gate), and opens its card like the rest */
+  const q = lyState.q.trim();
+  if (q) {
+    const on = new Set([...pass, ...held].map(x => x.st.sym));
+    const others = lyData.stocks.filter(s => !on.has(s.sym) && lyPasses(s, L)).sort((a, b) => (a.sym.toLowerCase().startsWith(q.toLowerCase()) ? 0 : 1) - (b.sym.toLowerCase().startsWith(q.toLowerCase()) ? 0 : 1) || (a.sym < b.sym ? -1 : 1));
+    if (others.length) {
+      box.appendChild(el('h3', 'ly-colh', 'Other matches · not on the options list'));
+      others.slice(0, 12).forEach(st => box.appendChild(lyOplRow(Object.assign({ st }, layersOptionsOne(lyData, lyOpt, st)))));
+      if (others.length > 12) box.appendChild(el('p', 'ly-muted ly-none', (others.length - 12) + ' more match: type more of the name.'));
+    }
+  }
+  grid.appendChild(box);
+  const cnt = document.getElementById('layersCount');
+  if (cnt) {
+    cnt.textContent = O.funds.length + ' funds · ' + (full ? O.pass.length : pass.length + ' of ' + O.pass.length) + ' stocks pass · ' + O.held.length + ' held back';
+    cnt.title = 'The options rules on the close of ' + lyDay(O.asOf) + ': bought ' + lyDay(O.buyDay) + ', the last day to hold would be ' + lyDay(O.lastDay);
+  }
+  const clr = document.getElementById('layersClear');
+  if (clr) clr.classList.toggle('is-off', !lyFiltered());
+}
 function renderLayersPicks(grid) {
+  if (lyKind() === 'options') { renderLayersOptionsList(grid); return; }
   const h = lyState.h, L = lyLists(), all = layersPicks(lyData, h);
   const keep = l => l.filter(s => lyPasses(s, L));
   const picks = { up: { likely: keep(all.up.likely), lean: keep(all.up.lean) }, down: { likely: keep(all.down.likely), lean: keep(all.down.lean) } };
@@ -12022,7 +12167,7 @@ function lyTipSignal(sym, d, rule, side) {
 function lyTipSim(t) {
   const tip = lyTipEl(); if (!tip || !t) return;
   tip.textContent = '';
-  const p = simParsed(t), s = t.snap, st = lyData ? lyStock(p.under) : null, now = st ? simSnapshot(p.under) : null;
+  const p = simParsed(t), s = simSnapOf(t), st = lyData ? lyStock(p.under) : null, now = st ? simSnapshot(p.under) : null;
   const h = el('div', 'ly-tip-h');
   h.append(el('span', null, p.under + (p.kind === 'option' ? ' ' + simContractLabel(p) : '') + ' · ' + (t.side === 'sell' ? 'SELL ' : 'BUY ') + t.qty),
     el('span', 'ly-tp', 'opened ' + ((askWhen(t.openedAt) || {}).t || '—')));
@@ -12090,7 +12235,16 @@ function wireLayers() {
   sec.addEventListener('click', ev => {
     const t = ev.target;
     const open = t.closest('.ly-tile');
-    if (open) { lyHideTip(); openLayersDetail(lyStock(open.dataset.sym), open); return; }
+    if (open) { lyHideTip(); if (open.dataset.fund) openLayersFund(open.dataset.fund, open); else openLayersDetail(lyStock(open.dataset.sym), open); return; }
+    const oplMore = t.closest('.ly-oplmore');
+    if (oplMore) {
+      lyState.more[oplMore.dataset.more] = true;
+      const at = oplMore.previousElementSibling;
+      renderLayers();
+      const rows = [...document.querySelectorAll('#layersGrid .ly-opl')], nb = oplMore.dataset.more === 'opl:pass' ? rows.filter(r => r.dataset.sym && r.dataset.pass === 'true')[LY_PICK_ROWS] : rows.find(r => r.dataset.sym && r.dataset.pass === 'false');
+      if (nb) nb.focus({ preventScroll: true }); else if (at && at.isConnected) at.focus({ preventScroll: true });
+      return;
+    }
     const more = t.closest('.ly-more');
     if (more) {
       lyState.more[more.dataset.side + ':' + lyState.h] = true;
@@ -12144,7 +12298,7 @@ function wireLayers() {
     q.addEventListener('keydown', ev => {
       if (ev.key !== 'Enter' || !lyState.q.trim()) return;
       ev.preventDefault();
-      const first = document.querySelector('#layersGrid .ly-tile');
+      const first = document.querySelector('#layersGrid .ly-tile[data-sym]');
       if (first) openLayersDetail(lyStock(first.dataset.sym), q);
     });
   }
@@ -12168,6 +12322,8 @@ function wireLayers() {
       return true;
     }, '.ly-ln[data-k]');
     dlg.addEventListener('click', ev => {
+      const sim = ev.target.closest('.ly-plansim');
+      if (sim) { closeModal(document.getElementById('layersDetailBackdrop')); openSimTrade(sim.dataset.occ, document.getElementById('simAddBtn'), 'Options plan (ruling P)'); return; }
       const lad = ev.target.closest('.ly-lad[data-h]');
       if (!lad || !lyDetailSt) return;
       lyState.cardH = lad.dataset.h;
@@ -12546,7 +12702,7 @@ function lyCardPaintH() {
 function openLayersDetail(st, opener) {
   const back = document.getElementById('layersDetailBackdrop'), body = document.getElementById('layersDetailBody');
   if (!st || !back || !body) return;
-  lyDetailSt = st;   /* a measurement landing while the card is open repaints its ladder */
+  lyDetailSt = st; lyDetailFund = null;   /* a measurement landing while the card is open repaints its ladder */
   lyState.cardH = lyState.h;
   lyMeasureWanted();
   const charts = lyCardFill(st);
@@ -12584,6 +12740,7 @@ function lyCardFill(st) {
   body.appendChild(meta);
   body.appendChild(lyLadder(st));
   body.appendChild(lyWhyBlock(st));
+  body.appendChild(lyPlanBlock(st.sym, layersOptionsOne(lyData, lyOpt, st)));   /* ruling P: the options rules for this stock */
   body.appendChild(lyOptionsBlock(st));
   /* today's BUY and SELL scores (rules v21, the verdict a simulated trade records in its snapshot) */
   const vb = el('div', 'ly-block ly-verdict');
@@ -12699,6 +12856,20 @@ const simSignedMoney = v => (v == null || !Number.isFinite(v) ? '—' : (v >= 0 
 const simPx = v => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(v < 1 ? 3 : 2));
 const simTone = v => (v == null || !Number.isFinite(v) || v === 0 ? '' : v > 0 ? 'sim-up' : 'sim-down');
 const simParsed = tr => simParseSym(tr.sym) || { kind: 'stock', sym: tr.sym, under: tr.sym, mult: 1 };
+/* A trade's snapshot holds two things: the Strategies Chart readings of its stock when it was opened (absent for a
+   ticker the chart does not score, a fund among them) and, for a bought call, its line and clock (owner ruling P). */
+const simSnapOf = t => (t && t.snap && t.snap.asOf ? t.snap : null);
+const simLineOf = t => (t && t.snap && t.snap.line && t.snap.line.v === 1 ? t.snap.line : null);
+/* Where the trade stands against its line and its clock (simLineStatus): an open trade as of today on the prices the
+   panel holds; a closed one as of the day it closed, on its exit price and the bars up to that day. */
+function simLineState(t) {
+  const line = simLineOf(t);
+  if (!line || !t.openedAt) return null;
+  const p = simParsed(t), oq = simQuotes.get(t.sym) || {}, uq = simQuotes.get(p.under) || {};
+  const openedDay = simNyDay(new Date(t.openedAt));
+  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series }, und: { series: uq.series } });
+  return simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq });
+}
 
 /* The Strategies Chart readings of a stock at this moment, as a plain object stored with the trade (an option takes
    its UNDERLYING's readings). null when the stock is not on the chart (not scored today, or the chart has no data). */
@@ -12784,7 +12955,8 @@ function simDemoTrades() {
   const occ = simOcc(c.st.sym, exp, 'C', Math.round(c.px / 5) * 5);
   if (occ) {
     const ser = simDemoOptionSeries(simParseSym(occ), c.st.bars);
-    out.push({ id: 'd3', sym: occ, side: 'buy', qty: 2, mult: 100, entry: simCloseOn(ser, c.day), note: 'Call on a rule 3 BUY signal', openedAt: at(c.day), snap: simSnapshot(c.st.sym), closedAt: null, exit: null, exitSnap: null });
+    const entry = simCloseOn(ser, c.day), line = simLineFor(entry, c.px, c.day);   /* a bought call carries its line (ruling P) */
+    out.push({ id: 'd3', sym: occ, side: 'buy', qty: 2, mult: 100, entry, note: 'Call on a rule 3 BUY signal', openedAt: at(c.day), snap: Object.assign({}, simSnapshot(c.st.sym) || {}, line ? { line } : {}), closedAt: null, exit: null, exitSnap: null });
   }
   const dEnd = d.st.bars.t[d.st.bars.t.length - 12];
   out.push({ id: 'd4', sym: d.st.sym, side: 'buy', qty: 30, mult: 1, entry: d.px, note: 'Closed early', openedAt: at(d.day), snap: simSnapshot(d.st.sym),
@@ -12797,6 +12969,15 @@ function simDemoTrades() {
 function simDemoQuote(sym) {
   const p = simParseSym(sym);
   const st = p && lyData ? lyStock(p.under) : null;
+  /* the demo's options body carries the funds and a plan chain a stock (ruling P): a contract of that chain is priced
+     off it, so the form shows the price the Options plan named, and a fund has a price at all */
+  const row = p && lyOpt && lyOpt.source === 'demo' ? lyOpt.stocks.get(p.under) : null;
+  const leg = row && row.plan && p.kind === 'option' && p.right === 'C' && p.exp === row.plan.e ? row.plan.c.find(c => c.k === p.strike) : null;
+  if (leg) {
+    const series = st ? simDemoOptionSeries(p, st.bars) : null, mid = Math.round((leg.b + leg.a) / 2 * 100) / 100;
+    return { price: mid, prev: mid, bid: leg.b, ask: leg.a, series, at: Date.now(), err: '' };
+  }
+  if (!st && row && p.kind === 'stock' && Number.isFinite(row.spot)) return { price: row.spot, prev: row.spot, bid: NaN, ask: NaN, series: null, at: Date.now(), err: '' };
   if (!st) return { err: 'not in the demo' };
   const series = p.kind === 'option' ? simDemoOptionSeries(p, st.bars) : { t: st.bars.t, c: st.bars.c };
   const n = series.c.length, price = Number(series.c[n - 1]), prev = Number(series.c[n - 2]);
@@ -12830,10 +13011,12 @@ async function simQuote(sym, force) {
   }
 }
 async function simRefreshQuotes(force) {
-  const syms = [...new Set(simTrades.filter(t => !t.closedAt).map(t => t.sym))];
+  const syms = new Set(simTrades.filter(t => !t.closedAt).map(t => t.sym));
   /* a closed trade still needs its daily bars for the week, month and year that began before it closed */
-  for (const t of simTrades) if (t.closedAt && !simQuotes.has(t.sym)) syms.push(t.sym);
-  await Promise.all(syms.map(s => simQuote(s, force)));
+  for (const t of simTrades) if (t.closedAt && !simQuotes.has(t.sym)) syms.add(t.sym);
+  /* a call with a line (ruling P) is watched on its STOCK too: the stock's price and bars, open or closed */
+  for (const t of simTrades) if (simLineOf(t)) { const u = simParsed(t).under; if (!t.closedAt || !simQuotes.has(u)) syms.add(u); }
+  await Promise.all([...syms].map(s => simQuote(s, force)));
 }
 function simSchedule() {
   clearTimeout(simTimer);
@@ -12915,10 +13098,13 @@ function simRow(t, n) {
   const pdTxt = simPeriodLabel(simPeriod).toLowerCase() + ' ' + (pd && pd.pct != null ? fmtPct(pd.pct) : '—');
   b.append(pl, el('span', 'sim-r ' + simTone(pd && pd.pnl), t.closedAt ? 'avg ' + simPx(Number(t.entry)) : pdTxt));
   const when = askWhen(t.openedAt);
-  const s = t.snap;
+  const s = simSnapOf(t);
   const snapTxt = (when ? 'Opened ' + when.t : 'Opened —') + (s ? ' · BUY ' + s.buy + ' / SELL ' + s.sell + ' then' : ' · not on the chart then');
   const st = lyData ? lyStock(p.under) : null;
   b.appendChild(el('span', 'sim-muted sim-snapl', snapTxt + (s && st ? ', ' + st.L + ' / ' + st.S + ' now' : '')));
+  /* the line and the clock of a bought call (owner ruling P): where it stands, and loudly once either is crossed */
+  const tl = simLineOf(t), ls = tl ? simLineState(t) : null;
+  if (ls) { const ll = el('span', 'sim-linel', simLineWords(tl, ls, !!t.closedAt)); ll.dataset.state = t.closedAt ? 'closed' : ls.state; b.appendChild(ll); }
   b.setAttribute('aria-label', p.under + (p.kind === 'option' ? ' ' + simContractLabel(p) : '') + ', ' + (t.side === 'sell' ? 'sell ' : 'buy ') + t.qty
     + ', result ' + simSignedMoney(n.pnl) + (n.pct == null ? '' : ' ' + fmtPct(n.pct)) + '. Open the details.');
   if (q.err && q.price) b.title = 'The last refresh failed (' + q.err + '); this is the price read ' + Math.round((Date.now() - q.at) / 60000) + ' min ago.';
@@ -12964,10 +13150,25 @@ function openSimDetail(id, opener) {
   pt.appendChild(pb);
   const pw = el('div', 'sim-wrap'); pw.append(el('h3', null, 'How it has done'), pt);
   body.appendChild(pw);
+  /* the line and the clock (owner ruling P): what a bought call was opened with, and where it stands */
+  const line = simLineOf(t), ls = line ? simLineState(t) : null;
+  if (ls) {
+    const lw = el('div', 'sim-wrap sim-linebox'), lt = el('table', 'sim-tbl'), lb = el('tbody');
+    lw.dataset.state = t.closedAt ? 'closed' : ls.state;
+    lw.appendChild(el('h3', null, 'The line and the clock'));
+    lw.appendChild(el('p', 'sim-linenow', simLineWords(line, ls, !!t.closedAt) + '.'));
+    const lr = (a, v) => { const r = el('tr'); r.append(el('td', null, a), el('td', null, v)); lb.appendChild(r); };
+    lr('Option line', simPx(line.o) + ' (half the ' + simPx(Number(t.entry)) + ' paid)');
+    lr('Stock line', line.s == null ? 'not drawn: ' + p.under + ' had no price when the trade was opened' : simPx(line.s) + ' (5% under ' + p.under + ' at ' + simPx(line.u) + ' when opened)');
+    lr('Last day to hold', lyDay(line.last) + ' (session ' + line.n + ')');
+    lr('Rule', 'Sell at whichever line comes first, and by the last day. A stock that opens under its line is sold at the open.');
+    lt.appendChild(lb); lw.appendChild(lt);
+    body.appendChild(lw);
+  }
   /* the Strategies Chart readings: at the moment it was opened, and now */
   const rw = el('div', 'sim-wrap');
   rw.appendChild(el('h3', null, 'Strategies Chart readings: when opened and now'));
-  const s = t.snap, st = lyData ? lyStock(p.under) : null, now = st ? simSnapshot(p.under) : null;
+  const s = simSnapOf(t), st = lyData ? lyStock(p.under) : null, now = st ? simSnapshot(p.under) : null;
   if (!s && !now) rw.appendChild(el('p', 'sim-muted', p.under + ' is not on the Strategies Chart, so no readings were recorded.'));
   else {
     const rt = el('table', 'sim-tbl'), rh = el('thead'), rr = el('tr');
@@ -13028,7 +13229,21 @@ function openSimDetail(id, opener) {
 function simDetailErr(msg) { const e = document.getElementById('simDetailErr'); if (e) { e.textContent = msg; e.hidden = false; } }
 
 /* ── the open-a-trade dialog ── */
-const simForm = { kind: 'stock', side: 'buy', seq: 0 };
+const simForm = { kind: 'stock', side: 'buy', seq: 0, under: '', underPx: NaN };   /* under/underPx: the option's stock and its price, for the line */
+/* The line a bought call would carry (owner ruling P), said under the price before the trade is opened; a put or a
+   sold option carries none, and the form says so. */
+function simFormLine() {
+  const out = document.getElementById('simLineNote');
+  if (!out) return null;
+  const sym = simFormSym(), p = sym ? simParseSym(sym) : null, entry = Number(document.getElementById('simEntry').value);
+  if (!p || p.kind !== 'option') { out.hidden = true; out.textContent = ''; return null; }
+  out.hidden = false;
+  if (p.right !== 'C' || simForm.side !== 'buy') { out.textContent = 'The options rules cover bought calls only: no line or clock is kept for this trade.'; return null; }
+  const line = simLineFor(entry, simForm.under === p.under ? simForm.underPx : NaN, simNyDay(new Date()));
+  if (!line) { out.textContent = 'The line and the clock are set once the entry price is in.'; return null; }
+  out.textContent = 'Line: sell at option ' + simPx(line.o) + (line.s == null ? ' (no price for ' + p.under + ', so no stock line)' : ' or ' + p.under + ' ' + simPx(line.s)) + ', whichever comes first. Last day to hold: ' + lyDay(line.last) + '.';
+  return line;
+}
 function simFormSym() {
   if (simForm.kind === 'stock') { const p = simParseSym(document.getElementById('simSym').value); return p && p.kind === 'stock' ? p.sym : null; }
   return simOcc(document.getElementById('simUnder').value, document.getElementById('simExp').value, document.getElementById('simRight').value, document.getElementById('simStrike').value);
@@ -13055,12 +13270,14 @@ function simFormSize() {
   const qty = Number(qtyEl.value);
   if (!(entry > 0 && Number.isInteger(qty) && qty > 0)) {
     out.textContent = 'Sized to about ' + fmtUsd0(mult > 1 ? SIM_BUDGET.option : SIM_BUDGET.stock) + ' once the entry price is in.';
+    simFormLine();
     return;
   }
   out.textContent = 'Worth ' + fmtUsd0(qty * entry * mult) + ' (' + qty + (mult > 1 ? ' contract' : ' share') + (qty === 1 ? '' : 's')
     + ' × ' + simPx(entry) + (mult > 1 ? ' × 100' : '') + ')' + (qtyEl.dataset.typed ? ', your size.'
       : qty === SIM_QTY_MAX && qty * entry * mult < (mult > 1 ? SIM_BUDGET.option : SIM_BUDGET.stock) ? ', the most a simulated trade can hold.'
       : ', sized to about ' + fmtUsd0(mult > 1 ? SIM_BUDGET.option : SIM_BUDGET.stock) + '.');
+  simFormLine();
 }
 async function simFormLookup() {
   const sym = simFormSym(), out = document.getElementById('simQuote'), entry = document.getElementById('simEntry');
@@ -13068,8 +13285,12 @@ async function simFormLookup() {
   if (!sym) { out.textContent = ''; return; }
   const seq = ++simForm.seq;
   out.textContent = 'Looking up ' + sym + '…';
-  const q = await simQuote(sym, false);
+  /* an option's line is drawn on its stock too (ruling P): the stock's price is read with the contract's */
+  const p0 = simParseSym(sym);
+  const [q, uq] = await Promise.all([simQuote(sym, false), p0 && p0.kind === 'option' ? simQuote(p0.under, false) : null]);
   if (seq !== simForm.seq) return;
+  simForm.under = p0 && p0.kind === 'option' ? p0.under : ''; simForm.underPx = uq && Number.isFinite(uq.price) ? uq.price : NaN;
+  simFormLine();
   if (!Number.isFinite(q.price)) {
     const p = simParseSym(sym);
     out.textContent = 'No price for ' + sym + (p && p.kind === 'option' && DESK.mode !== 'demo' ? ' — check the contract: expiry, strike and call or put.' : '.') + ' Type the entry price yourself.';
@@ -13078,9 +13299,10 @@ async function simFormLookup() {
   out.textContent = 'Last ' + simPx(q.price) + (Number.isFinite(q.bid) && Number.isFinite(q.ask) ? ' · bid ' + simPx(q.bid) + ' · ask ' + simPx(q.ask) : '') + (DESK.mode === 'demo' ? ' (demo)' : ' (~15 min delayed)');
   if (!entry.dataset.typed) { entry.value = String(q.price); simFormSize(); }
 }
-function openSimTrade(sym, opener) {
+function openSimTrade(sym, opener, note) {
   const back = document.getElementById('simTradeBackdrop');
   if (!back || !simOn()) return;
+  simForm.under = ''; simForm.underPx = NaN;
   const p = sym ? simParseSym(sym) : null;
   simForm.kind = p && p.kind === 'option' ? 'option' : 'stock'; simForm.side = 'buy';
   document.getElementById('simTradeForm').reset();
@@ -13092,6 +13314,7 @@ function openSimTrade(sym, opener) {
     document.getElementById('simStrike').value = String(p.strike); document.getElementById('simRight').value = p.right;
   }
   document.getElementById('simQuote').textContent = '';
+  if (note) document.getElementById('simNote').value = note;
   const err = document.getElementById('simTradeErr'); err.hidden = true; err.textContent = '';
   simFormPaint();
   simFormSize();
@@ -13112,7 +13335,11 @@ async function submitSimTrade(ev) {
   if (!(entry > 0)) return say('Enter the entry price.', 'simEntry');
   const note = document.getElementById('simNote').value.trim().slice(0, 200);
   btn.disabled = true;
-  const out = await simSave({ sym, side: simForm.side, qty, mult: p.mult, entry, note, openedAt: new Date().toISOString(), snap: simSnapshot(sym), closedAt: null, exit: null, exitSnap: null });
+  /* a bought call is opened with its line and its clock (owner ruling P), kept in the snapshot beside the readings; the
+     stock's price is the one the form read with the contract (none read: the option's line and the clock alone) */
+  const line = p.kind === 'option' && p.right === 'C' && simForm.side === 'buy' ? simLineFor(entry, simForm.under === p.under ? simForm.underPx : NaN, simNyDay(new Date())) : null;
+  const readings = simSnapshot(sym), snap = line ? Object.assign({}, readings || {}, { line }) : readings;
+  const out = await simSave({ sym, side: simForm.side, qty, mult: p.mult, entry, note, openedAt: new Date().toISOString(), snap, closedAt: null, exit: null, exitSnap: null });
   btn.disabled = false;
   if (!out.ok) return say(out.error || 'The trade was not saved.');
   closeModal(document.getElementById('simTradeBackdrop'));
@@ -13153,7 +13380,7 @@ function wireSim() {
       const k = ev.target.closest('[data-kind]'), s = ev.target.closest('[data-side]');
       /* only a real switch resets the owner's typed quantity: pressing the kind already chosen changes nothing (Codex P2, PR #379) */
       if (k && k.dataset.kind !== simForm.kind) { simForm.kind = k.dataset.kind; document.getElementById('simQty').dataset.typed = ''; simFormPaint(); simFormSize(); simFormLookup(); }
-      if (s) { simForm.side = s.dataset.side; simFormPaint(); }
+      if (s) { simForm.side = s.dataset.side; simFormPaint(); simFormLine(); }
     });
     for (const id of ['simSym', 'simUnder', 'simExp', 'simStrike', 'simRight']) {
       const f = document.getElementById(id);
