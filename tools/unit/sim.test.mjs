@@ -169,6 +169,27 @@ test('simLineStatus keeps a crossing the device already saw: a recovered price d
   assert.equal(d.simLineWords(line, st('2026-12-30', { series: calm.series }, { price: 11 }, { which: 'stock', on: '2026-12-29', at: 94.5 }), true), 'Closed on day 2 of 21, after its line was crossed Dec 29 (the stock reached its $95.00 line)');
 });
 
+test('simLineStatus reads the opening day\'s close only once it is final: a close read during that session is not a crossing', () => {
+  const d = load();
+  const O = '2026-12-28', N = '2026-12-29', line = d.simLineFor(10, 100, O);   // stock line 95.00
+  const bars = rows => ({ t: rows.map(r => r[0]), o: rows.map(r => r[1]), l: rows.map(r => r[2]), c: rows.map(r => r[3]) });
+  const st = (today, und) => d.simLineStatus(line, { openedDay: O, today, und, opt: { price: 9 } });
+  // the bars were read in the morning at 94; the stock then rose to 100 and the call was bought: nothing has crossed
+  const morning = bars([[O, 96, 93, 94]]);
+  assert.equal(st(O, { price: 100, series: morning, seriesDay: O }).state, 'holds');
+  assert.equal(st(O, { price: 100, series: morning }).state, 'holds', 'the same without a read day: the session is still today');
+  // while that session runs, the price NOW is what is read
+  assert.deepEqual(J_(st(O, { price: 94.9, series: morning, seriesDay: O }).hit), { which: 'stock', on: O, at: 94.9 });
+  // the next day, before the bars are read again: yesterday's "close" is still the morning's
+  assert.equal(st(N, { price: 100, series: morning, seriesDay: O }).state, 'holds');
+  // read again the next day: a final close at or under the line is the crossing, on the opening day
+  const final = bars([[O, 96, 93, 94.5], [N, 99, 98, 100]]);
+  assert.deepEqual(J_(st(N, { price: 100, series: final, seriesDay: N }).hit), { which: 'stock', on: O, at: 94.5 });
+  assert.deepEqual(J_(st(N, { price: 100, series: final }).hit), { which: 'stock', on: O, at: 94.5 });
+  // a later day's bar is read whenever it was read: its open and low are after the purchase
+  assert.deepEqual(J_(st(N, { price: 100, series: bars([[O, 101, 99, 100], [N, 99, 94, 96]]), seriesDay: N }).hit), { which: 'stock', on: N, at: 95 });
+});
+
 test('simLineStatus on a CLOSED trade reads nothing from after the exit: the closing day counts by the exit price and by what was seen, and the last day is inside the clock', () => {
   const d = load();
   const O = '2026-12-28', line = d.simLineFor(10, 100, O);   // option line 5.00, stock line 95.00, last day 2027-01-28

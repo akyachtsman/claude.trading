@@ -12868,7 +12868,7 @@ function simLineState(t) {
   if (!line || !t.openedAt) return null;
   const p = simParsed(t), oq = simQuotes.get(t.sym) || {}, uq = simQuotes.get(p.under) || {};
   const openedDay = simNyDay(new Date(t.openedAt)), key = simSeenKey(t), seen = simSeenMap().get(key) || null;
-  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series }, und: { series: uq.series }, seen, closed: true });
+  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series, seriesDay: oq.seriesDay }, und: { series: uq.series, seriesDay: uq.seriesDay }, seen, closed: true });
   const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen });
   /* the first crossing of a line is kept: a later poll that finds the price back above it must not unsay "sell" */
   const first = st && st.hits.find(h => h.which !== 'clock');

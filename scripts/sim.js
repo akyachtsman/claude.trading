@@ -165,7 +165,8 @@ function simLineFor(entry, underPx, openedDay, R = LAYERS_RULES) {
    closed). `x.opt` and `x.und` are the option's and the stock's { price (now), series (daily bars) }.
    The stock's line is crossed on the first session after the opening day whose bar opens at or under it (`gap`: sold
    at that open, under the line — step 6) or trades or closes at or under it, on the opening day itself only by its
-   close (its low may have come before the purchase), or now by the price; the option's the same way on its own bars.
+   close once that session is over and the bars were read after it (its low, and a close read during the session, may
+   have come before the purchase), or now by the price; the option's the same way on its own bars.
    The clock runs out on `line.last`. `hit` is the earliest of them (same day: the stock, then the option, then the
    clock), `state` 'line', 'clock' or 'holds'; `days` the sessions held, `room` how far each price stands above its
    line in percent (null when unknown), `blind` what could not be checked. A CLOSED trade (`x.closed`, `x.today` the
@@ -182,7 +183,10 @@ function simLineStatus(line, x) {
       if (d < x.openedDay || d > x.today) continue;
       if (x.closed && d === x.today) continue;   /* the closing day's bar holds prices from after the exit */
       const o = num(ser.o && ser.o[i]), l = num(ser.l && ser.l[i]), c = num(ser.c[i]);
-      if (d === x.openedDay) { if (c <= level) return { on: d, at: c, gap: false }; continue; }
+      /* the opening day counts by its close alone, and only by a FINAL close: while that session is still today, or in
+         bars read on that day (`seriesDay`: the page reads them once a day), the "close" is a price from before the
+         purchase as likely as after it — the price now is read below instead (Codex P2, PR #405) */
+      if (d === x.openedDay) { if (x.today > d && !(q.seriesDay && q.seriesDay <= d) && c <= level) return { on: d, at: c, gap: false }; continue; }
       if (o <= level) return { on: d, at: o, gap: true };
       if (l <= level || c <= level) return { on: d, at: level, gap: false };
     }
