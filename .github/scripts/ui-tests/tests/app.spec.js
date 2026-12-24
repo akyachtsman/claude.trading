@@ -14078,6 +14078,12 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
       simQuotes.get('ZZZT').price = 99; out.recovered = simLineState(t).state;
       simSeen = null; out.reloaded = simLineState(t).hit;                  // read back from the device
       out.words = simLineWords(t.snap.line, simLineState(t), false);
+      // a CLOSED trade is judged on what came before its exit (Codex P2, PR #405): closed at 9 with both lines holding, and
+      // the day's bar — read later — shows the stock ending under its line: the trade's outcome is not rewritten
+      const c = Object.assign({}, t, { id: 'L2', closedAt: new Date().toISOString(), exit: 9 });
+      simTrades = [t, c];
+      simQuotes.set('ZZZT', { price: 90, series: { t: [today], o: [100], h: [101], l: [90], c: [90] } });
+      out.closed = simLineWords(c.snap.line, simLineState(c), true);
     } finally {
       simTrades = []; simQuotes.delete(occ); simQuotes.delete('ZZZT'); simSeen = null; localStorage.removeItem('sim_line_seen_v1');
       DESK.mode = 'demo'; simFor = keepFor;
@@ -14091,6 +14097,7 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   expect(seenLive.recovered, 'the price recovered: still crossed').toBe('line');
   expect(seenLive.reloaded).toEqual({ which: 'stock', on: seenLive.today, at: 94 });
   expect(seenLive.words).toMatch(/^Line crossed [A-Z][a-z]{2} \d+: the stock reached its \$95\.00 line: sell$/);
+  expect(seenLive.closed, 'prices from after the exit do not rewrite a closed trade').toBe('Closed on day 0 of 21, inside its line and its clock');
 
   // A trade's daily bars are read ONCE per New York day (dashboard review E5, owner 2026-12-09: they only give the closes
   // before the week, month and year began); the price (`info`) is read on every poll. A forced refresh reads both, a new

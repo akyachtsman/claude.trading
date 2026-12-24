@@ -169,6 +169,31 @@ test('simLineStatus keeps a crossing the device already saw: a recovered price d
   assert.equal(d.simLineWords(line, st('2026-12-30', { series: calm.series }, { price: 11 }, { which: 'stock', on: '2026-12-29', at: 94.5 }), true), 'Closed on day 2 of 21, after its line was crossed Dec 29 (the stock reached its $95.00 line)');
 });
 
+test('simLineStatus on a CLOSED trade reads nothing from after the exit: the closing day counts by the exit price and by what was seen, and the last day is inside the clock', () => {
+  const d = load();
+  const O = '2026-12-28', line = d.simLineFor(10, 100, O);   // option line 5.00, stock line 95.00, last day 2027-01-28
+  const bars = rows => ({ t: rows.map(r => r[0]), o: rows.map(r => r[1]), l: rows.map(r => r[2]), c: rows.map(r => r[3]) });
+  const cl = (today, undBars, exit, optBars, seen) => d.simLineStatus(line, { openedDay: O, today, und: { series: bars(undBars) }, opt: { price: exit, series: optBars ? bars(optBars) : undefined }, seen, closed: true });
+  // closed on 12-30 with both lines holding; that afternoon the stock fell through its line and the option through its own
+  const und = [[O, 101, 99, 100], ['2026-12-29', 100, 98, 99], ['2026-12-30', 99, 93, 94]], opt = [[O, 10, 9, 10], ['2026-12-29', 10, 8, 9], ['2026-12-30', 9, 4, 4.5]];
+  const inside = cl('2026-12-30', und, 8.5, opt);
+  assert.equal(inside.state, 'holds'); assert.equal(inside.days, 2);
+  assert.equal(d.simLineWords(line, inside, true), 'Closed on day 2 of 21, inside its line and its clock');
+  // the same bars on an OPEN trade the next day do show the crossing: the rule is about the exit, not the bars
+  assert.equal(d.simLineStatus(line, { openedDay: O, today: '2026-12-31', und: { price: 94, series: bars(und) }, opt: { price: 4.5, series: bars(opt) } }).hit.on, '2026-12-30');
+  // a crossing on a day BEFORE the closing day is still read, and so is an exit at or under the option's line
+  assert.deepEqual(J_(cl('2026-12-30', [[O, 101, 99, 100], ['2026-12-29', 100, 94, 99], ['2026-12-30', 99, 98, 99]], 8.5).hit), { which: 'stock', on: '2026-12-29', at: 95 });
+  assert.deepEqual(J_(cl('2026-12-30', und, 4.8, opt).hit), { which: 'option', on: '2026-12-30', at: 4.8 });
+  // a crossing seen on the closing day while the trade was open counts: it was seen before the exit
+  assert.equal(d.simLineWords(line, cl('2026-12-30', und, 8.5, opt, { which: 'stock', on: '2026-12-30', at: 94.9 }), true), 'Closed on day 2 of 21, after its line was crossed Dec 30 (the stock reached its $95.00 line)');
+  // opened and closed the same day: that day's close is after the exit too
+  assert.equal(cl(O, [[O, 101, 93, 94]], 9).state, 'holds');
+  // the clock: closed ON the last day is inside it, the day after is not; an OPEN trade on the last day is told to sell
+  assert.equal(cl(line.last, [[O, 101, 99, 100]], 9).state, 'holds');
+  assert.equal(cl(d.lyAddSessions(line.last, 1), [[O, 101, 99, 100]], 9).state, 'clock');
+  assert.equal(d.simLineStatus(line, { openedDay: O, today: line.last, und: { price: 100 }, opt: { price: 9 } }).state, 'clock');
+});
+
 test('simLineStatus: the line holds, is crossed by the stock, by a gap, by the option, on the opening day only by its close; then the clock', () => {
   const d = load();
   const line = d.simLineFor(10, 100, '2026-12-28');   // option line 5.00, stock line 95.00, last day 2027-01-28

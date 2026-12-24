@@ -168,7 +168,10 @@ function simLineFor(entry, underPx, openedDay, R = LAYERS_RULES) {
    close (its low may have come before the purchase), or now by the price; the option's the same way on its own bars.
    The clock runs out on `line.last`. `hit` is the earliest of them (same day: the stock, then the option, then the
    clock), `state` 'line', 'clock' or 'holds'; `days` the sessions held, `room` how far each price stands above its
-   line in percent (null when unknown), `blind` what could not be checked. Pure. */
+   line in percent (null when unknown), `blind` what could not be checked. A CLOSED trade (`x.closed`, `x.today` the
+   day it closed, `x.opt.price` its exit price) is judged on what came before its exit only: the closing day's bar is
+   not read (its low and close may be from after the exit; Codex P2, PR #405) — that day counts by the exit price, and
+   by a crossing seen while the trade was open — and closing ON the last day is inside the clock. Pure. */
 function simLineStatus(line, x) {
   if (!line || !x || !x.openedDay || !x.today) return null;
   const days = lySessionsBetween(x.openedDay, x.today), num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : NaN);
@@ -177,6 +180,7 @@ function simLineStatus(line, x) {
     if (ser && ser.t && ser.c) for (let i = 0; i < ser.t.length; i++) {
       const d = String(ser.t[i]).slice(0, 10);
       if (d < x.openedDay || d > x.today) continue;
+      if (x.closed && d === x.today) continue;   /* the closing day's bar holds prices from after the exit */
       const o = num(ser.o && ser.o[i]), l = num(ser.l && ser.l[i]), c = num(ser.c[i]);
       if (d === x.openedDay) { if (c <= level) return { on: d, at: c, gap: false }; continue; }
       if (o <= level) return { on: d, at: o, gap: true };
@@ -201,7 +205,7 @@ function simLineStatus(line, x) {
   const sn = x.seen;
   if (sn && (sn.which === 'stock' || sn.which === 'gap' || sn.which === 'option') && sn.on >= x.openedDay && sn.on <= x.today
     && !(sn.which !== 'option' && line.s == null)) hits.push({ which: sn.which, on: sn.on, at: Number.isFinite(num(sn.at)) ? num(sn.at) : null });
-  if (line.last && x.today >= line.last) hits.push({ which: 'clock', on: line.last, at: null });
+  if (line.last && (x.closed ? x.today > line.last : x.today >= line.last)) hits.push({ which: 'clock', on: line.last, at: null });   /* closed ON the last day is inside the clock */
   const order = { gap: 0, stock: 0, option: 1, clock: 2 };
   hits.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : order[a.which] - order[b.which]));
   const hit = hits[0] || null, room = (p, level) => (num(p) > 0 && level > 0 ? Math.round((num(p) / level - 1) * 1000) / 10 : null);
