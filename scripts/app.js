@@ -11668,6 +11668,43 @@ function renderLayersWeather(box) {
   }
   box.appendChild(ob);
 }
+/* The weather light (owner ruling N, 2026-12-24): Fear, Ordinary or Greed in the panel's head, read by
+   layersWeatherLight off the day's VIX close and breadth, with what the S&P 500 did after such days (the record is
+   LAYERS_LIGHT_RECORD, measured once on ten years; nothing here scores). The line names the state in words, never by
+   colour alone; green marks fear because the record favours a BUY there (ruling A), and no state wears the SELL ink:
+   none gave a short better than even odds. Its text follows the DAY, never a button, so no click changes its length
+   (owner 2026-11-15: the panel's size never moves on a click). */
+function lyLightN(n) { return Number(n).toLocaleString('en-US'); }
+function lyLightAvg(v) { return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + '%'; }
+function lyLightWhen(k) { return k === 'ordinary' ? 'On ordinary days' : 'After ' + k + ' days'; }
+function lyLightDays(r) { return lyLightN(r.days) + ' days' + (r.episodes ? ' in ' + r.episodes + ' episodes' : ''); }
+function renderLayersLight() {
+  const box = document.getElementById('layersLight');
+  if (!box || !lyData) return;
+  const w = layersWeatherLight(lyData), L = LAYERS_RULES.light, REC = LAYERS_LIGHT_RECORD;
+  box.hidden = false;
+  box.dataset.state = w.state || 'none';
+  const st = document.getElementById('layersLightState'), rd = document.getElementById('layersLightRead'), rc = document.getElementById('layersLightRec');
+  if (st) { st.textContent = 'Weather: ' + (w.word || 'not read'); st.className = 'ly-lstate' + (w.state ? ' ly-lstate--' + w.state : ''); }
+  if (rd) rd.textContent = 'VIX ' + (w.vix == null ? '—' : w.vix.toFixed(1)) + ' · ' + (w.breadth == null ? '—' : Math.round(w.breadth) + '%') + ' of S&P 500 stocks above their 50-day';
+  if (rc) {
+    const r = w.record;
+    rc.textContent = !r ? 'No weather today: ' + w.why + '.'
+      : lyLightWhen(w.state) + ' the S&P 500 rose over the next month ' + r.m1.up + '% of the time, ' + lyLightAvg(r.m1.avg) + ' on average (' + lyLightDays(r) + '); over the next week ' + r.w1.up + '%. Recipe: ' + w.size + '.';
+  }
+  const pop = document.getElementById('layersNoteLight');
+  if (pop && pop.dataset.k !== REC.measured) {
+    pop.textContent = '';
+    pop.dataset.k = REC.measured;
+    const line = (k) => { const r = REC[k]; return 'higher a month later on ' + r.m1.up + '% of them (' + lyLightAvg(r.m1.avg) + ' on average) and a week later on ' + r.w1.up + '% (' + lyLightAvg(r.w1.avg) + ')'; };
+    pop.appendChild(el('span', 'ly-pp', 'What the S&P 500 did after each kind of day, measured once on ten years of daily closes (sessions ' + lyDay(REC.from) + ' to ' + lyDay(REC.to) + '), the breadth read on the index\'s members as they stood on each day.'));
+    pop.appendChild(el('span', 'ly-li', 'Fear — the VIX at ' + L.fearVix + ' or more, or under ' + L.fearBreadth + '% of S&P 500 stocks above their 50-day: ' + lyLightDays(REC.fear) + ', ' + line('fear') + '. A month after an episode\'s first day the index was higher in ' + REC.fear.first + ' of ' + REC.fear.episodes + '; averaged over the episode\'s days, in ' + REC.fear.spread + ' of ' + REC.fear.episodes + ': fear paid over several days, not on its first.'));
+    pop.appendChild(el('span', 'ly-li', 'Ordinary — neither fear nor greed: ' + lyLightDays(REC.ordinary) + ', ' + line('ordinary') + '.'));
+    pop.appendChild(el('span', 'ly-li', 'Greed — ' + L.greedBreadth + '% or more above their 50-day, and no fear: ' + lyLightDays(REC.greed) + ', ' + line('greed') + '.'));
+    pop.appendChild(el('span', 'ly-li', 'Every day: ' + lyLightN(REC.all.days) + ' days, ' + line('all') + '.'));
+    pop.appendChild(el('span', 'ly-li', 'The days overlap, so the episodes are the honest count, and ' + REC.fear.episodes + ' fear episodes is a thin record. No state gave a short on the index better than even odds. The recipe beside the light is the deep dive\'s reading of this record (measured ' + lyDay(REC.measured) + '), never an order.'));
+  }
+}
 /* A centred bar: zero in the middle, the fill to the right for BUY points and to the left for SELL. */
 function lyNetBar(v, max) {
   const bar = el('span', 'ly-netbar'), fill = el('i');
@@ -11684,6 +11721,7 @@ function renderLayers() {
   if (!sec || !grid || !lyData) return;
   if (lyState.kind === 'options' && !lyOpt) lyState.kind = 'stocks';
   renderLayersControls();
+  renderLayersLight();
   renderLayersPicks(grid);
   if (wx) renderLayersWeather(wx);
   sec.classList.toggle('ly-wx-open', lyState.wx);

@@ -9,6 +9,9 @@
    v22 (owner ruling M, 2026-12-09, "Shadow first, then count"): the options lean — three rows read off the options feed,
    Flow, Unusual and Skew (layersOptionsRows) — is computed and SHOWN with the points it would add, in SHADOW: its weight
    stays spread over the other layers (horizons.options.shadow) until a 30-session record is measured and the owner rules it on.
+   v23 (owner ruling N, 2026-12-24): the weather light — the day named Fear, Ordinary or Greed from the VIX close and the
+   breadth (layersWeatherLight), with the S&P 500's measured record after such days (LAYERS_LIGHT_RECORD). A reading with
+   no points: no score changed.
 
    Plain functions, no DOM: app.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -24,7 +27,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v22',                 /* the rules file version these numbers come from */
+  version: 'v23',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -118,10 +121,35 @@ const LAYERS_RULES = Object.freeze({
   },
   colour: { lean: 42, pointsBase: 15, pointsSpan: 60, sectorMax: 15 },
   flags: { thinDollars: 10e6, thinSessions: 20, panicVix: 30 },
+  /* The weather light (owner ruling N, 2026-12-24; rules v23): a reading of the day with no points. Fear = the VIX at
+     or over `fearVix`, or under `fearBreadth` % of the S&P 500 stocks above their 50-day; greed = not fear, and
+     `greedBreadth` % or more above it; ordinary otherwise. Its measured record is LAYERS_LIGHT_RECORD below. */
+  light: { fearVix: 25, fearBreadth: 25, greedBreadth: 80 },
   rules: {
     r3: { low: 30, high: 80 },
     run: { move: 0.015, window: 60, lowAge: 10, near: 0.08, kBuyMax: 30, kSellMin: 70 },
   },
+});
+
+/* What the S&P 500 (SPY, adjusted close) did after each weather state: the 2026-12-24 deep dive's measurement on ten
+   years of Yahoo daily bars, the breadth read on the index's members AS THEY STOOD on each day (today's list would
+   count stocks before they joined). Entry sessions `from` to `to`; `days` = sessions in the state with a 21-session
+   outcome; up = % of them followed by a higher index and avg = the average move in %, 5 (w1) and 21 (m1) sessions on;
+   episodes = spells of the state more than 21 sessions apart; first / spread = episodes up 21 sessions after their
+   first day / on the average over their days. Overlapping daily windows: the episodes are the honest count. A
+   re-measurement replaces this table whole, with its date; no rule reads it and nothing here scores. */
+const LAYERS_LIGHT_RECORD = Object.freeze({
+  measured: '2026-12-24', from: '2017-12-27', to: '2026-11-23',
+  all:      Object.freeze({ days: 2239, w1: Object.freeze({ up: 60, avg: 0.3 }), m1: Object.freeze({ up: 67, avg: 1.2 }) }),
+  fear:     Object.freeze({ days: 439, episodes: 24, first: 14, spread: 21, w1: Object.freeze({ up: 62, avg: 0.7 }), m1: Object.freeze({ up: 76, avg: 3.4 }) }),
+  ordinary: Object.freeze({ days: 1574, w1: Object.freeze({ up: 60, avg: 0.2 }), m1: Object.freeze({ up: 66, avg: 0.7 }) }),
+  greed:    Object.freeze({ days: 226, episodes: 16, first: 12, spread: 9, w1: Object.freeze({ up: 58, avg: 0.1 }), m1: Object.freeze({ up: 63, avg: 0.3 }) }),
+});
+/* The three states in words, and the size the deep dive's recipe reads off the record (a reading, never an order). */
+const LAYERS_LIGHT_WORDS = Object.freeze({
+  fear: Object.freeze(['Fear', 'full size, bought in parts over several days']),
+  ordinary: Object.freeze(['Ordinary', 'half size']),
+  greed: Object.freeze(['Greed', 'add nothing new']),
 });
 
 /* The eleven GICS sectors in the panel's order, and the fund each one is measured by. */
@@ -1048,6 +1076,20 @@ function layersScore(input, R = LAYERS_RULES) {
 const LAYERS_TIER_WORDS = { 2: 'Likely up', 1: 'Lean up', 0: 'Toss-up', '-1': 'Lean down', '-2': 'Likely down' };
 /* The layer weights of a horizon in percent. Until the options feed serves (`haveOptions`), its share is spread over
    stock, sector and macro in proportion, so the three still sum to 100 and no layer is quietly over-weighted. */
+
+/* The weather light (ruling N): which of the three states the scored day is in, read off the two readings letter D
+   already has — the VIX close (`outer.vix`) and the share of S&P 500 stocks above their 50-day (`breadth`) — with that
+   state's measured record. Fear is decided by either reading alone; ordinary and greed need both, so a day missing one
+   of them (and not in fear on the other) has no state: `state` null, `why` the reading that is missing. */
+function layersWeatherLight(result, R = LAYERS_RULES, REC = LAYERS_LIGHT_RECORD) {
+  const L = R.light, vix = result && result.outer ? result.outer.vix : NaN, breadth = result ? result.breadth : NaN;
+  const hasV = Number.isFinite(vix), hasB = Number.isFinite(breadth);
+  const fearV = hasV && vix >= L.fearVix, fearB = hasB && breadth < L.fearBreadth;
+  const state = fearV || fearB ? 'fear' : !(hasV && hasB) ? null : breadth >= L.greedBreadth ? 'greed' : 'ordinary';
+  const why = state === 'fear' ? (fearV && fearB ? 'both' : fearV ? 'vix' : 'breadth') : state ? null : !hasV && !hasB ? 'no VIX close and no breadth' : !hasV ? 'no VIX close' : 'no breadth';
+  return { state, why, vix: hasV ? vix : null, breadth: hasB ? breadth : null, word: state ? LAYERS_LIGHT_WORDS[state][0] : null,
+    size: state ? LAYERS_LIGHT_WORDS[state][1] : null, record: state ? REC[state] : null, all: REC.all, measured: REC.measured, from: REC.from, to: REC.to };
+}
 function lyHzWeights(h, R = LAYERS_RULES, haveOptions = false) {
   const w = R.horizons.layers[h];
   if (haveOptions) return { stock: w.stock, options: w.options, sector: w.sector, macro: w.macro };

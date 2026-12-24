@@ -1206,6 +1206,16 @@
      box, a line gained takes room from the scrolling grid and the panel's height holds. */
   .ly-cal { flex: 0 0 auto; margin: 6px 0 0; font: 400 var(--font-xs)/1.45 var(--font-sans); color: var(--ly-ink-2); }
   .ly-info { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+  /* the weather light (ruling N): the state as a pill in words, the two readings, the record, and its note. A row of
+     its own under the controls; it wraps on a phone, and its text follows the day, never a click. Fear wears the BUY
+     ink (the record favours a BUY there, ruling A); greed the accent, never the SELL ink. */
+  .ly-light { flex: 1 0 100%; order: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-2); min-width: 0; font: 400 var(--font-xs)/1.45 var(--font-sans); color: var(--ly-ink-2); }
+  .ly-light[hidden] { display: none; }
+  .ly-lstate { flex: 0 0 auto; padding: 3px 8px; border: 1px solid var(--ly-border); border-radius: var(--radius-sm); background: var(--ly-panel-2); color: var(--ly-ink); font: 600 var(--font-xs)/1.2 var(--font-sans); white-space: nowrap; }
+  .ly-lstate--fear { color: var(--ly-buy-ink); border-color: var(--ly-buy-ink); }
+  .ly-lstate--greed { color: var(--ly-accent); border-color: var(--ly-accent); }
+  .ly-lread { flex: 0 1 auto; font-size: var(--font-2xs); color: var(--ly-ink); }
+  .ly-lrec { flex: 1 1 320px; min-width: 0; }
   .ly-btn {
     min-height: 28px; padding: 4px 10px; border: 1px solid var(--ly-border); border-radius: var(--radius-md);
     background: var(--ly-panel-2); color: var(--ly-ink); font: 500 var(--font-xs)/1.2 var(--font-sans); cursor: pointer;
