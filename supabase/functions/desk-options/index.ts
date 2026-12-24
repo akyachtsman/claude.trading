@@ -36,6 +36,7 @@
 //     or unusual figure, so every ring stays comparable with its past): the calls from 16% under the spot to 3%
 //     over it, each [strike, bid, ask, last, open interest] (`plan`), and the NEXT earnings date the chain's own
 //     quote names (`er`: [first day, last day, estimate?], null when Yahoo names none still ahead).
+//     Rows and bodies carry a generation (`GEN`): an older generation's are gathered again for their session, once.
 //
 // How (the desk-layers pattern, same table, same time-boxed sweep): every request ADVANCES
 // a sweep by a small, AWAITED step and persists what it fetched to desk_feed_cache
@@ -93,6 +94,11 @@ const LAYERS_PREFIX = 'layers:y:';
 const ROW_PREFIX = 'options:y:';
 const IDX_KEY = 'options:idx';
 const BODY_KEY = 'options:body';
+/* The generation of what a row and a body hold. A row or a body written by an older generation is gathered again for
+   its session, once, so that a deploy in the middle of a session's sweep (or after it) never serves a body whose
+   stocks lack what the new generation gathers — v3: the plan chain and the earnings date — as if they had none.
+   Raise it whenever every row of a body must carry something new. */
+export const GEN = 3;
 export const EXTRA_SYMS = ['SPY', 'QQQ'];
 export const INDEXES = ['^VIX9D', '^VVIX', '^SKEW'];
 export const SYM_RE = /^[A-Z0-9.^=-]{1,10}$/;
@@ -322,7 +328,12 @@ export function readings(chains: Chain[], spot: number): Read {
 export function rowFor(target: string, parsed: Parsed, chains: Chain[], prev: any, planChain: Chain | null = null): Record<string, unknown> {
   const kept: HistRow[] = (Array.isArray(prev?.hist) ? prev.hist : [])
     .filter((h: unknown) => Array.isArray(h) && ISO_RE.test(String(h[0])) && String(h[0]) !== target);
-  if (parsed.at !== target) return { last: target, missed: true, at: parsed.at, hist: kept.slice(-HIST_KEEP) };
+  if (parsed.at !== target) {
+    /* gathered again for a session it was already READ for (an older generation's row), and the chain has since rolled
+       on: the readings it has are kept, and its ring with them — a re-gather never turns a read session into a miss */
+    if (prev && prev.last === target && !prev.missed && prev.read && typeof prev.read === 'object') return { ...prev, g: GEN, kept: true };
+    return { last: target, missed: true, at: parsed.at, hist: kept.slice(-HIST_KEEP), g: GEN };
+  }
   const hist = kept.slice(-(HIST_KEEP - 1));
   const read = readings(chains, parsed.spot);
   const vol = read.cv + read.pv;
@@ -330,7 +341,7 @@ export function rowFor(target: string, parsed: Parsed, chains: Chain[], prev: an
   hist.push([target, read.cv > 0 ? r4(read.pv / read.cv) : null, read.iv, vol, read.skew, u.uc, u.up, u.uca, u.upa]);
   /* v3: the plan's calls and the next earnings date ride beside the readings, never inside them */
   const plan = planFrom(planChain, parsed.spot);
-  return { last: target, spot: parsed.spot, at: parsed.at, read, hist, ...(plan ? { plan } : {}), ...(parsed.er ? { er: parsed.er } : {}) };
+  return { last: target, spot: parsed.spot, at: parsed.at, read, hist, ...(plan ? { plan } : {}), ...(parsed.er ? { er: parsed.er } : {}), g: GEN };
 }
 /* Only the sessions up to `target`: a chart asked for during the next session carries that session's partial bar, and the
    body says its readings are the close of `target` (Codex P2, PR #391). */
@@ -386,10 +397,10 @@ async function readRoster(): Promise<string[]> {
   if (syms.length <= EXTRA_SYMS.length) throw new Error('no Strategies Chart roster yet');
   return syms;
 }
-type Progress = Map<string, { at: number; last: string | null }>;
+type Progress = Map<string, { at: number; last: string | null; g: number }>;
 export async function readProgress(): Promise<Progress> {
   const res = await fetch(
-    `${storeUrl()}/rest/v1/desk_feed_cache?select=key,at,last:payload->>last&key=like.${encodeURIComponent(ROW_PREFIX)}*`,
+    `${storeUrl()}/rest/v1/desk_feed_cache?select=key,at,last:payload->>last,g:payload->>g&key=like.${encodeURIComponent(ROW_PREFIX)}*`,
     { headers: storeHeaders(), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
   );
   if (!res.ok) throw new Error(`progress read HTTP ${res.status}`);
@@ -398,7 +409,7 @@ export async function readProgress(): Promise<Progress> {
   const out: Progress = new Map();
   for (const r of rows) {
     const sym = String(r.key || '').slice(ROW_PREFIX.length);
-    if (sym) out.set(sym, { at: Date.parse(r.at) || 0, last: r.last ?? null });
+    if (sym) out.set(sym, { at: Date.parse(r.at) || 0, last: r.last ?? null, g: Number(r.g) || 0 });
   }
   return out;
 }
@@ -475,7 +486,7 @@ async function fetchOne(sym: string, target: string, auth: () => Promise<Auth | 
   if (!a) return null;
   const first = await getChain(sym, target, a);
   if (first === null) return null;
-  if (first === 'none' || !first.expiries.length || !first.chain) return { key: ROW_PREFIX + sym, payload: { last: '', err: 'no options', hist: Array.isArray(prev?.hist) ? prev.hist : [] } };
+  if (first === 'none' || !first.expiries.length || !first.chain) return { key: ROW_PREFIX + sym, payload: { last: '', err: 'no options', hist: Array.isArray(prev?.hist) ? prev.hist : [], g: GEN } };
   const chains: Chain[] = [first.chain];
   let planChain: Chain | null = null;
   if (first.at === target) {   // a chain that has rolled to the next session is MISSED whatever its other expiries say
@@ -496,8 +507,9 @@ async function fetchOne(sym: string, target: string, auth: () => Promise<Auth | 
   }
   return { key: ROW_PREFIX + sym, payload: rowFor(target, first, chains, prev, planChain) };
 }
-export function isIn(p: { at: number; last: string | null } | undefined, target: string): boolean {
+export function isIn(p: { at: number; last: string | null; g?: number } | undefined, target: string): boolean {
   if (!p) return false;
+  if ((p.g || 0) < GEN) return false;   // an older generation's row: gathered again, once
   const s = settleMs(target);
   if (p.at < s) return false;
   return p.last === target || (p.last !== null && p.last > target) || p.at >= s + LATE_RETRY_MS || p.last === '';
@@ -526,7 +538,7 @@ async function sweepStep(target: string, syms: string[], progress: Progress): Pr
   for (const r of out) {
     // deno-lint-ignore no-explicit-any
     const p = r.payload as any;
-    progress.set(r.key.slice(ROW_PREFIX.length), { at: Date.now(), last: p.last ?? null });
+    progress.set(r.key.slice(ROW_PREFIX.length), { at: Date.now(), last: p.last ?? null, g: Number(p.g) || 0 });
   }
   return out.length;
 }
@@ -551,7 +563,7 @@ async function indexesFor(target: string): Promise<Record<string, [string, numbe
 // deno-lint-ignore no-explicit-any
 export function buildPayload(target: string, syms: string[], rows: Map<string, any>, idx: Record<string, [string, number][]>, built: string) {
   const stocks: unknown[] = [];
-  let n = 0, missed = 0;
+  let n = 0, missed = 0, whole = true;
   for (const s of syms) {
     const p = rows.get(s);
     if (!p || p.last !== target) continue;
@@ -559,10 +571,14 @@ export function buildPayload(target: string, syms: string[], rows: Map<string, a
     if (p.missed) { missed++; stocks.push({ s, missed: true, hist }); continue; }
     if (!p.read || typeof p.read !== 'object') continue;
     n++;
-    /* `plan` and `er` are v3's (ruling P); a row a v2 sweep stored has neither and the page reads that as "not gathered" */
+    /* `plan` and `er` are v3's (ruling P). The body says `v: 2` — "the plan chain and the dates were gathered" — only
+       when EVERY stock read was gathered by this generation for this session: one row an older generation read (kept
+       because its chain had rolled on before it could be gathered again) makes the whole body `v: 1`, which the page
+       reads as "not gathered yet" rather than as stocks with no such chain. */
+    if ((Number(p.g) || 0) < GEN || p.kept) whole = false;
     stocks.push({ s, spot: p.spot, read: p.read, hist, ...(p.plan ? { plan: p.plan } : {}), ...(Array.isArray(p.er) ? { er: p.er } : {}) });
   }
-  return { ok: true, v: 2, asOf: target, built, n, missed, stocks, idx: idx || {} };
+  return { ok: true, v: whole ? 2 : 1, asOf: target, built, n, missed, stocks, idx: idx || {} };
 }
 async function gzip(text: string): Promise<Uint8Array> {
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
@@ -579,7 +595,7 @@ function fromB64(b: string): Uint8Array {
   for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
   return u;
 }
-type Body = { asOf: string; gz: Uint8Array; n: number };
+type Body = { asOf: string; gz: Uint8Array; n: number; g: number };
 let bodyCache: { body: Body; at: number } | null = null;
 async function readBody(): Promise<Body | null> {
   if (bodyCache && Date.now() - bodyCache.at < 600_000) return bodyCache.body;
@@ -587,7 +603,7 @@ async function readBody(): Promise<Body | null> {
   // deno-lint-ignore no-explicit-any
   const p = rows.get(BODY_KEY) as any;
   if (!p || typeof p.gz !== 'string' || !ISO_RE.test(String(p.asOf))) return null;
-  const body = { asOf: p.asOf, gz: fromB64(p.gz), n: Number(p.n) || 0 };
+  const body = { asOf: p.asOf, gz: fromB64(p.gz), n: Number(p.n) || 0, g: Number(p.g) || 0 };
   bodyCache = { body, at: Date.now() };
   return body;
 }
@@ -602,8 +618,8 @@ async function assemble(target: string, syms: string[]): Promise<Body | null> {
   const payload = buildPayload(target, syms, bySym, idx, new Date().toISOString());
   if (!payload.n) console.error(`desk-options: a session with no reading at all (${payload.missed} missed of ${syms.length})`);
   const gz = await gzip(JSON.stringify(payload));
-  const body = { asOf: target, gz, n: payload.n };
-  if (await writeRows([{ key: BODY_KEY, payload: { asOf: target, n: body.n, built: payload.built, gz: toB64(gz) } }])) bodyCache = { body, at: Date.now() };
+  const body = { asOf: target, gz, n: payload.n, g: GEN };
+  if (await writeRows([{ key: BODY_KEY, payload: { asOf: target, n: body.n, built: payload.built, gz: toB64(gz), g: GEN } }])) bodyCache = { body, at: Date.now() };
   return body;
 }
 
@@ -611,7 +627,8 @@ async function assemble(target: string, syms: string[]): Promise<Body | null> {
 let inflight: Promise<{ done: number; total: number; body: Body | null }> | null = null;
 async function advance(target: string): Promise<{ done: number; total: number; body: Body | null }> {
   let body = await readBody().catch((e) => { console.error('desk-options: body read', scrubbed((e as Error)?.message)); return null; });
-  if (body && body.asOf === target) return { done: body.n, total: body.n, body };
+  /* a body of this session from an older generation is served while its stocks are gathered again, then replaced */
+  if (body && body.asOf === target && body.g >= GEN) return { done: body.n, total: body.n, body };
   const syms = await readRoster();
   const progress = await readProgress();
   await sweepStep(target, syms, progress);
