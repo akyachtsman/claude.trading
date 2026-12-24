@@ -11244,7 +11244,12 @@ async function lyOptPoll() {
   const was = lyOptLive.ok;
   lyOptLive = { ok: !!r && !r.failed, answered: !!r, target: r ? r.target : lyOptLive.target, done: r ? r.done : null, total: r ? r.total : null };
   if (fresh || was !== lyOptLive.ok) lyOptPaint();
-  const behind = !lyOptLive.ok || !lyOpt || (r.target && lyOpt.asOf < r.target);
+  /* behind: also while the feed says its sweep of the session is unfinished though the body served is already of that
+     session — the feed gathering a session again (an older version's rows). Each request moves that sweep one step, so
+     the slow pace would leave the replacement hours away with one page driving it (Codex P2, PR #406). */
+  const gathering = !!r && r.total > 0 && r.done !== null && r.done < r.total;
+  const behind = !lyOptLive.ok || !lyOpt || (r.target && lyOpt.asOf < r.target) || gathering;
+  lyOptLive.behind = behind;
   lyOptSchedule(behind ? LY_OPT_POLL_BEHIND_MS : LY_OPT_POLL_CURRENT_MS);
 }
 /* A payload landing repaints what shows it: the not-yet list and an open write-up's Options market block, in place.
