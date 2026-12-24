@@ -20,6 +20,8 @@
    side lists the two index funds and the stocks that pass (LAYERS_RULES.optionsPlan, layersOptionsList): which call,
    what one costs, the line as two prices and the last day to hold (layersOptionsPlan, layersOptionsCheck). It
    replaces ruling L's Options-mode line (an expiry 7 to 14 sessions out). No score, rank or tier changed.
+   v26 (owner ruling Q, 2026-12-24): on the Trading signals panel the SELL rules read "Don't buy this now", a warning and
+   never a cue to short (layersSignalHistory's side WARN). No rule, score, rank or tier changed.
 
    Plain functions, no DOM: app.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -35,7 +37,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v25',                 /* the rules file version these numbers come from */
+  version: 'v26',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -521,7 +523,8 @@ function layersSignals(b, wk, asOf, R = LAYERS_RULES) {
    ... keep a history of 1 year" — INVEST's 10 AM email as a panel). Rules 1 to 3 are layersRuleAt, the SAME function the
    Strategies Chart marks its dots with, run on every session of the last year; nothing here is a second copy of a rule.
    Scope: every stock in the input plus the watchlist ETFs (`etfs`), each ticker once, no index symbol (a `^`). A past day
-   uses its final close (the bars hold finished sessions only). The history reaches back as far as the 13-week stochastic
+   uses its final close (the bars hold finished sessions only). Side: a BUY rule is LONG; a SELL rule is WARN, "don't buy
+   this now", never a cue to short (owner ruling Q, 2026-12-24: no single-stock short tested made money overall). The history reaches back as far as the 13-week stochastic
    has a line for most of them (`since`), never further than a year, and the panel says which. Pure: the unit test and
    the page call it alike. */
 const SIGNALS_DAYS = 365;
@@ -550,7 +553,7 @@ function layersSignalHistory(input, R = LAYERS_RULES, days = SIGNALS_DAYS) {
       const d = b.t[i];
       if (d < from || d > asOf) continue;
       for (const name of layersRuleAt(b, wk, i, R)) {
-        rows.push({ d, sym: s.sym, name: String(s.name || s.sym), etf, side: / BUY$/.test(name) ? 'LONG' : 'SHORT', rule: Number(name.charAt(5)), px: lyNum(b.c[i]), k: lyNum(wk.k[i]) });
+        rows.push({ d, sym: s.sym, name: String(s.name || s.sym), etf, side: / BUY$/.test(name) ? 'LONG' : 'WARN', rule: Number(name.charAt(5)), px: lyNum(b.c[i]), k: lyNum(wk.k[i]) });
       }
     }
   }
@@ -572,7 +575,7 @@ function layersSignalWeeks(hist) {
   const out = [];
   for (let w = layersWeekStart(hist.asOf), stop = layersWeekStart(hist.since); w >= stop; w = layersIsoBack(w, 7)) {
     const rows = by.get(w) || [];
-    out.push({ week: w, long: rows.filter(r => r.side === 'LONG'), short: rows.filter(r => r.side === 'SHORT') });
+    out.push({ week: w, long: rows.filter(r => r.side === 'LONG'), warn: rows.filter(r => r.side === 'WARN') });
   }
   return out;
 }

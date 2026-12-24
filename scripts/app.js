@@ -12148,9 +12148,9 @@ function lyTipSignal(sym, d, rule, side) {
   const tip = lyTipEl(); if (!tip) return;
   tip.textContent = '';
   const e = lySgBars(sym), h = el('div', 'ly-tip-h');
-  h.append(el('span', null, sym + (e ? ' · ' + e.name : '') + ' · ' + side), el('span', 'ly-tp', 'rule ' + rule + ' · ' + lyDay(d)));
+  h.append(el('span', null, sym + (e ? ' · ' + e.name : '') + ' · ' + SG_WORDS[side]), el('span', 'ly-tp', 'rule ' + rule + ' · ' + lyDay(d)));
   tip.appendChild(h);
-  lyTipRow(tip, 'Rule ' + rule + ' ' + (side === 'LONG' ? 'BUY' : 'SELL'), '', layersRuleWords(rule, side));
+  lyTipRow(tip, 'Rule ' + rule + ' ' + (side === 'LONG' ? 'BUY' : 'warning'), '', layersRuleWords(rule, side));
   const i = e ? e.b.t.indexOf(d) : -1;
   if (e && i >= 0) {
     const last = e.b.c.length - 1, px = lyNum(e.b.c[i]), now = lyNum(e.b.c[last]);
@@ -12162,6 +12162,7 @@ function lyTipSignal(sym, d, rule, side) {
     if (st) lyTipRow(tip, 'Today on the Strategies Chart', layersVerdict(st.eff) + ' · B ' + st.L + ' · S ' + st.S);
     lyPics(tip, layersPicSignal(e.b, e.wk, i));
   }
+  if (side === 'WARN') tip.appendChild(el('div', 'ly-tip-f', 'A warning not to buy it now, not a cue to short it: no single-stock short tested made money overall.'));
   tip.appendChild(el('div', 'ly-tip-f', 'The Strategies Chart\'s own rule, read on that session\'s close.'));
 }
 /* a Simulated trade row's card: the readings when it opened against today's, and the price and the %K since */
@@ -12435,15 +12436,17 @@ function lyPaintLiveLamp() {
 
 /* ── Trading signals (owner 2026-11-17: INVEST's 10 AM "Trading this week" email as a panel, "keep a history of 1 year",
    "I don't want to use a toggle to flip through the different days of the week and weeks") ──────────────────────────
-   ONE list, newest week first, each week drawn the way the email reads: "This week: 8 LONG, 5 SHORT", then the LONG and
-   SHORT lists side by side, each row `APP · $399.32 · rule 3 · Tue 11/17 · %K 31`. "Jump to week" scrolls the list; the
+   ONE list, newest week first, each week drawn the way the email reads: "This week: 8 LONG, 5 DON'T BUY", then the LONG
+   and "Don't buy this now" lists side by side (the SELL rules are a warning, never a cue to short: owner ruling Q,
+   2026-12-24), each row `APP · $399.32 · rule 3 · Tue 11/17 · %K 31`. "Jump to week" scrolls the list; the
    side and rule filters narrow it. The rows are layersSignalHistory() over the SAME input the Strategies Chart scores
    (demo: buildDemoLayersInput; live: the desk-layers payload), so the two panels can never disagree about a signal. It
    rides on that feed: hidden in live until it has served a real payload, its lamp and stamp follow the Strategies
-   Chart's. Green and red mean LONG and SHORT here, the Strategies Chart's own BUY/SELL inks (ruling A's scope). Every
+   Chart's. Green means LONG, the Strategies Chart's own BUY ink (ruling A's scope); a warning wears amber, never the SELL red. Every
    text is set with textContent. */
 let sgHist = null, sgWeeks = [], sgWired = false;
 const sgState = { side: 'all', rule: 0 };
+const SG_WORDS = { LONG: 'LONG', WARN: 'Don\'t buy this now' };   /* a side as the panel says it */
 /* Collapsed by default (owner 2026-12-09: "Can you make it close? The switch off and on."), remembered per browser like
    the heatmap's hm_open_v1. Only the BODY (sub-line, filters, the year of rows) hides: the head keeps the title, the
    lamp and the stamp, so the strip and the panel still say the feed's state. The rows are still rendered while closed
@@ -12484,7 +12487,7 @@ function sgRowsOf(list) {
   return list.filter(r => (sgState.side === 'all' || r.side === sgState.side) && (!sgState.rule || r.rule === sgState.rule));
 }
 function sgRow(r, n) {
-  const li = el('li', 'sig-row sig-row--' + (r.side === 'LONG' ? 'long' : 'short'));
+  const li = el('li', 'sig-row sig-row--' + r.side.toLowerCase());
   li.value = n;
   li.dataset.sym = r.sym;
   li.dataset.d = r.d;
@@ -12492,16 +12495,16 @@ function sgRow(r, n) {
   const b = el('button', 'sig-tk', r.sym);
   b.type = 'button';
   b.title = r.name + (r.etf ? ' (ETF)' : '') + ': chart it';
-  b.setAttribute('aria-label', r.sym + ', ' + r.side + ', rule ' + r.rule + ', ' + lyDay(r.d) + ' — chart ' + r.sym);
+  b.setAttribute('aria-label', r.sym + ', ' + SG_WORDS[r.side] + ', rule ' + r.rule + ', ' + lyDay(r.d) + ' — chart ' + r.sym);
   /* the separators are text (they copy, and a line can break at them); each item itself never breaks */
   li.append(b, ' · ', el('span', 'sig-px', fmtUsd(r.px)), ' · ', el('span', 'sig-rule', 'rule ' + r.rule), ' · ', el('span', 'sig-day', sgDay(r.d)),
     ' · ', el('span', 'sig-k', '%K ' + (Number.isFinite(r.k) ? Math.round(r.k) : '—')));
-  li.title = r.name + ' · ' + r.side + ' · rule ' + r.rule + ' · close ' + fmtUsd(r.px) + ' on ' + lyDay(r.d) + ' · 13-week slow %K ' + (Number.isFinite(r.k) ? r.k.toFixed(1) : '—');
+  li.title = r.name + ' · ' + SG_WORDS[r.side] + ' · rule ' + r.rule + ' · close ' + fmtUsd(r.px) + ' on ' + lyDay(r.d) + ' · 13-week slow %K ' + (Number.isFinite(r.k) ? r.k.toFixed(1) : '—');
   return li;
 }
 function sgColumn(side, rows, start) {
   const col = el('div', 'sig-col sig-col--' + side.toLowerCase());
-  col.appendChild(el('h4', 'sig-ch', side + ' · ' + rows.length));
+  col.appendChild(el('h4', 'sig-ch', SG_WORDS[side] + ' · ' + rows.length));
   if (!rows.length) { col.appendChild(el('p', 'sig-none', 'None')); return col; }
   const ol = el('ol', 'sig-ol');
   ol.start = start;
@@ -12521,23 +12524,23 @@ function renderSignals() {
   const prev = pick ? pick.value : '';
   if (pick) pick.textContent = '';
   for (const w of sgWeeks) {
-    const L = sgRowsOf(w.long), S = sgRowsOf(w.short);
-    total += L.length + S.length;
+    const L = sgRowsOf(w.long), W = sgRowsOf(w.warn);
+    total += L.length + W.length;
     const sec = el('section', 'sig-week');
     sec.dataset.week = w.week;
     const label = (w.week === thisWeek ? 'This week' : 'Week of ' + lyDay(w.week).replace(/, \d{4}$/, w.week.slice(0, 4) === sgHist.asOf.slice(0, 4) ? '' : ', ' + w.week.slice(0, 4)));
-    const h = el('h3', 'sig-wh', label + ': ' + L.length + ' LONG, ' + S.length + ' SHORT');
+    const h = el('h3', 'sig-wh', label + ': ' + L.length + ' LONG, ' + W.length + ' DON\'T BUY');
     sec.appendChild(h);
-    if (!L.length && !S.length) sec.appendChild(el('p', 'sig-none', 'No signals' + (sgState.side !== 'all' || sgState.rule ? ' that match' : '') + '.'));
+    if (!L.length && !W.length) sec.appendChild(el('p', 'sig-none', 'No signals' + (sgState.side !== 'all' || sgState.rule ? ' that match' : '') + '.'));
     else {
       const cols = el('div', 'sig-cols');
-      if (sgState.side !== 'SHORT') cols.appendChild(sgColumn('LONG', L, 1));
-      if (sgState.side !== 'LONG') cols.appendChild(sgColumn('SHORT', S, sgState.side === 'SHORT' ? 1 : L.length + 1));
+      if (sgState.side !== 'WARN') cols.appendChild(sgColumn('LONG', L, 1));
+      if (sgState.side !== 'LONG') cols.appendChild(sgColumn('WARN', W, sgState.side === 'WARN' ? 1 : L.length + 1));
       sec.appendChild(cols);
     }
     list.appendChild(sec);
     if (pick) {
-      const o = el('option', null, label + ' · ' + L.length + ' LONG, ' + S.length + ' SHORT');
+      const o = el('option', null, label + ' · ' + L.length + ' LONG, ' + W.length + ' DON\'T BUY');
       o.value = w.week;
       pick.appendChild(o);
     }
@@ -12579,7 +12582,7 @@ function sgWireOnce() {
   lyHoverOn(document.getElementById('sigPanel'), node => {
     const li = node.closest && node.closest('.sig-row');
     if (!li) return false;
-    lyTipSignal(li.dataset.sym, li.dataset.d, Number(li.dataset.rule), li.classList.contains('sig-row--long') ? 'LONG' : 'SHORT');
+    lyTipSignal(li.dataset.sym, li.dataset.d, Number(li.dataset.rule), li.classList.contains('sig-row--long') ? 'LONG' : 'WARN');
     return true;
   }, '.sig-tk');
   if (list) {

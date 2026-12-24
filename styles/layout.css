@@ -1169,6 +1169,7 @@
     --ly-border: #4B5060;
     --ly-buy-ink: #5BE38A;      /* BUY numbers and chips (ruling A) */
     --ly-sell-ink: #FF8A8C;     /* SELL numbers and chips (ruling A) */
+    --ly-warn-ink: #FFB547;     /* "Don't buy this now" on the Trading signals panel (ruling Q) */
     --ly-ma25: #C08CF5;
     --ly-ma50: #F5C518;
     --ly-ma200: #CBD2DE;
@@ -1572,9 +1573,9 @@
 
 /* ── Trading signals (owner 2026-11-17: INVEST's 10 AM email as a panel, a year of history, no toggle) ─────────────────
    Full width under the Strategies Chart row, with that row's inset, so its edges are the charts' below. Dark like the
-   Strategies Chart (.ly-scope): green and red are LONG and SHORT, the Strategies Chart's own BUY/SELL inks (ruling A's
-   scope; never P&L). One list, newest week first, scrolling inside a fixed 560px box (no overscroll-behavior: the
-   page-wide ban, S42); each week's LONG and SHORT lists sit side by side and stack on a narrow panel. */
+   Strategies Chart (.ly-scope): green is LONG, the Strategies Chart's own BUY ink (ruling A's scope; never P&L), amber is
+   "Don't buy this now" (ruling Q: a warning, so never the SELL red). One list, newest week first, scrolling inside a fixed 560px box (no overscroll-behavior: the
+   page-wide ban, S42); each week's LONG and "Don't buy" lists sit side by side and stack on a narrow panel. */
 .area-signals { min-width: 0; margin-block: 0 0.5in; margin-inline: calc(0.5in - var(--space-4)); border-color: var(--ly-border); }
 .area-signals[hidden] { display: none; }
 .sig-in { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); min-width: 0; }
@@ -1599,7 +1600,7 @@
 .sig-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: var(--space-2) var(--space-6, 24px); }
 .sig-ch { margin: 0 0 4px; font: 600 var(--font-2xs)/1.3 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; }
 .sig-col--long .sig-ch { color: var(--ly-buy-ink); }
-.sig-col--short .sig-ch { color: var(--ly-sell-ink); }
+.sig-col--warn .sig-ch { color: var(--ly-warn-ink); }
 .sig-ol { margin: 0; padding-left: 2.6em; font: 400 var(--font-xs)/1.5 var(--font-mono); color: var(--ly-ink-2); }
 .sig-row { padding: 1px 0; }
 .sig-row::marker { color: var(--ly-ink-2); }
@@ -1609,7 +1610,7 @@
 }
 .sig-tk:hover { text-decoration-color: currentColor; }
 .sig-row--long .sig-tk { color: var(--ly-buy-ink); }
-.sig-row--short .sig-tk { color: var(--ly-sell-ink); }
+.sig-row--warn .sig-tk { color: var(--ly-warn-ink); }
 .sig-px { color: var(--ly-ink); }
 .sig-none, .sig-empty { margin: 0; font: 400 var(--font-xs)/1.4 var(--font-sans); color: var(--ly-ink-2); }
 @media (max-width: 640px) { .area-signals { margin-inline: 0; } }

@@ -23,7 +23,7 @@ const J_ = (x) => JSON.parse(JSON.stringify(x));   /* arrays made inside the pag
 test('the letter maxima add up to 100 a side, and the table is frozen', () => {
   const d = load();
   const R = d.LAYERS_RULES;
-  assert.equal(R.version, 'v25');
+  assert.equal(R.version, 'v26');
   assert.equal(Object.values(R.max).reduce((a, b) => a + b, 0), 100);
   assert.ok(Object.isFrozen(R));
   assert.deepEqual([...d.LAYERS_LETTERS].join(''), 'ABCDEFGHIJK');
@@ -51,7 +51,7 @@ test('no hold-back (ruling I, 2026-12-09): the verdict is the lean itself whatev
 test('horizon rules: the letter split sums to 100 per horizon, G/H/K are zero at 1W and 1M, the layer weights sum to 100', () => {
   const d = load();
   const H = d.LAYERS_RULES.horizons;
-  assert.equal(d.LAYERS_RULES.version, 'v25');
+  assert.equal(d.LAYERS_RULES.version, 'v26');
   assert.deepEqual(J_(H.order), ['w1', 'm1', 'm3', 'm6']);
   assert.deepEqual(J_(H.sessions), { w1: 5, m1: 21, m3: 63, m6: 126 });
   for (const h of H.order) {
@@ -172,7 +172,7 @@ test('layersTierMeasure counts cases, hits and excess over SPY per horizon and t
   const d = load();
   const inp = d.buildDemoLayersInput(new d.Date());
   const m = d.layersTierMeasure(inp, d.LAYERS_RULES, { stride: 60 });
-  assert.equal(m.version, 'v25'); assert.equal(m.stride, 60);
+  assert.equal(m.version, 'v26'); assert.equal(m.stride, 60);
   assert.ok(m.cuts >= 3 && m.from === inp.market.spy.t[120] && m.to < '2026-11-13', JSON.stringify([m.cuts, m.from, m.to]));
   for (const h of ['w1', 'm1', 'm3', 'm6']) {
     const cells = m.per[h], total = [-2, -1, 0, 1, 2].reduce((s, t) => s + cells[t].n, 0);
@@ -613,7 +613,7 @@ test('signal weeks: every week from the latest back to `since`, Monday-dated, th
   assert.equal(w[0].week, '2026-11-09');
   assert.equal(w.at(-1).week, d.layersWeekStart(h.since));
   for (let i = 1; i < w.length; i++) assert.equal((Date.parse(w[i - 1].week) - Date.parse(w[i].week)) / 864e5, 7);
-  const hit = w.filter(x => x.long.length || x.short.length);
+  const hit = w.filter(x => x.long.length || x.warn.length);
   assert.equal(hit.length, 1);
   assert.equal(hit[0].week, d.layersWeekStart(b.t[204]));
   assert.deepEqual(hit[0].long.map(r => r.sym), ['AAA']);
@@ -624,7 +624,7 @@ test('signal history on the demo: every row is a rule the Strategies Chart itsel
   const h = J_(d.layersSignalHistory(input));
   assert.ok(h.rows.length > 50);
   assert.ok(h.rows.some(r => r.etf), 'the demo ETF has a signal');
-  // newest first; within a day LONG before SHORT
+  // newest first; within a day LONG before WARN
   for (let i = 1; i < h.rows.length; i++) assert.ok(h.rows[i - 1].d >= h.rows[i].d);
   const want = [];
   for (const s of [...input.stocks, ...input.etfs]) {
@@ -634,6 +634,9 @@ test('signal history on the demo: every row is a rule the Strategies Chart itsel
       for (const n of d.layersRuleAt(s.bars, wk, i)) want.push(s.sym + ' ' + s.bars.t[i] + ' ' + n);
     }
   }
+  // ruling Q: a SELL rule is a warning not to buy, never a SHORT; rules 1 and 3 BUY stay LONG
+  assert.deepEqual([...new Set(h.rows.map(r => r.side))].sort(), ['LONG', 'WARN']);
+  assert.ok(h.rows.every(r => (r.rule === 1 ? r.side === 'LONG' : r.rule === 2 ? r.side === 'WARN' : true)));
   const got = h.rows.map(r => r.sym + ' ' + r.d + ' Rule ' + r.rule + ' ' + (r.side === 'LONG' ? 'BUY' : 'SELL'));
   assert.deepEqual(got.slice().sort(), want.slice().sort());
   // the Strategies Chart's "this week" dots are exactly the history's rows since Monday
@@ -845,9 +848,9 @@ test('pictures, a trade: from 10 sessions before it opened to today, the opening
 test('pictures: the rules in words carry their own numbers', () => {
   const d = load();
   assert.match(d.layersRuleWords(3, 'LONG'), /under 30 the session before, at or over 30/);
-  assert.match(d.layersRuleWords(3, 'SHORT'), /over 80 the session before, at or under 80/);
+  assert.match(d.layersRuleWords(3, 'WARN'), /over 80 the session before, at or under 80/);
   assert.match(d.layersRuleWords(1, 'LONG'), /1\.5%.*60-session low.*at or under 30/);
-  assert.match(d.layersRuleWords(2, 'SHORT'), /1\.5%.*60-session high.*at or over 70/);
+  assert.match(d.layersRuleWords(2, 'WARN'), /1\.5%.*60-session high.*at or over 70/);
   assert.equal(d.layersRuleWords(9, 'LONG'), '');
 });
 
@@ -1149,7 +1152,7 @@ test('LAYERS_RULES.horizons.options: shadow is on, every horizon\'s split sums t
   assert.deepEqual(J_(O.split.m6), J_(O.split.m3));
   assert.deepEqual(J_(O.max), { flow: 4, unusual: 3, skew: 3 });
   assert.deepEqual([H.layers.w1.options, H.layers.m1.options, H.layers.m3.options, H.layers.m6.options], [30, 20, 10, 5]);
-  assert.equal(d.LAYERS_RULES.version, 'v25');
+  assert.equal(d.LAYERS_RULES.version, 'v26');
 });
 
 test('layersOptionsRows: Flow against the stock\'s own average, the level alone while it has none, a thin day not read', () => {

@@ -56,5 +56,6 @@ The map summary and load-bearing rules that `CLAUDE.md` carried for this topic u
   plus the watchlist tickers, worded as ONE push; the rules are `layersSignals` / `layersRuleAt` loaded from `scripts/layers.js`,
   never a copy. It sends nothing itself and no ticker list enters the repo (the run passes them in). Who sends and from which
   environment is MOOT: **the owner dropped the push on 2026-11-17** ("No need to push anything. I'm just going to look into the
-  trade dashboard"), so no task runs it and the tool sits unused. Guarded by `tools/unit/signal-alert.test.mjs`.
+  trade dashboard"), so no task runs it and the tool sits unused. Its wording still says SHORT: before any revival, change it to the
+  panel's "Don't buy this now" (rules file, ruling Q). Guarded by `tools/unit/signal-alert.test.mjs`.
   → details: `docs/architecture/signal-alert.md`
