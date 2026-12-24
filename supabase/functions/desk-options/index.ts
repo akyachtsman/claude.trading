@@ -325,13 +325,20 @@ export function readings(chains: Chain[], spot: number): Read {
    the first session the feed read the stock — what the options lean's record (tools/options-lean-measure.mjs) relies on
    to count a short ring's head (Codex P2, PR #395; v1 trimmed a missed stock's ring to HIST_KEEP − 1). */
 // deno-lint-ignore no-explicit-any
+/* A stock gathered again for a session it was already READ for (an older generation's row) whose chain can no longer
+   be read for that session: it has rolled on, or Yahoo now lists none. The readings it has are kept, and its ring with
+   them, stamped with this generation and marked `kept` — a re-gather never turns a read session into a miss or drops
+   it from the body (Codex P2, PR #406). Null when there is no such reading to keep. */
+// deno-lint-ignore no-explicit-any
+export function keptRead(prev: any, target: string): Record<string, unknown> | null {
+  return prev && prev.last === target && !prev.missed && prev.read && typeof prev.read === 'object' ? { ...prev, g: GEN, kept: true } : null;
+}
 export function rowFor(target: string, parsed: Parsed, chains: Chain[], prev: any, planChain: Chain | null = null): Record<string, unknown> {
   const kept: HistRow[] = (Array.isArray(prev?.hist) ? prev.hist : [])
     .filter((h: unknown) => Array.isArray(h) && ISO_RE.test(String(h[0])) && String(h[0]) !== target);
   if (parsed.at !== target) {
-    /* gathered again for a session it was already READ for (an older generation's row), and the chain has since rolled
-       on: the readings it has are kept, and its ring with them — a re-gather never turns a read session into a miss */
-    if (prev && prev.last === target && !prev.missed && prev.read && typeof prev.read === 'object') return { ...prev, g: GEN, kept: true };
+    const keep = keptRead(prev, target);
+    if (keep) return keep;
     return { last: target, missed: true, at: parsed.at, hist: kept.slice(-HIST_KEEP), g: GEN };
   }
   const hist = kept.slice(-(HIST_KEEP - 1));
@@ -486,7 +493,7 @@ async function fetchOne(sym: string, target: string, auth: () => Promise<Auth | 
   if (!a) return null;
   const first = await getChain(sym, target, a);
   if (first === null) return null;
-  if (first === 'none' || !first.expiries.length || !first.chain) return { key: ROW_PREFIX + sym, payload: { last: '', err: 'no options', hist: Array.isArray(prev?.hist) ? prev.hist : [], g: GEN } };
+  if (first === 'none' || !first.expiries.length || !first.chain) return { key: ROW_PREFIX + sym, payload: keptRead(prev, target) || { last: '', err: 'no options', hist: Array.isArray(prev?.hist) ? prev.hist : [], g: GEN } };
   const chains: Chain[] = [first.chain];
   let planChain: Chain | null = null;
   if (first.at === target) {   // a chain that has rolled to the next session is MISSED whatever its other expiries say

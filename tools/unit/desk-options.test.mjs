@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { loadEdge, loadData } from './lib.mjs';
 
-const NAMES = ['targetSession', 'settleMs', 'isTradingDay', 'daysBetween', 'expiryDate', 'parseChain', 'pickExpiries', 'readings', 'rowFor',
+const NAMES = ['targetSession', 'settleMs', 'isTradingDay', 'daysBetween', 'expiryDate', 'parseChain', 'pickExpiries', 'readings', 'rowFor', 'keptRead',
   'parseIndex', 'upTo', 'atmPair', 'rosterFrom', 'buildPayload', 'isIn', 'GEN', 'EXPIRY', 'UNUSUAL', 'EXTRA_SYMS', 'INDEXES', 'yahooTicker', 'unusualSums',
   'PLAN', 'pickPlanExpiry', 'planFrom', 'earnFrom'];
 const edge = (opts = {}) => loadEdge('desk-options', NAMES, opts);
@@ -267,6 +267,23 @@ test('a new generation gathers an older one\'s rows again, once: a read session 
   const before = st.posts.length;
   const r2 = await e2.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
   assert.equal(r2.headers.get('x-options-asof'), T); assert.equal(st.posts.length, before);
+
+  // …and a stock Yahoo no longer lists a chain for when it is gathered again keeps the session it was read for: it stays
+  // in the body, which then says v 1; a stock with no reading for the session is "no options" as before
+  const st3 = bigStore(3, () => null, (sym) => (sym === 'S001' || sym === 'S002' ? 404 : null));
+  for (const s of [...st3.syms, 'SPY', 'QQQ']) st3.store.set('options:y:' + s, { at: '2026-12-09T01:00:00Z', payload: { last: T, spot: 10, at: T, read: { cv: 1, pv: 1 }, hist: [['2026-12-05', 1.1, 0.3, 500], [T, 1, 0.3, 2]] } });
+  st3.store.set('options:y:S002', { at: '2026-12-09T01:00:00Z', payload: { last: '2026-12-05', spot: 10, at: '2026-12-05', read: { cv: 1, pv: 1 }, hist: [['2026-12-05', 1.1, 0.3, 500]] } });
+  const e3 = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st3.fetch });
+  const r3 = await e3.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const b3 = JSON.parse(gunzipSync(Buffer.from(await r3.arrayBuffer())).toString('utf8'));
+  const k1 = st3.store.get('options:y:S001').payload;
+  assert.equal(k1.last, T); assert.equal(k1.kept, true); assert.equal(k1.g, e3.GEN); assert.deepEqual(k1.read, { cv: 1, pv: 1 });
+  assert.deepEqual(k1.hist.map((h) => h[0]), ['2026-12-05', T]);
+  assert.equal(b3.stocks.some((x) => x.s === 'S001'), true, 'the stock read for the session stays in its body');
+  assert.equal(b3.n, 4); assert.equal(b3.v, 1);
+  const k2 = st3.store.get('options:y:S002').payload;
+  assert.equal(k2.last, ''); assert.equal(k2.err, 'no options'); assert.equal(b3.stocks.some((x) => x.s === 'S002'), false);
+  assert.deepEqual(J_(e3.keptRead({ last: T, missed: true, hist: [] }, T)), null);
 });
 
 /* ── one whole sweep against stubbed Yahoo and store, read back by the page ── */
@@ -371,6 +388,7 @@ function bigStore(n, onRows = () => null, chainFor = null) {
     if (u.includes('/v7/finance/options/')) {
       const sym = decodeURIComponent(u.split('/v7/finance/options/')[1].split('?')[0]);
       const own = chainFor ? chainFor(sym, u) : null;
+      if (own === 404) return json({ optionChain: { result: [], error: { code: 'Not Found' } } }, 404);
       if (own) return json(own);
       // one expiry only: a single chain call a stock, the fast case Codex named
       return json(body(sym, 10, CLOSE, ['2026-12-11'], chain('2026-12-11', 10)));

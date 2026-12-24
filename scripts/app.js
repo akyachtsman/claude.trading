@@ -11236,7 +11236,9 @@ async function lyOptPoll() {
   let r = null, fresh = false;
   try { r = await deskOptions(); } catch (e) { r = null; }
   lyOptPolling = false;
-  if (r && r.payload && (!lyOpt || lyOpt.asOf !== r.payload.asOf)) {
+  /* a body of the same session built again is another body: the feed replaces a session's body once its stocks have
+     been gathered again with what an older version left out (the plan chain), and `built` is what tells the two apart */
+  if (r && r.payload && (!lyOpt || lyOpt.asOf !== r.payload.asOf || lyOpt.built !== (r.payload.built || null))) {
     try { lyOpt = layersOptionsDecode(r.payload); fresh = true; if (lyData) layersOptionsApply(lyData, lyOpt); } catch (e) { console.warn('Options: the feed did not decode', e && e.message); }
   }
   const was = lyOptLive.ok;
@@ -11657,7 +11659,7 @@ function renderLayersOptionsList(grid) {
       : state === 'ordinary' ? 'Ordinary weather: the rules go on.' : 'The weather could not be read today (' + (O.light.why || 'no reading') + '), so the greed rule is not checked.');
   box.appendChild(ban);
   if (O.gathered && O.stale) box.appendChild(el('p', 'ly-oplban is-wait', 'The options quotes are of ' + lyDay(O.optAsOf) + ' and the scores of ' + lyDay(O.asOf) + ': no contract passes until both are of the same close. The contracts below are for reference.'));
-  if (!O.gathered) box.appendChild(el('p', 'ly-oplban is-wait', 'The options feed does not gather the 2 to 3 month chain or the earnings dates yet, so no contract can be named. The feed change waits on its deploy.'));
+  if (!O.gathered) box.appendChild(el('p', 'ly-oplban is-wait', 'The options feed has not gathered the 2 to 3 month chain or the earnings dates for this close, so no contract can be named.'));
   const fh = el('h3', 'ly-colh', 'Index funds');
   fh.appendChild(el('span', 'ly-muted', ' · the default'));
   box.appendChild(fh);
