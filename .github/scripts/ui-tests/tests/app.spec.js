@@ -12791,7 +12791,7 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   const tiles = () => page.locator('#layersGrid .ly-tile').evaluateAll(ts => ts.map(t => t.dataset.sym));
   const REC = /^(\d+% (beat|lagged) the S&P 500 · [+−]\d+\.\d pts · [\d,]+ cases|no measured edge \(.*\)|not enough history( \([\d,]+ cases\))?)$/;
 
-  // 1. Place, lamp, stamp; the picks deck at the default horizon (1 week): Likely up and Likely down columns, each its
+  // 1. Place, lamp, stamp; the picks deck at the default horizon (1 week): Likely up and Likely to lag columns, each its
   // Likely and Lean tiers headed by their measured record, best first; the count line; the weights line.
   // since 2026-11-15 it shares a row with the simulated trades (.ly-row); the ROW sits right above the charts
   // since 2026-11-17 the Trading signals panel sits between the row and the charts (S86)
@@ -12810,9 +12810,13 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   await expect(page.locator('#layersGrid .ly-more'), 'nothing folded away on the demo').toHaveCount(0);
   await expect(page.locator('#layersCount')).toHaveText(`${w1.n} picks · ${total} stocks`);
   await expect(page.locator('#layersGrid .ly-tierh--up').first()).toContainText(/^Likely up · top 2% · \d+ stocks?/);
-  await expect(page.locator('#layersGrid .ly-tierh--down').first()).toContainText(/^Likely down · top 2% · \d+ stocks?/);
+  await expect(page.locator('#layersGrid .ly-tierh--down').first()).toContainText(/^Likely to lag · top 2% · \d+ stocks?/);
+  // ruling O (2026-12-24): the down column and its tiers name a lag against the S&P 500, never a fall
+  await expect(page.locator('#layersGrid .ly-col--down .ly-colh')).toHaveText('Likely to lag');
+  await expect(page.locator('#layersGrid .ly-col--up .ly-colh')).toHaveText('Likely up');
+  expect(await page.locator('#layersGrid .ly-tiern').allTextContents().then(a => a.filter(t => /down/i.test(t))), 'no tier is called down').toEqual([]);
   await expect(page.locator('#layersGrid .ly-tierh .ly-hzrec')).toHaveCount(await page.locator('#layersGrid .ly-tierh').count());
-  await expect(page.locator('#layersCal')).toHaveText(/^At 1 week the score weighs the stock 64%, its sector 29% and the market 7%; the options market's 30% is in shadow, spread over them until its record is in\. Likely up: .+\. Likely down: .+\.$/);
+  await expect(page.locator('#layersCal')).toHaveText(/^At 1 week the score weighs the stock 64%, its sector 29% and the market 7%; the options market's 30% is in shadow, spread over them until its record is in\. Likely up: .+\. Likely to lag: .+\. No edge shown at 1 week: over ten years its tiers were a coin flip against the S&P 500\.$/);
   // a pick: ticker and name, price and day change, the readings pulling its score the tier's way (a rule chip first where
   // one fired this week), in words — no letters anywhere (owner 2026-12-08: "I don't need the lettering back")
   const rowOk = await page.evaluate(() => [...document.querySelectorAll('#layersGrid .ly-col .ly-tile')].every(t => {
@@ -12870,6 +12874,7 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   const m6 = await picksAt('m6');
   expect(await tiles(), '6 months: its own picks').toEqual([...m6.upL, ...m6.upN, ...m6.dnL, ...m6.dnN]);
   await expect(page.locator('#layersCal')).toContainText('At 6 months the score weighs the stock 42%, its sector 37% and the market 21%; the options market\'s 5% is in shadow, spread over them until its record is in.');
+  await expect(page.locator('#layersCal'), 'the no-edge note belongs to 1 week alone').not.toContainText('No edge shown');
   expect(await lyH(), 'a horizon switch: the same height').toBe(h0);
   await page.locator('#layersHz button[data-h="w1"]').click();
   expect(await tiles()).toEqual([...w1.upL, ...w1.upN, ...w1.dnL, ...w1.dnN]);
@@ -13091,11 +13096,14 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   await expect(lads.locator('.ly-ladh')).toHaveText(['1 week', '1 month', '3 months', '6 months']);
   await expect(lads.nth(0)).toHaveAttribute('aria-pressed', 'true');
   for (let i = 0; i < 4; i++) {
-    await expect(lads.nth(i).locator('.ly-hzchip')).toHaveText(/^(Likely up|Lean up|Toss-up|Lean down|Likely down)$/);
+    await expect(lads.nth(i).locator('.ly-hzchip')).toHaveText(/^(Likely up|Lean up|Toss-up|Lean to lag|Likely to lag)$/);
     await expect(lads.nth(i).locator('.ly-num')).toHaveText(/^[+−]?\d+(\.\d)?$/);
     await expect(lads.nth(i).locator('.ly-hzrec'), 'the measurement settles').toHaveText(REC, { timeout: 30_000 });
   }
-  await expect(page.locator('#layersDetailBody .ly-horizons .ly-muted').last()).toContainText(/every 5th session .* cuts/);
+  await expect(page.locator('#layersDetailBody .ly-horizons p.ly-muted:not(.ly-hznote)').last()).toContainText(/every 5th session .* cuts/);
+  // ruling O: the card says what the down side measures, and that 1 week has shown no edge, with the study's two rates
+  await expect(page.locator('#layersDetailBody .ly-horizons p.ly-muted:not(.ly-hznote)').last()).toContainText('trailing the S&P 500, not a fall in price');
+  await expect(page.locator('#layersDetailBody .ly-horizons .ly-hznote')).toHaveText(/^No edge shown at 1 week: .*Likely up beat the S&P 500 over the next week 51% of the time and Likely to lag trailed it 50%, a coin flip\./);
   const whyOk = async (h) => page.evaluate(([sym, h]) => {
     const st = lyData.stocks.find(s => s.sym === sym), bd = layersHzBreakdown(st, lyData, h), why = document.querySelector('#layersDetailBody .ly-why');
     const num = t => Number(t.replace('−', '-').replace('+', ''));
@@ -13121,7 +13129,7 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
       if (rows.length && Math.abs(sum - num(lp.textContent)) > 0.06) problems.push(name + ' sums ' + sum + ' vs ' + lp.textContent);
       if (rows.length) layerSum += num(lp.textContent);
     }
-    if (!/^score [+−]?\d+(\.\d)? · \d+(st|nd|rd|th) of \d+ · (Likely up|Lean up|Toss-up|Lean down|Likely down)$/.test(head)) problems.push('head ' + head);
+    if (!/^score [+−]?\d+(\.\d)? · \d+(st|nd|rd|th) of \d+ · (Likely up|Lean up|Toss-up|Lean to lag|Likely to lag)$/.test(head)) problems.push('head ' + head);
     if (Math.abs(layerSum - bd.score) > 0.25) problems.push('layers ' + layerSum + ' vs ' + bd.score);
     if (/\b[A-K]\b/.test([...why.querySelectorAll('.ly-lb')].map(e => e.textContent).join(' ').replace(/S&P/g, ''))) problems.push('a letter');
     return { lays, h3: why.querySelector('h3').textContent, words: [...why.querySelectorAll('.ly-lay--stock .ly-lb')].map(e => e.textContent),

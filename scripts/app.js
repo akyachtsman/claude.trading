@@ -11481,7 +11481,9 @@ function lyCalText() {
   let t = 'At ' + lyHzName(h) + ' the score weighs the stock ' + lyWPct(w.stock) + ', its sector ' + lyWPct(w.sector) + ' and the market ' + lyWPct(w.macro);
   t += w.options ? ' and the options market ' + lyWPct(w.options) + '.' : '; the options market\'s ' + M.layers[h].options + '% is in shadow, spread over them until its record is in.';
   const rec = tier => { const cell = lyMeasure && lyMeasure.per && lyMeasure.per[h] ? lyMeasure.per[h][tier] : null; return lyMeasureWords(cell, tier); };
-  t += ' Likely up: ' + rec(2) + '. Likely down: ' + rec(-2) + '.';
+  t += ' ' + lyTierWord(2) + ': ' + rec(2) + '. ' + lyTierWord(-2) + ': ' + rec(-2) + '.';
+  const note = layersHzNote(h);   /* ruling O: a horizon that has shown no edge says so beside its scores */
+  if (note) t += ' ' + note.short;
   return t;
 }
 
@@ -11533,7 +11535,7 @@ function lyTierHead(h, tier, n) {
 }
 function lyPickColumn(side, picks, h, L, full) {
   const col = el('div', 'ly-col ly-col--' + side), up = side === 'up';
-  col.appendChild(el('h3', 'ly-colh', up ? 'Likely up' : 'Likely down'));
+  col.appendChild(el('h3', 'ly-colh', lyTierWord(up ? 2 : -2)));
   let shown = 0, hidden = 0;
   const key = side + ':' + h, more = !!lyState.more[key];
   for (const [tier, list] of [[up ? 2 : -2, picks.likely], [up ? 1 : -1, picks.lean]]) {
@@ -12491,7 +12493,9 @@ function lyLadder(st) {
       + M.measure.minCases + ' or more cases and reads "no measured edge" under ' + M.measure.minBeat + '%.'
     : ' The record under each tier is measured in this browser from the feed\'s own history; until it is in, a tier is a rank only.';
   b.appendChild(el('p', 'ly-muted', 'A tier is a rank across the ' + hz.n + ' scored stocks: Likely is the top or bottom ' + Math.round(M.tiers.likely * 100) + '%, Lean the next '
-    + Math.round(M.tiers.lean * 100) + '%. The score weighs the stock\'s own readings, its sector and the market differently at each horizon.' + how));
+    + Math.round(M.tiers.lean * 100) + '%. The down side is named for what its record measures: trailing the S&P 500, not a fall in price. The score weighs the stock\'s own readings, its sector and the market differently at each horizon.' + how));
+  const note = layersHzNote('w1');
+  if (note) b.appendChild(el('p', 'ly-muted ly-hznote', note.long));
   return b;
 }
 /* WHY the stock scores what it scores at the horizon (owner 2026-12-08: readings in words with their points, no letters;

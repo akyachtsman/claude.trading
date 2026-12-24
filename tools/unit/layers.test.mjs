@@ -23,7 +23,7 @@ const J_ = (x) => JSON.parse(JSON.stringify(x));   /* arrays made inside the pag
 test('the letter maxima add up to 100 a side, and the table is frozen', () => {
   const d = load();
   const R = d.LAYERS_RULES;
-  assert.equal(R.version, 'v23');
+  assert.equal(R.version, 'v24');
   assert.equal(Object.values(R.max).reduce((a, b) => a + b, 0), 100);
   assert.ok(Object.isFrozen(R));
   assert.deepEqual([...d.LAYERS_LETTERS].join(''), 'ABCDEFGHIJK');
@@ -51,7 +51,7 @@ test('no hold-back (ruling I, 2026-12-09): the verdict is the lean itself whatev
 test('horizon rules: the letter split sums to 100 per horizon, G/H/K are zero at 1W and 1M, the layer weights sum to 100', () => {
   const d = load();
   const H = d.LAYERS_RULES.horizons;
-  assert.equal(d.LAYERS_RULES.version, 'v23');
+  assert.equal(d.LAYERS_RULES.version, 'v24');
   assert.deepEqual(J_(H.order), ['w1', 'm1', 'm3', 'm6']);
   assert.deepEqual(J_(H.sessions), { w1: 5, m1: 21, m3: 63, m6: 126 });
   for (const h of H.order) {
@@ -113,10 +113,13 @@ test('layersHorizons: tiers are ranks on the score\'s own side of zero', () => {
   // 3 stocks: likely = ceil(0.06) = 1, lean = ceil(0.15) = 1
   assert.equal(out.horizons.likely, 1); assert.equal(out.horizons.lean, 1);
   assert.equal(aaa.hz.w1.tier, 2, 'the top score, positive → Likely up');
-  assert.equal(bbb.hz.w1.tier, -2, 'the bottom score, negative → Likely down');
-  assert.equal(ccc.hz.w1.tier, -1, 'the next from the bottom, negative → Lean down; never Lean up though it is second from the top');
-  assert.equal(d.LAYERS_TIER_WORDS[2], 'Likely up'); assert.equal(d.LAYERS_TIER_WORDS[-1], 'Lean down'); assert.equal(d.LAYERS_TIER_WORDS[0], 'Toss-up');
-  // a universe of one: a positive score is Likely up, a negative Likely down, zero a toss-up
+  assert.equal(bbb.hz.w1.tier, -2, 'the bottom score, negative → Likely to lag');
+  assert.equal(ccc.hz.w1.tier, -1, 'the next from the bottom, negative → Lean to lag; never Lean up though it is second from the top');
+  assert.equal(d.LAYERS_TIER_WORDS[2], 'Likely up'); assert.equal(d.LAYERS_TIER_WORDS[1], 'Lean up'); assert.equal(d.LAYERS_TIER_WORDS[0], 'Toss-up');
+  // ruling O (rules v24): the down tiers are named for what their record measures, a lag against the S&P 500
+  assert.equal(d.LAYERS_TIER_WORDS[-1], 'Lean to lag'); assert.equal(d.LAYERS_TIER_WORDS[-2], 'Likely to lag');
+  assert.ok(!Object.values(d.LAYERS_TIER_WORDS).some(w => /down/i.test(w)), 'no tier promises a fall');
+  // a universe of one: a positive score is Likely up, a negative Likely to lag, zero a toss-up
   const one = s => d.layersHorizons({ outer: { A: { L: 0, S: 0 }, B: { L: 0, S: 0 }, C: { L: 0, S: 0 }, D: { L: 0, S: 0 } }, sectors: [{ E: { L: 0, S: 0 }, F: { L: 0, S: 0 } }],
     stocks: [{ sym: 'X', sec: 0, g: { G: { L: 0, S: 0 }, H: { L: 0, S: 0 }, I: { L: 0, S: 0 }, J: { L: s > 0 ? 10 : 0, S: s < 0 ? 10 : 0 }, K: { L: 0, S: 0 } }, sig: [] }] }).stocks[0].hz.w1.tier;
   assert.deepEqual([one(1), one(-1), one(0)], [2, -2, 0]);
@@ -137,8 +140,8 @@ test('the demo\'s horizons: every stock carries four scores in −100…+100, th
       c[x.tier]++;
     }
     assert.ok(c[2] <= out.horizons.likely && c[-2] <= out.horizons.likely && c[1] <= out.horizons.lean && c[-1] <= out.horizons.lean, h + ' ' + JSON.stringify(c));
-    assert.ok(c[2] > 0 && c[-2] > 0, h + ': the demo has a Likely up and a Likely down');
-    // ranks: no Toss-up or Lean scores above a Likely up, none below a Likely down
+    assert.ok(c[2] > 0 && c[-2] > 0, h + ': the demo has a Likely up and a Likely to lag');
+    // ranks: no Toss-up or Lean scores above a Likely up, none below a Likely to lag
     const up = Math.min(...out.stocks.filter(s => s.hz[h].tier === 2).map(s => s.hz[h].score));
     assert.ok(out.stocks.filter(s => s.hz[h].tier < 2).every(s => s.hz[h].score <= up), h + ' Likely up are the top scores');
   }
@@ -169,7 +172,7 @@ test('layersTierMeasure counts cases, hits and excess over SPY per horizon and t
   const d = load();
   const inp = d.buildDemoLayersInput(new d.Date());
   const m = d.layersTierMeasure(inp, d.LAYERS_RULES, { stride: 60 });
-  assert.equal(m.version, 'v23'); assert.equal(m.stride, 60);
+  assert.equal(m.version, 'v24'); assert.equal(m.stride, 60);
   assert.ok(m.cuts >= 3 && m.from === inp.market.spy.t[120] && m.to < '2026-11-13', JSON.stringify([m.cuts, m.from, m.to]));
   for (const h of ['w1', 'm1', 'm3', 'm6']) {
     const cells = m.per[h], total = [-2, -1, 0, 1, 2].reduce((s, t) => s + cells[t].n, 0);
@@ -1145,7 +1148,7 @@ test('LAYERS_RULES.horizons.options: shadow is on, every horizon\'s split sums t
   assert.deepEqual(J_(O.split.m6), J_(O.split.m3));
   assert.deepEqual(J_(O.max), { flow: 4, unusual: 3, skew: 3 });
   assert.deepEqual([H.layers.w1.options, H.layers.m1.options, H.layers.m3.options, H.layers.m6.options], [30, 20, 10, 5]);
-  assert.equal(d.LAYERS_RULES.version, 'v23');
+  assert.equal(d.LAYERS_RULES.version, 'v24');
 });
 
 test('layersOptionsRows: Flow against the stock\'s own average, the level alone while it has none, a thin day not read', () => {
@@ -1389,4 +1392,20 @@ test('the weather light reads the scored day\'s own VIX and breadth, and scores 
   const before = JSON.stringify(res.stocks.map(s => [s.sym, s.L, s.S, s.hz]));
   d.layersWeatherLight(res);
   assert.equal(JSON.stringify(d.layersScore(input).stocks.map(s => [s.sym, s.L, s.S, s.hz])), before);
+});
+
+// ── the 1-week "no edge shown" note (owner ruling O, 2026-12-24; rules v24) ──
+test('the horizon note: 1 week says no edge was shown, with the study\'s two rates; the other horizons say nothing', () => {
+  const d = load();
+  assert.ok(Object.isFrozen(d.LAYERS_HZ_NOTES) && Object.isFrozen(d.LAYERS_HZ_NOTES.w1));
+  assert.deepEqual(J_(d.LAYERS_HZ_NOTES), { w1: { measured: '2026-12-24', up: 51, lag: 50 } });
+  const n = d.layersHzNote('w1');
+  assert.equal(n.short, 'No edge shown at 1 week: over ten years its tiers were a coin flip against the S&P 500.');
+  assert.match(n.long, /^No edge shown at 1 week: .* Likely up beat the S&P 500 over the next week 51% of the time and Likely to lag trailed it 50%, a coin flip\. /);
+  assert.equal(n.measured, '2026-12-24');
+  for (const h of ['m1', 'm3', 'm6', 'zz']) assert.equal(d.layersHzNote(h), null, h);
+  // the note is words beside the score: every horizon's scores and tiers are what they were
+  const res = d.layersScore(d.buildDemoLayersInput(new d.Date()));
+  assert.deepEqual(J_(res.horizons.order), ['w1', 'm1', 'm3', 'm6']);
+  assert.ok(res.stocks.every(s => Number.isFinite(s.hz.w1.score) && [-2, -1, 0, 1, 2].includes(s.hz.w1.tier)));
 });

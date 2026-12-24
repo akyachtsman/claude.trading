@@ -17,7 +17,7 @@ This is a code project: the shared index's "Code work" table applies in full.
 | Security, keys, Supabase, any database work, a migration, a deploy | [SECURITY.md](SECURITY.md) |
 | Tests, QA, the UI kit, the scenario list | [TESTING.md](TESTING.md) |
 | CI workflows, a directives refresh, the local CI deviations | [CI.md](CI.md) |
-| The Strategies Chart's scoring rules | `specs/layers-heat-map/LAYERS_HEAT_MAP.md` (the master; INVEST owns it) |
+| The Strategies Chart's scoring rules | `specs/layers-heat-map/LAYERS_HEAT_MAP.md` (the master; the owner rules on it) |
 | A feature's spec chain | `specs/README.md` (where a spec and `.main/` disagree, `.main/` wins) |
 
 ## Exceptions
