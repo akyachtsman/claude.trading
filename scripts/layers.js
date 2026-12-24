@@ -1130,11 +1130,16 @@ function layersOptionsPlan(row, R = LAYERS_RULES) {
 /* Whether a NEW call may be bought on a stock (`st`, a scored stock) or a fund (`st` null) today, step by step. Each
    check is { ok, text }; `pass` is all of them. `buyDay` is the session after the close the readings are of and
    `lastDay` the `clock`-th session after it: the report check asks for no earnings on or before `lastDay`.
-   `gathered` false = the feed that served `row` does not gather the plan chain or the dates yet (said, never guessed). */
-function layersOptionsCheck(st, row, plan, light, asOf, gathered, R = LAYERS_RULES) {
+   `feed` is what is known of the body that served `row`: `gathered` false = it does not gather the plan chain or the
+   dates yet (said, never guessed); `asOf` = the close its quotes are of. A body of ANOTHER close than the scores'
+   (its next sweep still running, or the scores a session behind) approves nothing: its prices and its days to expiry
+   belong to that day, so the contract is shown for reference and held back as stale (Codex P2, PR #405). `feed` may
+   be a plain boolean, read as `gathered` with no date to compare. */
+function layersOptionsCheck(st, row, plan, light, asOf, feed, R = LAYERS_RULES) {
   const P = R.optionsPlan, fund = !st;
+  const gathered = feed === true || !!(feed && feed.gathered), optAsOf = (feed && feed.asOf) || null, stale = !!optAsOf && optAsOf !== asOf;
   const buyDay = lyAddSessions(asOf, 1), lastDay = lyAddSessions(buyDay, P.clock);
-  const out = { fund, buyDay, lastDay, checks: {} };
+  const out = { fund, buyDay, lastDay, stale, checks: {} };
   const state = light ? light.state : null;
   out.checks.weather = state === 'greed' ? { ok: false, text: 'greed weather: no new call' }
     : { ok: true, text: state === 'fear' ? 'fear weather: buy in two or three parts over several days, each part its own trade and line' : state === 'ordinary' ? 'ordinary weather' : 'the weather could not be read (' + ((light && light.why) || 'no reading') + '), so the greed rule is not checked' };
@@ -1150,7 +1155,8 @@ function layersOptionsCheck(st, row, plan, light, asOf, gathered, R = LAYERS_RUL
       : er.d0 <= lastDay ? { ok: false, text: 'reports ' + (er.d0 === er.d1 ? er.d0 : er.d0 + ' to ' + er.d1) + (er.est ? ' (estimate)' : '') + ', inside the hold', er }
       : { ok: true, text: 'next report ' + er.d0 + (er.est ? ' (estimate)' : '') + ', after the last day to hold', er };
   }
-  out.checks.contract = plan && plan.ok ? { ok: true, text: 'a call ' + plan.days + ' days out' + (plan.inWindow ? '' : ', later than ' + P.expiry.max + ' (none listed inside ' + P.expiry.min + ' to ' + P.expiry.max + ')') }
+  out.checks.contract = gathered && stale ? { ok: false, text: 'the options quotes are of ' + optAsOf + ', not of the close the scores are of (' + asOf + ')' }
+    : plan && plan.ok ? { ok: true, text: 'a call ' + plan.days + ' days out' + (plan.inWindow ? '' : ', later than ' + P.expiry.max + ' (none listed inside ' + P.expiry.min + ' to ' + P.expiry.max + ')') }
     : { ok: false, text: !gathered ? 'the 2 to 3 month chain is not gathered yet' : !plan || plan.why === 'unread' ? 'no chain read for the session' : plan.why === 'none' ? 'no expiry ' + P.expiry.min + ' days out or more is listed' : 'no call in the chain is quoted on both sides' };
   if (plan && plan.ok) out.checks.spread = plan.spread < P.spreadMax ? { ok: true, text: 'bid/ask gap ' + plan.spread.toFixed(1) + '%' } : { ok: false, text: 'bid/ask gap ' + plan.spread.toFixed(1) + '%, ' + P.spreadMax + '% or more' };
   out.pass = Object.values(out.checks).every(c => c.ok);
@@ -1161,15 +1167,16 @@ function layersOptionsCheck(st, row, plan, light, asOf, gathered, R = LAYERS_RUL
 /* One stock's (or, with `st` null, one fund's) feed row, contract and checks: what its card prints. */
 function layersOptionsOne(scored, opt, st, sym, R = LAYERS_RULES) {
   const row = (opt && opt.stocks ? opt.stocks.get(st ? st.sym : sym) : null) || null, plan = layersOptionsPlan(row, R);
-  return { row, plan, check: layersOptionsCheck(st || null, row, plan, layersWeatherLight(scored, R), scored.asOf, !!(opt && opt.plans), R) };
+  return { row, plan, check: layersOptionsCheck(st || null, row, plan, layersWeatherLight(scored, R), scored.asOf, { gathered: !!(opt && opt.plans), asOf: opt ? opt.asOf : null }, R) };
 }
 /* The Options side's list (ruling P): the weather light, the funds, the stocks that pass (Likely up first, best
    score first; then the deeply oversold, lowest %K first) and the ones the gate lets through that another step holds
    back, counted by the step. `opt` is the decoded options body (null = no feed). Pure. */
 function layersOptionsList(scored, opt, R = LAYERS_RULES) {
   const P = R.optionsPlan, light = layersWeatherLight(scored, R), asOf = scored.asOf, gathered = !!(opt && opt.plans);
+  const feed = { gathered, asOf: opt ? opt.asOf : null }, stale = !!feed.asOf && feed.asOf !== asOf;
   const rowOf = sym => (opt && opt.stocks ? opt.stocks.get(sym) : null) || null;
-  const one = (st, sym) => { const row = rowOf(sym), plan = layersOptionsPlan(row, R); return { row, plan, check: layersOptionsCheck(st, row, plan, light, asOf, gathered, R) }; };
+  const one = (st, sym) => { const row = rowOf(sym), plan = layersOptionsPlan(row, R); return { row, plan, check: layersOptionsCheck(st, row, plan, light, asOf, feed, R) }; };
   const funds = P.funds.map(([sym, name]) => Object.assign({ sym, name }, one(null, sym)));
   const pass = [], held = [], heldBy = {};
   const h = P.gate.h;
@@ -1182,7 +1189,7 @@ function layersOptionsList(scored, opt, R = LAYERS_RULES) {
     const first = x.check.fails[0].k;
     heldBy[first] = (heldBy[first] || 0) + 1;
   }
-  return { asOf, light, gathered, funds, pass, held, heldBy, buyDay: lyAddSessions(asOf, 1), lastDay: lyAddSessions(lyAddSessions(asOf, 1), P.clock) };
+  return { asOf, light, gathered, stale, optAsOf: feed.asOf, funds, pass, held, heldBy, buyDay: lyAddSessions(asOf, 1), lastDay: lyAddSessions(lyAddSessions(asOf, 1), P.clock) };
 }
 
 /* ── everything ───────────────────────────────────────────────────────────── */

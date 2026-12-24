@@ -11295,7 +11295,7 @@ function lyPlanBlock(sym, x) {
   if (state) { b.appendChild(el('p', 'ly-muted ly-optstate', 'No options readings: ' + state + '.')); return b; }
   const gate = ck.checks.gate;
   b.appendChild(el('p', 'ly-planv', ck.pass ? 'Passes the options rules today' + (gate ? ': ' + gate.text + '.' : '.')
-    : (ck.fund || (gate && gate.ok) ? 'Held back today: ' : 'Not on the options list: ') + ck.fails.map(f => f.text).join('; ') + '.'));
+    : (ck.fund || (gate && gate.ok) ? 'Held back today: ' : 'Not on the options list: ') + ck.fails.map(f => f.text).join('; ').replace(/\d{4}-\d{2}-\d{2}/g, d => lyDay(d)) + '.'));
   if (plan.ok) {
     lyOptRow(b, 'Contract', lyOplStrike(plan.strike) + ' call, ' + lyDay(plan.exp), plan.days + ' days out'
       + (plan.steps ? ' · ' + plan.steps + ' strike' + (plan.steps === 1 ? '' : 's') + ' under the one nearest ' + Math.round(P.below * 100) + '% below the price, so that a ' + Math.round(P.fall * 100) + '% fall costs it no more than ' + P.cost[1] + '%'
@@ -11313,7 +11313,7 @@ function lyPlanBlock(sym, x) {
   if (ck.checks.spread) lyOptRow(b, 'Bid/ask gap', plan.spread.toFixed(1) + '%', ck.checks.spread.ok ? 'under ' + P.spreadMax + '% of the option\'s price' : P.spreadMax + '% or more of the option\'s price: too wide to trade well');
   if (!plan.ok) lyOptRow(b, 'Contract', 'none', ck.checks.contract.text);
   lyOptRow(b, 'Weather', lyData && ck.checks.weather ? (layersWeatherLight(lyData).word || 'not read') : '—', ck.checks.weather.text);
-  if (plan.ok && simOn()) {
+  if (plan.ok && ck.checks.contract.ok && simOn()) {
     const occ = simOcc(sym, plan.exp, 'C', plan.strike);
     if (occ) { const sb = el('button', 'ly-btn ly-plansim', 'Simulate this call'); sb.type = 'button'; sb.dataset.occ = occ; b.appendChild(sb); }
   }
@@ -11638,7 +11638,7 @@ function lyOplRow(x) {
     add('opt', 'Line ' + fmtUsd(plan.stockLine) + ' or option ' + fmtUsd(plan.optLine), 'Sell when the stock is 5% under its price or the option is at half its price, whichever comes first');
     if (plan.fallCost != null) add('opt', '5% fall costs ' + Math.round(plan.fallCost) + '%', 'What a 5% fall in the stock takes off this call, read off its own chain');
   }
-  for (const f of ck.fails) add('rule', 'Held: ' + f.text, 'This step of the options rules holds it back');
+  for (const f of ck.fails) add('rule', 'Held: ' + f.text.replace(/\d{4}-\d{2}-\d{2}/g, d => lyDay(d)), 'This step of the options rules holds it back');
   b.setAttribute('aria-label', sym + ', ' + (st ? st.name : x.name) + ', ' + (plan.ok ? lyOplStrike(plan.strike) + ' call expiring ' + lyDay(plan.exp) + ', one contract ' + lyOplMoney(plan.cost) : 'no contract')
     + (ck.pass ? ', passes the options rules' : ', held back: ' + ck.fails.map(f => f.text).join('; ')) + '. Opens the card.');
   b.append(who, px, chips);
@@ -11656,6 +11656,7 @@ function renderLayersOptionsList(grid) {
       : state === 'fear' ? 'Fear weather: the rules go on. Buy in two or three parts over several days; each part is its own trade with its own line.'
       : state === 'ordinary' ? 'Ordinary weather: the rules go on.' : 'The weather could not be read today (' + (O.light.why || 'no reading') + '), so the greed rule is not checked.');
   box.appendChild(ban);
+  if (O.gathered && O.stale) box.appendChild(el('p', 'ly-oplban is-wait', 'The options quotes are of ' + lyDay(O.optAsOf) + ' and the scores of ' + lyDay(O.asOf) + ': no contract passes until both are of the same close. The contracts below are for reference.'));
   if (!O.gathered) box.appendChild(el('p', 'ly-oplban is-wait', 'The options feed does not gather the 2 to 3 month chain or the earnings dates yet, so no contract can be named. The feed change waits on its deploy.'));
   const fh = el('h3', 'ly-colh', 'Index funds');
   fh.appendChild(el('span', 'ly-muted', ' · the default'));
@@ -12866,9 +12867,36 @@ function simLineState(t) {
   const line = simLineOf(t);
   if (!line || !t.openedAt) return null;
   const p = simParsed(t), oq = simQuotes.get(t.sym) || {}, uq = simQuotes.get(p.under) || {};
-  const openedDay = simNyDay(new Date(t.openedAt));
-  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series }, und: { series: uq.series } });
-  return simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq });
+  const openedDay = simNyDay(new Date(t.openedAt)), key = simSeenKey(t), seen = simSeenMap().get(key) || null;
+  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series }, und: { series: uq.series }, seen });
+  const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen });
+  /* the first crossing of a line is kept: a later poll that finds the price back above it must not unsay "sell" */
+  const first = st && st.hits.find(h => h.which !== 'clock');
+  if (first && (!seen || first.on < seen.on)) { simSeenMap().set(key, { which: first.which, on: first.on, at: first.at }); simSeenSave(); }
+  return st;
+}
+/* The crossings this device has seen, by trade (`sim_line_seen_v1`; the demo's are kept for the page only). The table
+   has no door that rewrites an open trade, so this is a device's memory, not the trade's: another device finds a
+   crossing again from the daily bars, which hold every day's low but the opening day's. */
+const SIM_SEEN_KEY = 'sim_line_seen_v1';
+let simSeen = null;
+const simSeenKey = t => (DESK.mode === 'demo' ? 'demo:' : '') + t.id;
+function simSeenMap() {
+  if (simSeen) return simSeen;
+  simSeen = new Map();
+  try {
+    const raw = JSON.parse(localStorage.getItem(SIM_SEEN_KEY) || '{}');
+    for (const [k, v] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
+      if (v && typeof v === 'object' && ['stock', 'gap', 'option'].includes(v.which) && /^\d{4}-\d{2}-\d{2}$/.test(String(v.on))) simSeen.set(String(k), { which: v.which, on: v.on, at: Number.isFinite(Number(v.at)) ? Number(v.at) : null });
+    }
+  } catch (e) { /* no storage, or not ours: start empty */ }
+  return simSeen;
+}
+function simSeenSave() {
+  if (DESK.mode === 'demo') return;
+  const ids = new Set(simTrades.map(t => String(t.id))), out = {};
+  for (const [k, v] of simSeenMap()) if (!k.startsWith('demo:') && ids.has(k)) out[k] = v;
+  try { localStorage.setItem(SIM_SEEN_KEY, JSON.stringify(out)); } catch (e) { /* kept for the page only */ }
 }
 
 /* The Strategies Chart readings of a stock at this moment, as a plain object stored with the trade (an option takes
@@ -12893,6 +12921,7 @@ function simSnapshot(sym) {
 function simModeCheck() {
   if (simFor === DESK.mode) return;
   simTrades = []; simLoaded = false; simQuotes.clear(); simErr = ''; simFor = DESK.mode;
+  if (simSeen) for (const k of [...simSeen.keys()]) if (k.startsWith('demo:')) simSeen.delete(k);   /* a made-up trade's crossing goes with it */
 }
 
 /* ── storage: demo in memory, live through the PIN RPCs (step 2) ── */

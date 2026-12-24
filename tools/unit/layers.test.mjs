@@ -1503,6 +1503,17 @@ test('layersOptionsCheck: weather, the gate, the earnings date, the contract and
   assert.equal(chk(st(2, 50), row, none).checks.contract.text, 'no expiry 60 days out or more is listed'); assert.equal('spread' in chk(st(2, 50), row, none).checks, false);
   assert.equal(chk(st(2, 50), row, none, ord, false).checks.contract.text, 'the 2 to 3 month chain is not gathered yet');
   assert.match(chk(st(2, 50), row, d.layersOptionsPlan(optRow(100, [optCall(95, 9.4, 9.6), optCall(100, 6.4, 6.6)], 112))).checks.contract.text, /^a call 112 days out, later than 90/);
+  // quotes of ANOTHER close than the scores' approve nothing (Codex P2, PR #405): the contract stays for reference, held as stale
+  const same = chk(st(2, 50), row, plan, ord, { gathered: true, asOf: T });
+  assert.equal(same.pass, true); assert.equal(same.stale, false);
+  for (const other of ['2026-12-23', '2026-12-28']) {
+    const old = chk(st(2, 50), row, plan, ord, { gathered: true, asOf: other });
+    assert.equal(old.pass, false); assert.equal(old.stale, true);
+    assert.equal(old.checks.contract.text, 'the options quotes are of ' + other + ', not of the close the scores are of (' + T + ')');
+    assert.deepEqual(J_(old.fails.map(f => f.k)), ['contract']);
+    assert.equal(chk(null, row, plan, ord, { gathered: true, asOf: other }).pass, false, 'a fund too');
+  }
+  assert.equal(chk(st(2, 50), row, none, ord, { gathered: false, asOf: '2026-12-23' }).checks.contract.text, 'the 2 to 3 month chain is not gathered yet');
 });
 
 test('layersOptionsList on the demo: the two funds, the stocks that pass (Likely up first), the rest counted by what holds them back; greed lets nothing through', () => {
@@ -1527,6 +1538,12 @@ test('layersOptionsList on the demo: the two funds, the stocks that pass (Likely
   // no options body at all, and a body from the feed before it gathered plans
   const N = d.layersOptionsList(sc, null);
   assert.equal(N.pass.length, 0); assert.equal(N.gathered, false); assert.equal(N.funds[0].check.checks.contract.text, 'the 2 to 3 month chain is not gathered yet');
+  assert.equal(L.stale, false); assert.equal(L.optAsOf, sc.asOf); assert.equal(N.stale, false);
+  // the same body under scores of the NEXT close (the options sweep still running): nothing passes, every candidate is held as stale
+  const later = d.lyAddSessions(sc.asOf, 1), S = d.layersOptionsList({ ...sc, asOf: later }, opt);
+  assert.equal(S.stale, true); assert.equal(S.optAsOf, sc.asOf); assert.equal(S.pass.length, 0);
+  assert.equal(S.held.length, L.pass.length + L.held.length);
+  assert.ok(S.funds.every(f => !f.check.pass && f.plan.ok && /^the options quotes are of /.test(f.check.checks.contract.text)));
 });
 
 test('layersOptionsDecode reads a v3 body\'s plan and earnings date, sorts the calls, and says an older body gathered neither', () => {

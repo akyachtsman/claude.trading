@@ -195,6 +195,12 @@ function simLineStatus(line, x) {
   const ho = first(x.opt, line.o);
   if (ho) hits.push({ which: 'option', on: ho.on, at: ho.at });
   else if (!(x.opt && num(x.opt.price) > 0)) blind.push('no price for the option');
+  /* A crossing this device already SAW (`x.seen`, kept by the page): a price read at or under a line stays a crossing
+     after the price recovers — the daily bars are read once a day and the opening day's low is not read at all, so
+     neither would bring it back (Codex P2, PR #405). The earliest of the seen one and the bars' still wins below. */
+  const sn = x.seen;
+  if (sn && (sn.which === 'stock' || sn.which === 'gap' || sn.which === 'option') && sn.on >= x.openedDay && sn.on <= x.today
+    && !(sn.which !== 'option' && line.s == null)) hits.push({ which: sn.which, on: sn.on, at: Number.isFinite(num(sn.at)) ? num(sn.at) : null });
   if (line.last && x.today >= line.last) hits.push({ which: 'clock', on: line.last, at: null });
   const order = { gap: 0, stock: 0, option: 1, clock: 2 };
   hits.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : order[a.which] - order[b.which]));

@@ -13487,15 +13487,30 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   const nextOpt = await live.evaluate(a => lyAddSessions(a, 1), demo.asOf), far = await live.evaluate(a => lyAddDays(a, 78), demo.asOf);
   const planWire = { e: far, d: 77, c: [[100, 4.2, 4.4, 4.3, 900], [85, 15.9, 16.1, 16, 50], [90, 11.5, 11.7, 11.6, 640], [95, 7.5, 7.7, 7.6, 300]] };
   const readWire = { cv: 1200, pv: 600, co: 5000, po: 4000, cp: 250000, pp: 90000, iv: 0.35, ivM: 0.32, skew: 4.2, move: 5.1, moveExp: exp, moveDays: 9, n: 80, exps: [exp], un: [] };
-  optAnswers.push({ ok: true, v: 2, asOf: nextOpt, built: 'x', n: 2, missed: 1, stocks: [
+  const v3Body = { ok: true, v: 2, asOf: nextOpt, built: 'x', n: 2, missed: 1, stocks: [
     { s: sA, spot: 100, read: readWire, hist: [], plan: planWire, er: [far, far, true] },
     { s: 'SPY', spot: 100, read: readWire, hist: [], plan: planWire },
     { s: sB, missed: true, hist: [] },
-  ], idx: {} });
+  ], idx: {} };
+  optAnswers.push(v3Body);
   await live.evaluate(() => lyOptPoll());
   await expect.poll(() => optCalls.length).toBe(3);
-  await expect(live.locator('#layersGrid .ly-oplban.is-wait')).toHaveCount(0);
+  // Its quotes are of the NEXT close while the scores are still of this one (the two feeds sweep on their own clocks):
+  // the contract is shown for reference and NOTHING passes (Codex P2, PR #405) — a plan's prices and its days to expiry
+  // belong to the close they were read at.
   const spyLive = live.locator('#layersGrid .ly-opl[data-fund="SPY"]');
+  await expect(live.locator('#layersGrid .ly-oplban.is-wait')).toHaveText(/^The options quotes are of .+ and the scores of .+: no contract passes until both are of the same close\. The contracts below are for reference\.$/);
+  await expect(spyLive).toHaveAttribute('data-pass', 'false');
+  await expect(spyLive.locator('.ly-mv')).toHaveText(/^\$90 call · /);
+  await expect(spyLive.locator('.ly-chip--rule')).toHaveText(/^Held: the options quotes are of [A-Z][a-z]{2} \d+, \d{4}, not of the close the scores are of \([A-Z][a-z]{2} \d+, \d{4}\)$/);
+  await expect(live.locator('#layersGrid .ly-opl[data-pass="true"]')).toHaveCount(0);
+  // …and the same body of the scores' own close: held by nothing (the page reads a body only when its close differs
+  // from the one it holds, so the held one is dropped first)
+  optAnswers.push(Object.assign({}, v3Body, { asOf: demo.asOf }));
+  await live.evaluate(() => { lyOpt = null; return lyOptPoll(); });
+  await expect.poll(() => optCalls.length).toBe(4);
+  await expect(live.locator('#layersGrid .ly-oplban.is-wait')).toHaveCount(0);
+  await expect(spyLive).toHaveAttribute('data-pass', 'true');
   await expect(spyLive.locator('.ly-mv')).toHaveText(/^\$90 call · \d{1,2}\/\d{1,2}$/);
   await expect(spyLive.locator('.ly-chip--opt').nth(0)).toHaveText('One contract $1,160');
   await expect(spyLive.locator('.ly-chip--opt').nth(1)).toHaveText('Line $95.00 or option $5.80');
@@ -13998,11 +14013,28 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   }, { sym: kept.sym, s: kept.line.s });
   expect(inks.text, 'crossed: the stock is at its line').toMatch(new RegExp('^Line crossed [A-Z][a-z]{2} \\d+: the stock reached its \\$' + stop.replace('.', '\\.') + ' line: sell$'));
   expect(inks.ink !== inks.loss && !!inks.ink, 'a crossed line is a rule to act on, not a loss: never the loss ink (' + inks.ink + ' vs ' + inks.loss + ')').toBe(true);
-  // the option at its own line, the stock back above its own
-  expect(await page.evaluate(({ sym, o }) => { const u = simParseSym(sym).under; simQuotes.get(u).price = window.__simKeep; const q = simQuotes.get(sym); window.__simKeepO = q.price; q.price = o; renderSim();
-    return document.querySelector('#simList .sim-linel[data-state="line"]').textContent; }, { sym: kept.sym, o: kept.line.o })).toMatch(/^Line crossed [A-Z][a-z]{2} \d+: the option reached its \$\d+\.\d\d line: sell$/);
+  // the stock back above its line: the crossing is KEPT (Codex P2, PR #405) — a later poll that finds the price recovered
+  // must not unsay "sell"; the opening day's low is never read from the bars, so only what was seen can say it. The demo's
+  // crossing is kept for the page only, never on the device.
+  const afterBack = await page.evaluate(({ sym }) => { const u = simParseSym(sym).under; simQuotes.get(u).price = window.__simKeep; renderSim();
+    const n = document.querySelector('#simList .sim-linel[data-state="line"]'), t = simTrades.find(x => x.sym === sym && x.snap && x.snap.line && !x.closedAt);
+    return { text: n ? n.textContent : null, seen: simSeenMap().get(simSeenKey(t)) || null, stored: localStorage.getItem('sim_line_seen_v1') }; }, { sym: kept.sym });
+  expect(afterBack.text, 'the price recovered, the crossing stands').toBe(inks.text);
+  expect(afterBack.seen).toEqual({ which: 'stock', on: kept.today, at: kept.line.s });
+  expect(afterBack.stored, 'a made-up trade writes nothing to the device').toBeNull();
+  // (the kept crossing set aside, so each of the other states can be shown on the same trade)
+  const forget = () => page.evaluate(({ sym }) => { const t = simTrades.find(x => x.sym === sym && x.snap && x.snap.line && !x.closedAt); simSeenMap().delete(simSeenKey(t)); renderSim(); }, { sym: kept.sym });
+  await forget();
+  await expect(lineRow.locator('.sim-linel')).toHaveAttribute('data-state', 'holds');
+  // the option at its own line, the stock above its own; and it too stays crossed once the option is back
+  const optCross = await page.evaluate(({ sym, o }) => { const q = simQuotes.get(sym); window.__simKeepO = q.price; q.price = o; renderSim();
+    const at = document.querySelector('#simList .sim-linel[data-state="line"]').textContent; q.price = window.__simKeepO; renderSim();
+    const n = document.querySelector('#simList .sim-linel[data-state="line"]'); return { at, back: n ? n.textContent : null }; }, { sym: kept.sym, o: kept.line.o });
+  expect(optCross.at).toMatch(/^Line crossed [A-Z][a-z]{2} \d+: the option reached its \$\d+\.\d\d line: sell$/);
+  expect(optCross.back, 'the option recovered, the crossing stands').toBe(optCross.at);
+  await forget();
   // the clock: the last day reached with both lines holding
-  expect(await page.evaluate(({ sym }) => { simQuotes.get(sym).price = window.__simKeepO; const t = simTrades.find(x => x.sym === sym && x.snap && x.snap.line && !x.closedAt); window.__simKeepL = t.snap.line.last; t.snap.line.last = simNyDay(new Date()); renderSim();
+  expect(await page.evaluate(({ sym }) => { const t = simTrades.find(x => x.sym === sym && x.snap && x.snap.line && !x.closedAt); window.__simKeepL = t.snap.line.last; t.snap.line.last = simNyDay(new Date()); renderSim();
     const n = document.querySelector('#simList .sim-linel[data-state="clock"]'); const out = n ? n.textContent : null; t.snap.line.last = window.__simKeepL; renderSim(); return out; }, { sym: kept.sym })).toMatch(/^Clock ran out [A-Z][a-z]{2} \d+ \(day 0 of 21\): sell$/);
   await expect(lineRow.locator('.sim-linel')).toHaveAttribute('data-state', 'holds');
   // closed inside its line and its clock: the closed tab says so
@@ -14028,6 +14060,37 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
     return out;
   });
   expect(flipped, 'forced live: no demo trade kept, drawn or priced').toEqual({ trades: 0, rows: 0, asked: [] });
+
+  // A LIVE trade's first crossing is kept on the device (`sim_line_seen_v1`; the table has no door that rewrites an open
+  // trade): seen once, it survives the price's recovery AND a reload of the page's memory; a trade that is gone takes its
+  // entry with it; a stored entry that is not a crossing is not read. An invented ticker, never a holding.
+  const seenLive = await page.evaluate(() => {
+    const today = simNyDay(new Date()), occ = simOcc('ZZZT', '2027-03-19', 'C', 100), keepFor = simFor;
+    const t = { id: 'L1', sym: occ, side: 'buy', qty: 1, mult: 100, entry: 10, openedAt: new Date().toISOString(), snap: { line: simLineFor(10, 100, today) }, closedAt: null, exit: null };
+    const out = {};
+    try {
+      localStorage.setItem('sim_line_seen_v1', JSON.stringify({ L1: { which: 'clock', on: today, at: 1 }, gone: { which: 'stock', on: today, at: 1 } }));
+      DESK.mode = 'live'; simSeen = null; simTrades = [t];
+      simQuotes.set(occ, { price: 9 }); simQuotes.set('ZZZT', { price: 99 });
+      out.start = simLineState(t).state;                                   // a stored "clock" is not a crossing
+      simQuotes.get('ZZZT').price = 94; out.crossed = simLineState(t).state;
+      out.stored = JSON.parse(localStorage.getItem('sim_line_seen_v1'));   // written, and the trade that is gone pruned
+      simQuotes.get('ZZZT').price = 99; out.recovered = simLineState(t).state;
+      simSeen = null; out.reloaded = simLineState(t).hit;                  // read back from the device
+      out.words = simLineWords(t.snap.line, simLineState(t), false);
+    } finally {
+      simTrades = []; simQuotes.delete(occ); simQuotes.delete('ZZZT'); simSeen = null; localStorage.removeItem('sim_line_seen_v1');
+      DESK.mode = 'demo'; simFor = keepFor;
+    }
+    out.today = today;
+    return out;
+  });
+  expect(seenLive.start).toBe('holds');
+  expect(seenLive.crossed).toBe('line');
+  expect(seenLive.stored, 'the crossing is on the device, the gone trade\'s entry is not').toEqual({ L1: { which: 'stock', on: seenLive.today, at: 94 } });
+  expect(seenLive.recovered, 'the price recovered: still crossed').toBe('line');
+  expect(seenLive.reloaded).toEqual({ which: 'stock', on: seenLive.today, at: 94 });
+  expect(seenLive.words).toMatch(/^Line crossed [A-Z][a-z]{2} \d+: the stock reached its \$95\.00 line: sell$/);
 
   // A trade's daily bars are read ONCE per New York day (dashboard review E5, owner 2026-12-09: they only give the closes
   // before the week, month and year began); the price (`info`) is read on every poll. A forced refresh reads both, a new
