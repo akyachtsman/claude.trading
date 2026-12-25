@@ -51,112 +51,7 @@ function buildWbSettings() {
   const pop = document.getElementById('wbSettings-' + wbSetPane);
   while (pop.firstChild) pop.removeChild(pop.firstChild);
   const cols = el('div', 'wb-set-cols');
-  {
-    const key = wbSetPane;
-    const title = { p2: 'PRO 1 · LONG-TERM', p1: 'PRO 2 · SWING', p3: 'PRO 3 · DAY TRADING' }[key];
-    const cfg = wbState.cfg[key];
-    const col = el('div', 'wb-set-col');
-    col.appendChild(el('h3', 'wb-set-title', title));
-    col.appendChild(el('p', 'wb-set-group', 'Ticker'));
-    const tsel = document.createElement('select');
-    tsel.className = 'legacy-input wb-set-sym';
-    tsel.setAttribute('aria-label', title + ' ticker');
-    const follow = document.createElement('option');
-    follow.value = ''; follow.textContent = 'Desk symbol';
-    tsel.appendChild(follow);
-    for (const sym of Object.keys(wbState.data.symbols)) {
-      const o = document.createElement('option');
-      o.value = sym; o.textContent = sym;
-      tsel.appendChild(o);
-    }
-    tsel.value = cfg.sym && wbState.data.symbols[cfg.sym] ? cfg.sym : '';
-    tsel.addEventListener('change', () => {
-      cfg.sym = tsel.value || null; saveWbCfg();
-      if (cfg.sym) wbPosLoaded.delete(cfg.sym);   /* a pinned ticker is saved in wb_cfg_v3: a remembered, public choice, so Lock no longer owes it a purge */
-      renderCharts(wbState.data, wbState.lamp);
-    });
-    col.appendChild(tsel);
-    col.appendChild(el('p', 'wb-set-group', 'Chart style'));
-    for (const [name, val] of [['Candles', 'candle'], ['Line', 'line']]) {
-      const lab = el('label', 'wb-set-row');
-      const rb = document.createElement('input');
-      rb.type = 'radio'; rb.name = 'wb-type-' + key; rb.checked = (cfg.type || 'candle') === val;
-      rb.addEventListener('change', () => {
-        if (!rb.checked) return;
-        cfg.type = val; saveWbCfg();
-        renderCharts(wbState.data, wbState.lamp);
-      });
-      lab.appendChild(rb);
-      lab.appendChild(el('span', '', name));
-      col.appendChild(lab);
-    }
-    const group = (label, rows) => {
-      col.appendChild(el('p', 'wb-set-group', label));
-      for (const [name, get, set] of rows) {
-        const lab = el('label', 'wb-set-row');
-        const cb = document.createElement('input');
-        cb.type = 'checkbox'; cb.checked = get();
-        cb.addEventListener('change', () => {
-          set(cb.checked); saveWbCfg();
-          renderCharts(wbState.data, wbState.lamp);
-        });
-        lab.appendChild(cb);
-        lab.appendChild(el('span', '', name));
-        col.appendChild(lab);
-      }
-    };
-    /* Pro 3 (day trading) keeps a slim panel by owner ruling: Bollinger Bands
-       / Volume / Stochastic only — no MAs or S/R. Pro 1/2 carry the full set.
-       The weekly-stoch overlay now lives on Pro 2 ALONE (owner ruling
-       2026-07-17); Pro 1/Pro 3 render their native stoch only, so no overlay
-       toggle is offered there. */
-    const full = key !== 'p3';
-    const ind = [
-      ['Bollinger Bands', () => cfg.bb, v => { cfg.bb = v; }],
-      ['Volume', () => cfg.vol, v => { cfg.vol = v; }],
-      ['Stochastic', () => cfg.stoch, v => { cfg.stoch = v; }],
-      ...(key === 'p2' ? [['Stochastic (weekly)', () => cfg.stochW, v => { cfg.stochW = v; }]] : []),
-    ];
-    group('Indicators', ind);
-    /* Pro 2 alone colours by the crossover, so it alone gets this option.
-       Off by default: it recolours 21% of bars (measured over ~2y across the
-       25 charted symbols), and silently changing what every candle means on a
-       pane the owner reads for entries is not a default to assume.
-       The label names WHERE the ignored crosses are, not how big they are —
-       a cross inside the band always acts, however slight. */
-    if (key === 'p2') {
-      group('Candle colour', [
-        ['Steady (ignore crosses in the extremes)', () => cfg.stochSteady, v => { cfg.stochSteady = v; }],
-      ]);
-    }
-    /* Pro 3 alone trades on intraday bars, so it alone can show the extended
-       session (owner request 2026-07-29). */
-    if (key === 'p3') group('Session', [['Extended hours (4am–8pm ET)', () => cfg.ext, v => {
-      /* Rescale the window and pan offset across the flip so the pane keeps the
-         same CALENDAR span — 64 bars/day extended vs 26 regular. Without this,
-         switching on would shrink the view to well under a single day. */
-      const before = cfg.ext ? WB_P3_BARS_EXT : WB_P3_BARS_REG;
-      const after = v ? WB_P3_BARS_EXT : WB_P3_BARS_REG;
-      cfg.ext = v;
-      wbState.days3 = Math.max(20, Math.round(wbState.days3 * after / before));
-      wbState.off3 = Math.round(wbState.off3 * after / before);
-    }]]);
-    if (full) {
-      group('Moving averages', [25, 50, 100, 200, 1].map(n =>
-        ['SMA (' + n + ')', () => cfg.smas[n], v => { cfg.smas[n] = v; }]));
-      group('Support / resistance', [1, 2, 3].map(n =>
-        ['S' + n + ' / R' + n, () => cfg.sr[n], v => { cfg.sr[n] = v; }]));
-      /* Where the six levels COME FROM, separate from which are shown. Off by
-         default: pivots measure +3.09 pts against a matched null and the best
-         swing construction +0.70 (see periodPivots), so the stronger model
-         stays the default and this is an opt-in for reading the chart the way
-         the reference terminal frames it. */
-      group('S/R from', [
-        ['Prior peaks & troughs', () => cfg.srSwing, v => { cfg.srSwing = v; }],
-      ]);
-    }
-    cols.appendChild(col);
-  }
+  cols.appendChild(wbSettingsColumn(wbSetPane));
   pop.appendChild(cols);
   const reset = document.createElement('button');
   reset.type = 'button'; reset.className = 'wb-set-reset'; reset.textContent = 'Reset this chart';
@@ -168,7 +63,134 @@ function buildWbSettings() {
   pop.appendChild(reset);
 }
 
+/* One pane's settings column: its title, then what wbSettingsTicker and wbSettingsStyle add, then the checkbox
+   groups that pane has. */
+function wbSettingsColumn(key) {
+  const title = { p2: 'PRO 1 · LONG-TERM', p1: 'PRO 2 · SWING', p3: 'PRO 3 · DAY TRADING' }[key];
+  const cfg = wbState.cfg[key];
+  const col = el('div', 'wb-set-col');
+  col.appendChild(el('h3', 'wb-set-title', title));
+  wbSettingsTicker({ cfg, col, title });
+  wbSettingsStyle({ cfg, col, key });
+  const group = (label, rows) => {
+    col.appendChild(el('p', 'wb-set-group', label));
+    for (const [name, get, set] of rows) {
+      const lab = el('label', 'wb-set-row');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.checked = get();
+      cb.addEventListener('change', () => {
+        set(cb.checked); saveWbCfg();
+        renderCharts(wbState.data, wbState.lamp);
+      });
+      lab.appendChild(cb);
+      lab.appendChild(el('span', '', name));
+      col.appendChild(lab);
+    }
+  };
+  /* Pro 3 (day trading) keeps a slim panel by owner ruling: Bollinger Bands
+     / Volume / Stochastic only — no MAs or S/R. Pro 1/2 carry the full set.
+     The weekly-stoch overlay now lives on Pro 2 ALONE (owner ruling
+     2026-07-17); Pro 1/Pro 3 render their native stoch only, so no overlay
+     toggle is offered there. */
+  const full = key !== 'p3';
+  const ind = [
+    ['Bollinger Bands', () => cfg.bb, v => { cfg.bb = v; }],
+    ['Volume', () => cfg.vol, v => { cfg.vol = v; }],
+    ['Stochastic', () => cfg.stoch, v => { cfg.stoch = v; }],
+    ...(key === 'p2' ? [['Stochastic (weekly)', () => cfg.stochW, v => { cfg.stochW = v; }]] : []),
+  ];
+  group('Indicators', ind);
+  /* Pro 2 alone colours by the crossover, so it alone gets this option.
+     Off by default: it recolours 21% of bars (measured over ~2y across the
+     25 charted symbols), and silently changing what every candle means on a
+     pane the owner reads for entries is not a default to assume.
+     The label names WHERE the ignored crosses are, not how big they are —
+     a cross inside the band always acts, however slight. */
+  if (key === 'p2') {
+    group('Candle colour', [
+      ['Steady (ignore crosses in the extremes)', () => cfg.stochSteady, v => { cfg.stochSteady = v; }],
+    ]);
+  }
+  /* Pro 3 alone trades on intraday bars, so it alone can show the extended
+     session (owner request 2026-07-29). */
+  if (key === 'p3') group('Session', [['Extended hours (4am–8pm ET)', () => cfg.ext, v => {
+    /* Rescale the window and pan offset across the flip so the pane keeps the
+       same CALENDAR span — 64 bars/day extended vs 26 regular. Without this,
+       switching on would shrink the view to well under a single day. */
+    const before = cfg.ext ? WB_P3_BARS_EXT : WB_P3_BARS_REG;
+    const after = v ? WB_P3_BARS_EXT : WB_P3_BARS_REG;
+    cfg.ext = v;
+    wbState.days3 = Math.max(20, Math.round(wbState.days3 * after / before));
+    wbState.off3 = Math.round(wbState.off3 * after / before);
+  }]]);
+  if (full) {
+    group('Moving averages', [25, 50, 100, 200, 1].map(n =>
+      ['SMA (' + n + ')', () => cfg.smas[n], v => { cfg.smas[n] = v; }]));
+    group('Support / resistance', [1, 2, 3].map(n =>
+      ['S' + n + ' / R' + n, () => cfg.sr[n], v => { cfg.sr[n] = v; }]));
+    /* Where the six levels COME FROM, separate from which are shown. Off by
+       default: pivots measure +3.09 pts against a matched null and the best
+       swing construction +0.70 (see periodPivots), so the stronger model
+       stays the default and this is an opt-in for reading the chart the way
+       the reference terminal frames it. */
+    group('S/R from', [
+      ['Prior peaks & troughs', () => cfg.srSwing, v => { cfg.srSwing = v; }],
+    ]);
+  }
+  return col;
+}
+
+function wbSettingsTicker({ cfg, col, title }) {
+  col.appendChild(el('p', 'wb-set-group', 'Ticker'));
+  const tsel = document.createElement('select');
+  tsel.className = 'legacy-input wb-set-sym';
+  tsel.setAttribute('aria-label', title + ' ticker');
+  const follow = document.createElement('option');
+  follow.value = ''; follow.textContent = 'Desk symbol';
+  tsel.appendChild(follow);
+  for (const sym of Object.keys(wbState.data.symbols)) {
+    const o = document.createElement('option');
+    o.value = sym; o.textContent = sym;
+    tsel.appendChild(o);
+  }
+  tsel.value = cfg.sym && wbState.data.symbols[cfg.sym] ? cfg.sym : '';
+  tsel.addEventListener('change', () => {
+    cfg.sym = tsel.value || null; saveWbCfg();
+    if (cfg.sym) wbPosLoaded.delete(cfg.sym);   /* a pinned ticker is saved in wb_cfg_v3: a remembered, public choice, so Lock no longer owes it a purge */
+    renderCharts(wbState.data, wbState.lamp);
+  });
+  col.appendChild(tsel);
+}
+
+function wbSettingsStyle({ cfg, col, key }) {
+  col.appendChild(el('p', 'wb-set-group', 'Chart style'));
+  for (const [name, val] of [['Candles', 'candle'], ['Line', 'line']]) {
+    const lab = el('label', 'wb-set-row');
+    const rb = document.createElement('input');
+    rb.type = 'radio'; rb.name = 'wb-type-' + key; rb.checked = (cfg.type || 'candle') === val;
+    rb.addEventListener('change', () => {
+      if (!rb.checked) return;
+      cfg.type = val; saveWbCfg();
+      renderCharts(wbState.data, wbState.lamp);
+    });
+    lab.appendChild(rb);
+    lab.appendChild(el('span', '', name));
+    col.appendChild(lab);
+  }
+}
+
+/* wireCharts wires the Charts header once, at boot: the two span rows (wbWireZoom), the layout row
+   (wbWireLayout), the symbol box with its suggestions (wbWireSymbolBox), the three settings gears
+   (wbWireGears) and the three scroll locks (wbWireLocks). */
 function wireCharts() {
+  wbWireZoom();
+  wbWireLayout();
+  wbWireSymbolBox();
+  wbWireGears();
+  wbWireLocks();
+}
+
+function wbWireZoom() {
   const wireZoom = (segId, zooms, initial, apply) => {
     const seg = document.getElementById(segId);
     /* The initial pressed state is provisional: `wireCharts()` runs at load,
@@ -194,7 +216,9 @@ function wireCharts() {
      days of 5-min bars, so discrete day-presets all collapsed to one window.
      Range control is the bottom navigator instead — drag it to zoom anywhere
      within the session (owner ruling 2026-07-14). */
+}
 
+function wbWireLayout() {
   const layoutSeg = document.getElementById('chartLayout');
   /* label -> CFG KEY, and the two are deliberately crossed: the number is
      positional (Pro 1 is the leftmost pane, which is LONG-TERM = cfg.p2)
@@ -212,7 +236,9 @@ function wireCharts() {
     });
     layoutSeg.appendChild(b);
   }
+}
 
+function wbWireSymbolBox() {
   /* Symbol box: a typed roster symbol switches instantly; unknown tickers go
      through the origin-guarded quote-proxy in live mode — no unlock needed
      (demo has no backend ⇒ note). */
@@ -310,7 +336,9 @@ function wireCharts() {
     wbSlotClick = { i: -1, at: 0 };
     wbLoadSymbol(sym);
   });
+}
 
+function wbWireGears() {
   /* one header bar per chart — its gear opens that pane's own popover,
      anchored above the pane like the reference platform */
   const gears = ['p1', 'p2', 'p3'].map(k => [k, document.getElementById('wbGear-' + k), document.getElementById('wbSettings-' + k)]);
@@ -334,7 +362,9 @@ function wireCharts() {
     if (gears.some(([, b, pop]) => b.contains(ev.target) || pop.contains(ev.target))) return;
     closePop();
   });
+}
 
+function wbWireLocks() {
   /* scroll-zoom lock toggle — one small button per pane, next to its gear */
   for (const k of ['p1', 'p2', 'p3']) {
     const lockBtn = document.getElementById('wbLock-' + k);
