@@ -191,7 +191,8 @@ function simLineFor(entry, underPx, openedDay, R = LAYERS_RULES) {
    (`x.partDay`, the New York day of the first part sale; the page reads it off the trade's parts), the rest is sold if
    the option falls back to `f`. It counts from the later of those two days (`floor.from`), read as the line is read
    from the opening day: that day by its final close alone, a later session by its open (`at` = that open), low or
-   close, now by the price, or as this device saw it (`x.seen`, kind `floor`). A hit of kind `floor` joins `hits`
+   close, now by the price, or as this device saw it (`x.seenF`, { on, at }: kept apart from `x.seen`, so that a floor
+   that stops applying takes no line crossing with it). A hit of kind `floor` joins `hits`
    (same day: after the stock's line, before the option's and the clock). `floor` is { at, from, room } while it
    applies (room = how far the option stands above it in percent, null when unknown), else null. Pure. */
 function simLineStatus(line, x) {
@@ -264,7 +265,8 @@ function simLineStatus(line, x) {
   if (line.f > 0 && target && pd && pd <= x.today) {
     const from = pd > target.on ? pd : target.on, fh = [], hf = first(x.opt, line.f, from);
     if (hf) fh.push({ which: 'floor', on: hf.on, at: hf.at });
-    if (sn && sn.which === 'floor' && sn.on >= from && sn.on <= x.today) fh.push({ which: 'floor', on: sn.on, at: Number.isFinite(num(sn.at)) ? num(sn.at) : null });
+    const sf = x.seenF;
+    if (sf && /^\d{4}-\d{2}-\d{2}$/.test(String(sf.on)) && sf.on >= from && sf.on <= x.today) fh.push({ which: 'floor', on: sf.on, at: Number.isFinite(num(sf.at)) ? num(sf.at) : null });
     fh.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
     if (fh[0]) { hits.push(fh[0]); hits.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : order[a.which] - order[b.which])); end = hits[0]; }
     floor = { at: line.f, from, room: room(x.opt && x.opt.price, line.f) };

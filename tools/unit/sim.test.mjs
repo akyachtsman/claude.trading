@@ -397,10 +397,15 @@ test('simLineStatus: once a part is sold at the target, the rest is sold if the 
   assert.deepEqual(J_(gap.hit), { which: 'floor', on: '2026-12-31', at: 9.4 });
   // now by the price, and kept once this device saw it
   assert.deepEqual(J_(st('2026-12-31', { price: 9.9 }, P).hit), { which: 'floor', on: '2026-12-31', at: 9.9 });
-  const seen = st('2027-01-05', { price: 15 }, Object.assign({ seen: { which: 'floor', on: '2026-12-31', at: 9.9 } }, P));
+  const seen = st('2027-01-05', { price: 15 }, Object.assign({ seenF: { on: '2026-12-31', at: 9.9 } }, P));
   assert.deepEqual(J_(seen.hit), { which: 'floor', on: '2026-12-31', at: 9.9 });
-  assert.equal(st('2027-01-05', { price: 15 }, { seen: { which: 'floor', on: '2026-12-31', at: 9.9 } }).hit, null);   // a seen floor with no part sold is not a crossing
-  assert.equal(st('2027-01-05', { price: 15 }, Object.assign({ seen: { which: 'floor', on: '2026-12-29', at: 9.9 } }, P)).hit, null);   // nor one from before the floor applied
+  assert.equal(st('2027-01-05', { price: 15 }, { seenF: { on: '2026-12-31', at: 9.9 } }).hit, null);   // a seen fall back with no part sold is not a crossing
+  assert.equal(st('2027-01-05', { price: 15 }, Object.assign({ seenF: { on: '2026-12-29', at: 9.9 } }, P)).hit, null);   // nor one from before the floor applied
+  assert.equal(st('2027-01-05', { price: 15 }, Object.assign({ seen: { which: 'floor', on: '2026-12-31', at: 9.9 } }, P)).hit, null);   // and `seen` holds line crossings only
+  // it is kept APART from the line: a seen option crossing stands beside it, and still stands when the floor does not apply
+  const two = st('2027-01-05', { price: 15 }, Object.assign({ seen: { which: 'option', on: '2026-12-31', at: 4 }, seenF: { on: '2026-12-31', at: 4 } }, P));
+  assert.deepEqual(J_(two.hits.map(h => h.which)), ['floor', 'option']);
+  assert.deepEqual(J_(st('2027-01-05', { price: 15 }, { seen: { which: 'option', on: '2026-12-31', at: 4 }, seenF: { on: '2026-12-31', at: 4 } }).hit), { which: 'option', on: '2026-12-31', at: 4 });
   // the stock's line on the same day comes first; the option's own line lies under the floor and comes after it
   const both = st('2027-01-05', { price: 4 }, P, { price: 94, series: und });
   assert.deepEqual(J_(both.hits.map(h => h.which)), ['stock', 'floor', 'option']); assert.equal(both.hit.which, 'stock');

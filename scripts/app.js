@@ -13190,17 +13190,19 @@ function simLineState(t) {
   /* a closed row also reads what was stored with its exit (simExitSnap); simLineStatus checks the kind and the day */
   const stored = k => (t.closedAt && t.exitSnap && t.exitSnap[k] && typeof t.exitSnap[k] === 'object' ? t.exitSnap[k] : null);
   const seen = simSeenMap().get(key) || stored('cross') || null, seenT = simSeenMap().get(key + SIM_SEEN_T) || stored('tgt') || null;
+  const seenF = simSeenMap().get(key + SIM_SEEN_F) || stored('floor') || null;
   const partDay = simFirstPartDay(t);   /* the floor of the rest counts from the first part sale (rules v28) */
-  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series, seriesDay: oq.seriesDay }, und: { series: uq.series, seriesDay: uq.seriesDay }, seen, seenT, partDay, closed: true });
-  const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen, seenT, partDay });
+  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series, seriesDay: oq.seriesDay }, und: { series: uq.series, seriesDay: uq.seriesDay }, seen, seenT, seenF, partDay, closed: true });
+  const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen, seenT, seenF, partDay });
   /* the first crossing of a line is kept: a later poll that finds the price back above it must not unsay "sell" */
-  const first = st && st.hits.find(h => h.which !== 'clock');
-  /* A kept crossing that no longer counts is not kept: a `floor` whose part sale was since removed is not among the
-     hits, and whatever its day it must not stand in the way of a real crossing (Codex P2, PR #416). One that still
-     counts gives way only to an earlier one, or to the one that ranks before it on the same day. */
-  const kept = seen && st && st.hits.some(h => h.which === seen.which && h.on === seen.on) ? seen : null;
-  if (first && (!kept || first.on < kept.on || (first.on === kept.on && first.which !== kept.which))) { simSeenMap().set(key, { which: first.which, on: first.on, at: first.at }); simSeenSave(); }
-  else if (st && seen && !kept && simSeenMap().delete(key)) simSeenSave();
+  const first = st && st.hits.find(h => h.which !== 'clock' && h.which !== 'floor');
+  if (first && (!seen || first.on < seen.on)) { simSeenMap().set(key, { which: first.which, on: first.on, at: first.at }); simSeenSave(); }
+  /* The rest falling back to its cost (rules v28) is kept the same way, but APART from the line (under the id + ':f'):
+     a floor stops applying when its part sale is removed, and it must then take no line crossing with it, nor stand
+     in the way of one (three Codex P2s, PR #416). While no floor applies, a kept fall back is dropped. */
+  const firstF = st && st.hits.find(h => h.which === 'floor');
+  if (firstF && (!seenF || firstF.on < seenF.on)) { simSeenMap().set(key + SIM_SEEN_F, { which: 'floor', on: firstF.on, at: firstF.at }); simSeenSave(); }
+  else if (st && !st.floor && simSeenMap().delete(key + SIM_SEEN_F)) simSeenSave();
   /* and so is the first reach of the target (ruling R): a price that falls back must not unsay "sell a part" */
   const firstT = st && st.tHits[0];
   if (firstT && (!seenT || firstT.on < seenT.on)) { simSeenMap().set(key + SIM_SEEN_T, { which: firstT.which, on: firstT.on, at: firstT.at }); simSeenSave(); }
@@ -13209,8 +13211,9 @@ function simLineState(t) {
 /* The crossings this device has seen, by trade (`sim_line_seen_v1`; the demo's are kept for the page only). The table
    has no door that rewrites an open trade, so this is a device's memory, not the trade's: another device finds a
    crossing again from the daily bars, which hold every day's low but the opening day's. */
-const SIM_SEEN_KEY = 'sim_line_seen_v1', SIM_SEEN_T = ':t';   /* a trade's target is kept beside its line, under its id + ':t' */
-const SIM_SEEN_KINDS = ['stock', 'gap', 'option', 'floor', 'tstock', 'tgap', 'toption'];   /* `floor`: the rest fell back to its cost (rules v28) */
+const SIM_SEEN_KEY = 'sim_line_seen_v1', SIM_SEEN_T = ':t', SIM_SEEN_F = ':f';   /* a trade's target is kept beside its line under its id + ':t', the rest's fall back to its cost (rules v28) under its id + ':f' */
+const SIM_SEEN_KINDS = { '': ['stock', 'gap', 'option'], [SIM_SEEN_T]: ['tstock', 'tgap', 'toption'], [SIM_SEEN_F]: ['floor'] };
+const simSeenTail = k => (String(k).endsWith(SIM_SEEN_T) ? SIM_SEEN_T : String(k).endsWith(SIM_SEEN_F) ? SIM_SEEN_F : '');
 let simSeen = null;
 const simSeenKey = t => (DESK.mode === 'demo' ? 'demo:' : '') + t.id;
 function simSeenMap() {
@@ -13219,7 +13222,7 @@ function simSeenMap() {
   try {
     const raw = JSON.parse(localStorage.getItem(SIM_SEEN_KEY) || '{}');
     for (const [k, v] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
-      if (v && typeof v === 'object' && SIM_SEEN_KINDS.includes(v.which) && v.which.startsWith('t') === String(k).endsWith(SIM_SEEN_T) && /^\d{4}-\d{2}-\d{2}$/.test(String(v.on))) simSeen.set(String(k), { which: v.which, on: v.on, at: Number.isFinite(Number(v.at)) ? Number(v.at) : null });
+      if (v && typeof v === 'object' && SIM_SEEN_KINDS[simSeenTail(k)].includes(v.which) && /^\d{4}-\d{2}-\d{2}$/.test(String(v.on))) simSeen.set(String(k), { which: v.which, on: v.on, at: Number.isFinite(Number(v.at)) ? Number(v.at) : null });
     }
   } catch (e) { /* no storage, or not ours: start empty */ }
   return simSeen;
@@ -13227,7 +13230,7 @@ function simSeenMap() {
 function simSeenSave() {
   if (DESK.mode === 'demo') return;
   const ids = new Set(simTrades.map(t => String(t.id))), out = {};
-  for (const [k, v] of simSeenMap()) if (!k.startsWith('demo:') && ids.has(k.endsWith(SIM_SEEN_T) ? k.slice(0, -SIM_SEEN_T.length) : k)) out[k] = v;
+  for (const [k, v] of simSeenMap()) if (!k.startsWith('demo:') && ids.has(k.slice(0, k.length - simSeenTail(k).length))) out[k] = v;
   try { localStorage.setItem(SIM_SEEN_KEY, JSON.stringify(out)); } catch (e) { /* kept for the page only */ }
 }
 
@@ -13325,16 +13328,17 @@ function simPartsOf(t) {
   return { sold, n };
 }
 /* What is stored with an exit: the chart's readings then and, for a trade with a line, what this device knows of it at
-   that moment — the first crossing of the line (`cross`) and the target's reach (`tgt`). The device's memory of both
+   that moment — the first crossing of the line (`cross`), the target's reach (`tgt`) and the rest's fall back to its
+   cost (`floor`, rules v28). The device's memory of them
    is kept under the trade's id, and a part sold out of it is a row with an id of its own, read from bars that leave its
    closing day out: without these the part of a trade whose line was crossed would read "inside its line" (Codex P2,
    PR #412). A closed row reads them back wherever it is opened (simLineState). */
 function simExitSnap(t) {
   const snap = simSnapshot(t.sym), ls = simLineOf(t) ? simLineState(t) : null;
-  const g = ls && ls.target, c = ls && ls.hits.find(h => h.which !== 'clock');
-  if (!g && !c) return snap;
+  const g = ls && ls.target, c = ls && ls.hits.find(h => h.which !== 'clock' && h.which !== 'floor'), f = ls && ls.hits.find(h => h.which === 'floor');
+  if (!g && !c && !f) return snap;
   const keep = h => ({ which: h.which, on: h.on, at: h.at });
-  return Object.assign({}, snap || {}, c ? { cross: keep(c) } : {}, g ? { tgt: keep(g) } : {});
+  return Object.assign({}, snap || {}, c ? { cross: keep(c) } : {}, g ? { tgt: keep(g) } : {}, f ? { floor: keep(f) } : {});
 }
 async function simRemoveTrade(id) {
   if (DESK.mode === 'demo') { simTrades = simTrades.filter(x => x.id !== id); return { ok: true }; }
