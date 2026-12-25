@@ -689,6 +689,8 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   const answers = [];
   const OCORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'x-options-asof, x-options-target, x-options-done, x-options-total, x-options-failed' };
   const calls = [], optCalls = [], optAnswers = [];
+  const shutPages = new Set();
+  const shut = async (live) => { shutPages.add(live); await live.close(); };
   const open = async (switchOn) => {
     const live = await browser.newPage();
     await live.route(`${LIVE_BACKEND}/**`, r => r.fulfill({ status: 503, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' }));
@@ -710,12 +712,21 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
       if (!a.payload) return r.fulfill({ status: 200, headers: head, contentType: 'application/json', body: JSON.stringify({ ok: true, ready: false, target: a.target, done: a.done, total: a.total }) });
       return r.fulfill({ status: 200, headers: { ...head, 'x-layers-asof': a.payload.asOf }, contentType: 'application/octet-stream', body: gzipSync(JSON.stringify(a.payload)) });
     });
+    // config.js is asked for more than once: by the page, and by the measurement worker each time a payload is scored
+    // (scripts/layers-worker.js, importScripts). WebKit sends the worker's request through this route too, and it can
+    // still be here when the step closes the page: the fetched answer is then thrown away under the handler
+    // ("apiResponse.text: Response has been disposed", iPhone and iPad, CI runs of #427 and #428). A request of a page
+    // this test has closed (`shut`, below) has nobody to answer, so its failure is not one; any other failure still is.
     await live.route(/\/scripts\/config\.js/, async r => {
-      const res = await r.fetch();
-      const shipped = await res.text();
-      expect(shipped, 'the switch is in config.js, on as shipped').toContain('const DESK_LAYERS_LIVE = true;');
-      expect(shipped, 'the options feed\'s switch ships ON (deployed 2026-12-09)').toContain('const DESK_OPTIONS_LIVE = true;');
-      await r.fulfill({ response: res, body: switchOn ? shipped : shipped.replace('const DESK_LAYERS_LIVE = true;', 'const DESK_LAYERS_LIVE = false;').replace('const DESK_OPTIONS_LIVE = true;', 'const DESK_OPTIONS_LIVE = false;') });
+      try {
+        const res = await r.fetch();
+        const shipped = await res.text();
+        expect(shipped, 'the switch is in config.js, on as shipped').toContain('const DESK_LAYERS_LIVE = true;');
+        expect(shipped, 'the options feed\'s switch ships ON (deployed 2026-12-09)').toContain('const DESK_OPTIONS_LIVE = true;');
+        await r.fulfill({ response: res, body: switchOn ? shipped : shipped.replace('const DESK_LAYERS_LIVE = true;', 'const DESK_LAYERS_LIVE = false;').replace('const DESK_OPTIONS_LIVE = true;', 'const DESK_OPTIONS_LIVE = false;') });
+      } catch (e) {
+        if (!shutPages.has(live)) throw e;
+      }
     });
     await live.goto(new URL('./', page.url()).href);
     await live.waitForFunction(() => typeof DESK !== 'undefined' && DESK.mode !== 'demo', null, { timeout: 20000 });
@@ -729,7 +740,7 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   expect(optCalls.length, 'switched off: desk-options is never called either').toBe(0);
   await expect(live.locator('#layersPanel')).toBeHidden();
   await expect(live.locator('#sigPanel'), 'switched off: the Trading signals panel stays hidden too').toBeHidden();
-  await live.close();
+  await shut(live);
 
   // 2. Switched on, the first sweep not finished: still hidden, nothing scored.
   answers.push({ target: demo.asOf, done: 40, total: 590 });
@@ -934,12 +945,12 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   expect(await live.evaluate(() => [lyDetailSt === window.__lyOldSt, document.getElementById('layersDetailTitle').textContent]), 'a stock gone from the result: the card is left alone').toEqual([false, sA]);
   await live.keyboard.press('Escape');
   await expect(live.locator('#layersDetailBackdrop')).toBeHidden();
-  await live.close();
+  await shut(live);
 
   // 6. A Fear & Greed history that stopped 20 days back is called STALE.
   answers.push({ target: demo.asOf, done: 590, total: 590, payload: payload(fgOld) });
   live = await open(true);
   await expect(live.locator('#layersPanel')).toBeVisible({ timeout: 20000 });
   await expect(live.locator('#layersNotYet')).toContainText('CNN Fear & Greed is STALE');
-  await live.close();
+  await shut(live);
 });
