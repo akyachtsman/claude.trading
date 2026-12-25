@@ -1517,10 +1517,10 @@
   .sim-side { display: inline-block; margin-left: 6px; padding: 1px 4px; border: 1px solid var(--ly-border); border-radius: var(--radius-sm); font: 600 9px/1.2 var(--font-sans); letter-spacing: .05em; vertical-align: 2px; }
   .sim-row .sim-snapl { grid-column: 1 / -1; font-family: var(--font-sans); }
   /* the line and the clock of a bought call (owner ruling P): quiet while it holds, the accent once either is crossed
-     (never the loss ink: a crossed line is a rule to act on, not a result) */
+     (never the loss ink: a crossed line is a rule to act on, not a result), and once the target is reached (ruling R) */
   .sim-row .sim-linel { grid-column: 1 / -1; font: 500 var(--font-2xs)/1.3 var(--font-sans); color: var(--ly-ink-2); white-space: normal; }
-  .sim-row .sim-linel[data-state="line"], .sim-row .sim-linel[data-state="clock"] { color: var(--ly-accent); font-weight: 600; }
-  .sim-linebox[data-state="line"] .sim-linenow, .sim-linebox[data-state="clock"] .sim-linenow { color: var(--ly-accent); font-weight: 600; }
+  .sim-row .sim-linel[data-state="line"], .sim-row .sim-linel[data-state="clock"], .sim-row .sim-linel[data-state="target"] { color: var(--ly-accent); font-weight: 600; }
+  .sim-linebox[data-state="line"] .sim-linenow, .sim-linebox[data-state="clock"] .sim-linenow, .sim-linebox[data-state="target"] .sim-linenow { color: var(--ly-accent); font-weight: 600; }
   .sim-linenow { margin: 0 0 4px; font: 500 var(--font-xs)/1.4 var(--font-sans); }
   /* dialogs */
   .sim-dialog { width: min(560px, calc(100vw - 32px)); }
