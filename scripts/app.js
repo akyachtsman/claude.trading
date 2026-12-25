@@ -15,7 +15,7 @@ function svgEl(tag, attrs) {
   for (const k in attrs) n.setAttribute(k, attrs[k]);
   return n;
 }
-function pathFrom(points) { return points.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(''); }
+function pathFrom(points, dp = 1) { return points.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(dp) + ' ' + p[1].toFixed(dp)).join(''); }
 
 function sparkline(values, w, h, stroke) {
   const svg = svgEl('svg', { viewBox: '0 0 ' + w + ' ' + h, 'aria-hidden': 'true', focusable: 'false' });
@@ -9572,7 +9572,7 @@ const ECON_SPARK_PAD = 3;
 /* the height (in the chart's own 100 x 32 units) a value is drawn at — shared by the line and by the value axis, so a label
    can never sit anywhere but on the height it names */
 const econSparkY = (v, lo, span) => span > 0 ? ECON_SPARK_H - ECON_SPARK_PAD - (v - lo) / span * (ECON_SPARK_H - 2 * ECON_SPARK_PAD) : ECON_SPARK_H / 2;
-function econSpark(points, label, grid) {
+function econSpark(points, label, grid, dp = 1) {   /* dp: decimals of the path — the big chart (econBig) stretches these 100 units over ~900px */
   const vals = (Array.isArray(points) ? points : []).map(p => fmtToNum(p[1]));
   if (vals.length < 2) return null;
   const w = ECON_SPARK_W, h = ECON_SPARK_H;
@@ -9586,7 +9586,7 @@ function econSpark(points, label, grid) {
     const y = econSparkY(g, lo, span).toFixed(2);
     svg.appendChild(svgEl('line', { class: 'econ-grid', x1: 0, x2: w, y1: y, y2: y, 'vector-effect': 'non-scaling-stroke' }));
   }
-  const line = pathFrom(pts);
+  const line = pathFrom(pts, dp);
   svg.appendChild(svgEl('path', { class: 'econ-area', d: line + 'L' + pts[pts.length - 1][0].toFixed(1) + ' ' + h + 'L' + pts[0][0].toFixed(1) + ' ' + h + 'Z' }));
   svg.appendChild(svgEl('path', { class: 'econ-line', d: line, fill: 'none', 'vector-effect': 'non-scaling-stroke' }));
   return svg;
@@ -9599,24 +9599,24 @@ function econSpark(points, label, grid) {
    tooltip / data-span now. Both axes are computed from the SAME points the line is drawn from (`econSparkY`, `econIdxFrac`), so a label
    cannot name a place the line is not. */
 
-/* up to three round values inside the data's range, never finer than the row's own decimals; when no round step gives two or three
-   the min and max themselves; a flat series (or one narrower than a unit of its last decimal) gets its one value */
-function econYTicks(vals, dec) {
+/* up to `max` round values (three on a row, more in the big chart) inside the data's range, never finer than the row's own decimals; when no
+   round step gives two to `max` of them, the min and max themselves; a flat series (or one narrower than a unit of its last decimal) gets its one value */
+function econYTicks(vals, dec, max = 3) {
   const lo = Math.min(...vals), hi = Math.max(...vals), range = hi - lo, unit = Math.pow(10, -dec);
   if (!(range > 0)) return [lo];
-  const base = Math.pow(10, Math.floor(Math.log10(range / 3)));
+  const base = Math.pow(10, Math.floor(Math.log10(range / max)));
   for (const m of [1, 2, 5, 10, 20, 50]) {
     const step = base * m;
     if (step < unit - 1e-12) continue;
     const first = Math.ceil(lo / step - 1e-9), last = Math.floor(hi / step + 1e-9), n = last - first + 1;
-    if (n >= 2 && n <= 3) return Array.from({ length: n }, (_, i) => Number(((first + i) * step).toFixed(6)));
+    if (n >= 2 && n <= max) return Array.from({ length: n }, (_, i) => Number(((first + i) * step).toFixed(6)));
   }
   return Number(lo.toFixed(dec)) === Number(hi.toFixed(dec)) ? [(lo + hi) / 2] : [lo, hi];
 }
 /* the value axis: the labels, each at the height `econSparkY` draws its value at. Returns the element and the values (the chart
    draws a dashed line at each). aria-hidden: the chart's own accessible name and the row's tooltip carry the numbers. */
-function econYAxis(vals, dec, px) {
-  const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo, ticks = econYTicks(vals, dec);
+function econYAxis(vals, dec, px, max) {
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo, ticks = econYTicks(vals, dec, max);
   /* A currency row (the crude-oil prices, `px`) has a wider axis (38px against 26) and prints its labels at the FEWEST decimals that
      show every value EXACTLY — "90", "91" for a dollar step, "90.5" for a half — so a label is as short as it can be without ever
      naming a different number (100.5 must not read "101"). A yield keeps its own decimals ("4.90"). */
@@ -9654,14 +9654,14 @@ const ECON_X_MINUTES = [15, 30, 60, 120, 180, 240, 360, 720];
 /* the time axis of a 1D chart: the smallest round clock step (Pacific) that leaves at most three labelled marks, each a clock time
    (midnight is "00:00", never a date — owner 2026-10-06) — plus a small unlabelled mark at every other hour when the labels are further
    apart than that. A span too short for a mark is labelled at its two ends. */
-function econXTicksIntraday(pts) {
+function econXTicksIntraday(pts, max = 3) {
   const ts = pts.map(p => p[0]), t0 = ts[0], t1 = ts[ts.length - 1], grid = [];
   for (let t = Math.ceil(t0 / 900000) * 900000; t <= t1; t += 900000) { const m = econPtMinutes(t); if (m >= 0) grid.push([t, m]); }
   /* TIMES ONLY (owner 2026-10-06: "daily should only show the time in the graph not the date"): Pacific midnight is "00:00" like any other
      round mark, not the date it used to print there. The dates still ride in the chart's data-span, accessible name and tooltip. */
   const clock = (t, m) => econPad2(Math.floor(m / 60)) + ':' + econPad2(m % 60);
   let step = 0, major = [];
-  for (const s of ECON_X_MINUTES) { const hit = grid.filter(g => g[1] % s === 0); if (hit.length <= 3) { step = s; major = hit; break; } }
+  for (const s of ECON_X_MINUTES) { const hit = grid.filter(g => g[1] % s === 0); if (hit.length <= max) { step = s; major = hit; break; } }
   if (!major.length) return [{ f: 0, label: fmtClockBare(new Date(t0).toISOString()) }, { f: 1, label: fmtClockBare(new Date(t1).toISOString()) }];
   const out = major.map(([t, m]) => ({ f: econIdxFrac(ts, t), label: clock(t, m) }));
   if (step > 60) for (const [t, m] of grid) if (m % 60 === 0 && m % step !== 0) out.push({ f: econIdxFrac(ts, t), label: '', minor: true });
@@ -9671,12 +9671,12 @@ function econXTicksIntraday(pts) {
    line is drawn in index order, so a weekend or an overnight gap is compressed and the mark sits where the line actually turns the page), labelled
    with the date ("Oct 6") for at most three of them — all of them when there are three or fewer, else the first, the middle and the last — and the rest
    left as small unlabelled marks. A series that never crosses a Pacific midnight (less than a day) falls back to its two clock ends. */
-function econXTicksWeek(pts) {
+function econXTicksWeek(pts, max = 3) {
   const ts = pts.map(p => p[0]), n = ts.length, starts = [];
   let prev = ptDateKey(new Date(ts[0]));
   for (let i = 1; i < n; i++) { const d = ptDateKey(new Date(ts[i])); if (d !== prev) { starts.push([i, d]); prev = d; } }
   if (!starts.length) return [{ f: 0, label: fmtClockBare(new Date(ts[0]).toISOString()) }, { f: 1, label: fmtClockBare(new Date(ts[n - 1]).toISOString()) }];
-  const named = new Set(starts.length <= 3 ? [...starts.keys()] : [0, Math.floor((starts.length - 1) / 2), starts.length - 1]);
+  const named = new Set(starts.length <= max ? [...starts.keys()] : [0, Math.floor((starts.length - 1) / 2), starts.length - 1]);
   return starts.map(([i, d], k) => ({ f: i / (n - 1), label: named.has(k) ? fmtShortDate(d) : '', minor: !named.has(k) }));
 }
 /* the time axis of a daily or monthly chart: calendar marks (Mondays, month starts, quarter starts, half-years, years, every second year)
@@ -9687,7 +9687,7 @@ const ECON_X_CAL = [
   ['half', (y, mo, d) => d === 1 && (mo === 0 || mo === 6)], ['year', (y, mo, d) => d === 1 && mo === 0],
   ['2y', (y, mo, d) => d === 1 && mo === 0 && y % 2 === 0], ['5y', (y, mo, d) => d === 1 && mo === 0 && y % 5 === 0],
 ];
-function econXTicksDates(pts, cadence) {
+function econXTicksDates(pts, cadence, max = 3) {
   const ts = pts.map(p => { const s = String(p[0]); return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); });
   const t0 = ts[0], t1 = ts[ts.length - 1], long = t1 - t0 >= 300 * 86400000;
   const iso = t => new Date(t).toISOString().slice(0, 10);
@@ -9702,7 +9702,7 @@ function econXTicksDates(pts, cadence) {
   for (let t = t0; t <= t1; t += 86400000) days.push(t);
   for (const [kind, test] of ECON_X_CAL) {
     const hit = days.filter(t => { const d = new Date(t); return test(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCDay()); });
-    if (hit.length >= 2 && hit.length <= 3) return hit.map(t => ({ f: econIdxFrac(ts, t), label: name(t, kind) }));
+    if (hit.length >= 2 && hit.length <= max) return hit.map(t => ({ f: econIdxFrac(ts, t), label: name(t, kind) }));
   }
   const n = pts.length, idx = [...new Set([0, Math.round((n - 1) / 2), n - 1])];
   return idx.map(i => ({ f: n > 1 ? i / (n - 1) : 0, label: econEndLabel(iso(ts[i]), cadence, long) }));
@@ -9768,11 +9768,11 @@ function econWatchAxes(list) {
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
 }
 /* the chart with both axes, appended to the row's chart column: the plot (the svg and the value axis side by side) over the time axis */
-function econPlot(chart, pts, label, r, ticks, span) {
-  const dec = econDec(r), ya = econYAxis(pts.map(p => fmtToNum(p[1])), dec, !!r.pre);
+function econPlot(chart, pts, label, r, ticks, span, big) {
+  const dec = econDec(r), ya = econYAxis(pts.map(p => fmtToNum(p[1])), dec, !!r.pre, big ? big.yMax : undefined);
   if (r.pre) chart.classList.add('is-px');   /* the wider value axis of a currency row */
   const plot = el('div', 'econ-plot');
-  const svg = econSpark(pts, label, ya.ticks);
+  const svg = econSpark(pts, label, ya.ticks, big ? 3 : 1);
   plot.appendChild(svg);
   plot.appendChild(ya.box);
   chart.appendChild(plot);
@@ -9784,7 +9784,7 @@ function econPlot(chart, pts, label, r, ticks, span) {
   const desc = 'Chart spans ' + span + '. Value axis ' + ya.labels.map(t => t + (r.unit || '')).join(', ') + '. Time axis '
     + (ticks.filter(t => t.label).map(t => t.label).join(', ') || 'none') + '.';
   const sr = el('span', 'econ-sr', desc);
-  sr.id = 'econ-desc-' + r.id;
+  sr.id = (big ? 'econ-big-desc-' : 'econ-desc-') + r.id;
   chart.appendChild(sr);
   svg.setAttribute('aria-describedby', sr.id);
   return desc;
@@ -9822,6 +9822,10 @@ function econChrome() {
     /* no footer note (owner, 2026-10-01: "I want a per index source"): every row names its own source in its tiny
        `.econ-src` line (econSourceLabel) and the row's tooltip says the rest. */
     body.append(bar, list);
+    list.addEventListener('click', ev => {   /* one listener: every update rebuilds the rows */
+      const b = ev.target.closest('.econ-open');
+      if (b) openEconBig(b.closest('.econ-row').dataset.id, b);
+    });
     econWatchAxes(list);
     syncEconTf();
   }
@@ -9965,7 +9969,7 @@ function econArmNew() {
 function renderEcon(payload) {
   const chrome = econChrome();
   if (!chrome) return;
-  const list = chrome.list;
+  const list = chrome.list, held = econHeldRow();
   econState.shown = payload || null;
   list.textContent = '';
   list.classList.toggle('is-pending', econState.pending);
@@ -10008,6 +10012,17 @@ function renderEcon(payload) {
   if (econIO) econIO.disconnect();
   for (const li of list.querySelectorAll('.econ-row.is-new')) econWatch(li);
   if (!econIO) econArmNew();
+  if (held) econFocusOpen(held);
+  econBigSync();
+}
+/* A row is rebuilt under the viewer every time its number ticks: the keyboard's place on a chart button moves to the new row. */
+function econHeldRow() {
+  const a = document.activeElement, li = a && a.matches('.econ-open') ? a.closest('.econ-row') : null;
+  return li ? li.dataset.id : '';
+}
+function econFocusOpen(id) {
+  const b = document.querySelector('#econList .econ-row[data-id="' + id + '"] .econ-open');
+  if (b) b.focus({ preventScroll: true });
 }
 
 /* Where THIS number came from, for the tiny line under each row (owner request 2026-10-01) — the visible twin of the
@@ -10107,6 +10122,14 @@ function econRow(r, chartsMatch) {
       chart.appendChild(el('span', 'econ-noline'));
       if (!missing) chart.appendChild(el('span', 'econ-cap', chartsMatch ? 'no chart' : 'span unavailable'));
     }
+  }
+  /* the whole chart opens the big one (econBig, owner 2026-12-24). A row with no reading has nothing to open. */
+  if (!missing) {
+    const open = el('button', 'econ-open');
+    open.type = 'button';
+    open.setAttribute('aria-label', 'Open the ' + (r.label || r.id) + ' chart');
+    open.setAttribute('aria-haspopup', 'dialog');
+    chart.appendChild(open);
   }
   li.appendChild(chart);
 
@@ -10277,11 +10300,14 @@ function econLiveRepaint() {
        (its tooltip) is not torn down every half minute, and a row with nothing live on it keeps its NEW watch */
     const nc = next.querySelector('.econ-chart'), oc = li.querySelector('.econ-chart');   /* the 1D bars land without changing any text */
     if (next.textContent === li.textContent && next.title === li.title && nc && oc && nc.innerHTML === oc.innerHTML) continue;
+    const held = econHeldRow() === li.dataset.id;
     li.replaceWith(next);
+    if (held) econFocusOpen(li.dataset.id);
     if (next.classList.contains('is-new')) econWatch(next);
     rebuilt = true;
   }
   if (rebuilt) econArmNew();
+  econBigSync();
 }
 /* How soon to ask again: every minute while the bond cash session runs, every ten minutes around it on a trading day,
    hourly at weekends and holidays — NYSE holidays plus Columbus Day and Veterans Day (BOND_ONLY_HOLIDAYS). */
@@ -10315,6 +10341,7 @@ async function econLiveFetch(force) {
   /* the day's bars ride the same cadence while 1D is showing — fetched CONCURRENTLY with the quote and awaited below, so a forced
      "Refresh now" stays pending until they have landed too (Codex, PR #301); econBarsFetch never throws, the catch is belt and braces */
   const barsP = econBarsView() ? econBarsFetch(forced).catch(() => {}) : null;
+  if (econBig.id && econBig.tf !== econTf) econBarsFetch(false, econBig.tf).catch(() => {});   /* the big chart keeps its own span */
   /* ...and a batch launched WHILE the quote was out (1D picked mid-refresh: econPickSpan starts it) is waited for too — whoever started
      it, `econBars.p` is the one in flight (Codex, PR #301) */
   const barsWait = () => { const p = barsP || econBars.p || econBarsWk.p; return p ? p.catch(() => {}) : null; };
@@ -10353,8 +10380,8 @@ const econBars = { m: {}, p: null, at: 0 };  /* m: row id → { pts: [[ms, price
 const econBarsWk = { m: {}, p: null, at: 0 };
 const ECON_BARS_WK_MS = 5 * 60000;
 /* which bars the span showing draws, if any: { store, range, multi } — 1D is one session, 1W is five */
-function econBarsView() {
-  return econTf === '1d' ? { store: econBars, range: '1D', multi: false } : econTf === '1w' ? { store: econBarsWk, range: '5D', multi: true } : null;
+function econBarsView(tf = econTf) {
+  return tf === '1d' ? { store: econBars, range: '1D', multi: false } : tf === '1w' ? { store: econBarsWk, range: '5D', multi: true } : null;
 }
 
 /* The request: a plain GET from this browser, 8 s, NEVER throws — { ok, body } or { ok: false, why, detail }. */
@@ -10432,8 +10459,8 @@ function econBarsEntry(id, res, prev, now, multi) {
   return { pts: [], fetchedAt: 0, why, detail };
 }
 /* Fetch all three rows' bars (only while 1D is the view; never in demo, which draws seeded bars). Newest request wins. */
-function econBarsFetch(force) {
-  const view = econBarsView();
+function econBarsFetch(force, tf) {
+  const view = econBarsView(tf);
   if (DESK.mode === 'demo' || !DESK_DB.url || !view) return Promise.resolve();
   const st = view.store;
   /* ONE batch at a time: a second caller (a tab coming back starts the quote poll AND asks for fresh bars) gets the batch already in
@@ -10652,7 +10679,7 @@ function econCrudeWhen(r) {
 
 /* The rows for what is held. Before the first reply has landed there are none (the rows appear a moment after the yields); after
    it, a row with nothing usable is a NO DATA row with the reason, never an invented number. */
-function econCrudeRows(now) {
+function econCrudeRows(now, range = econRange) {
   if (DESK.mode === 'demo' || !econCrude.landedAt) return [];
   const keep = Math.max(ECON_CRUDE_KEEP_MS, 2 * econCrudeDelaySec(econCrude.landedAt) * 1000);
   return ECON_CRUDE_IDS.map(id => {
@@ -10666,7 +10693,7 @@ function econCrudeRows(now) {
        then the chart is dropped and only the reason is left — never an ageing chart that looks current */
     const histAge = now - (m.dailyAt || 0), histDropped = !!m.dailyWhy && histAge > keep;
     if (Array.isArray(m.daily) && m.daily.length >= 2 && !histDropped) {
-      const sl = econSpanSlice(m.daily, econRange, 'daily');
+      const sl = econSpanSlice(m.daily, range, 'daily');
       points = econDownsample(sl.slice, ECON_MAX_POINTS);
       note = sl.note;
       /* the feed holds ~3 years: a 5Y chart must say what it covers, not pass for five */
@@ -10719,8 +10746,11 @@ function econCrudeRepaint() {
     const li = list.querySelector('.econ-row[data-id="' + r.id + '"]'), next = econRow(r, true);
     const nc = next.querySelector('.econ-chart'), oc = li.querySelector('.econ-chart');
     if (next.textContent === li.textContent && next.title === li.title && nc && oc && nc.innerHTML === oc.innerHTML) continue;
+    const held = econHeldRow() === r.id;
     li.replaceWith(next);
+    if (held) econFocusOpen(r.id);
   }
+  econBigSync();
 }
 /* One request set per contract (one contract since Brent was dropped): the intraday bars (the price, its time, the 1D chart), `info` (the previous close) and — every
    ECON_CRUDE_DAILY_MS, or at once when forced — the daily bars (the 1W–5Y charts). NEVER throws. A failed piece keeps the last good
@@ -10802,6 +10832,276 @@ function econCrudeIntradayChart(chart, r, missing) {
   const desc = econPlot(chart, pts, (r.label || r.id) + ', ' + pts.length + ' prices ' + cap + ' Pacific', r, econXTicksIntraday(pts), cap + ' Pacific');
   chart.dataset.span = cap;
   return (demo ? '1-day chart: generated demo prices' : '1-day chart: the last 24 hours, ' + pts.length + ' ' + ECON_CRUDE[r.id].symbol + ' prices, ' + cap) + ' · ' + desc;
+}
+
+/* ── one chart, big and interactive (owner request 2026-12-24: "expand on these charts and have it be more interactive … X out of it to
+   get back to the original dashboard") ─────────────────────────────────────────────────────────────────────────────────────────────
+   A click on a row's chart opens it in a window: the same plot (econPlot) at full size, with a crosshair that reads every point, its own
+   span buttons and a zoom (drag across it, the buttons, or + and −). The span and the zoom are the WINDOW's: nothing here touches the
+   panel's span, so closing it leaves the dashboard as it was. The data is the panel's own — the rows, CNBC's bars, the futures' bars —
+   and only a desk-econ span the panel is not showing is asked for (econBigLoad). Real data or nothing, as everywhere. */
+const ECON_BIG_MIN = 4;   /* the fewest points a zoom may leave */
+/* got: span → { at, out, okAt, failed }: the last attempt, the last GOOD reply and when it landed, and whether the last attempt failed;
+   busy: the spans being asked for, a new object at each opening (econBigLoad); win: the zoom's first and last point key; cur: the key of the point being read;
+   drag: the index a mouse drag began at; sig: what is drawn, so a poll that changes nothing leaves the crosshair alone */
+const econBig = { id: '', tf: '', got: {}, busy: {}, win: null, cur: null, drag: null, sig: '', pts: [], row: null, bars: false };
+const econBigEl = id => document.getElementById('econBig' + id);
+const econHasBars = id => Object.hasOwn(ECON_LIVE, id) || Object.hasOwn(ECON_CRUDE, id);
+
+function openEconBig(id, opener) {
+  Object.assign(econBig, { id, tf: econTf === '1d' && !econHasBars(id) ? econRange : econTf, got: {}, busy: {}, win: null, cur: null, drag: null, sig: '' });
+  econBigChrome();
+  openModal(econBigEl('Backdrop'), { initialFocus: econBigEl('CloseBtn'), restoreFocusTo: opener, onDismiss: closeEconBig });
+  econBigSync();   /* after it opens: the chart is laid out from its real box */
+}
+function closeEconBig() {
+  const id = econBig.id;
+  econBig.id = '';
+  econBigEl('Chart').textContent = '';
+  closeModal(econBigEl('Backdrop'));
+  econFocusOpen(id);   /* the row may have been rebuilt meanwhile, and the opener with it */
+}
+function econBigChrome() {
+  const host = econBigEl('Tf');
+  host.textContent = '';
+  for (const [key, label, words] of ECON_TFS) {
+    const b = el('button', '', label);
+    b.type = 'button';
+    b.dataset.tf = key;
+    b.title = 'Show the last ' + words;
+    if (key === '1d' && !econHasBars(econBig.id)) { b.disabled = true; b.title = 'No 1-day data: a monthly indicator has no intraday series'; }
+    b.setAttribute('aria-pressed', String(key === econBig.tf));
+    b.addEventListener('click', () => {
+      if (key === econBig.tf) return;
+      Object.assign(econBig, { tf: key, win: null, cur: null });
+      for (const x of host.children) x.setAttribute('aria-pressed', String(x === b));
+      econBigSync();
+    });
+    host.appendChild(b);
+  }
+}
+/* The desk-econ reply for the window's span: the panel's own when it is showing that span, else the one asked for here. */
+function econBigPayload() {
+  if (DESK.mode === 'demo') return buildDemoEcon(econBig.tf);
+  if (econState.shown && econState.shown.range === econBig.tf) return econState.shown;
+  const g = econBig.got[econBig.tf];
+  return g ? g.out : null;
+}
+/* Ask for what the window's span needs and does not have (or has aged out). A failure is asked again after ECON_RETRY_S: econBigSync runs on
+   every repaint, the 30 s ticker's included. */
+function econBigLoad() {
+  if (DESK.mode === 'demo' || !DESK_DB.url) return;
+  const { id, tf } = econBig, view = econBarsView(tf);
+  if (view && Object.hasOwn(ECON_LIVE, id) && tf !== econTf && Date.now() - view.store.at > ECON_LIVE_FAST_S * 1000) econBarsFetch(false, tf).catch(() => {});
+  if (tf === '1d' || Object.hasOwn(ECON_CRUDE, id) || (econState.shown && econState.shown.range === tf)) return;
+  const g = econBig.got[tf], busy = econBig.busy;
+  /* one request per span at a time, however the spans are switched meanwhile */
+  if (busy[tf] || (g && Date.now() - g.at < (g.failed ? ECON_RETRY_S : econState.refreshSec) * 1000)) return;
+  busy[tf] = true;
+  deskEcon(tf).catch(() => null).then(out => {
+    if (econBig.id !== id || econBig.busy !== busy) return;   /* closed, or closed and opened again: this answers an earlier window */
+    delete busy[tf];
+    const now = Date.now(), ok = out && Array.isArray(out.rows) && (!out.range || out.range === tf);
+    econBig.got[tf] = ok ? { at: now, out, okAt: now, failed: false } : { out: null, okAt: 0, ...g, at: now, failed: true };   /* a failed refresh keeps the last good reply, and says so */
+    renderAfterFetch(econBigSync);
+  });
+}
+/* Why the readings on screen are not a fresh reply, or ''. */
+function econBigAged(row) {
+  const own = econState.shown && econState.shown.range === econBig.tf, g = own ? { failed: econState.failed, okAt: econState.landedAt } : econBig.got[econBig.tf];
+  if (g && g.failed) return 'The last refresh failed; these readings were fetched ' + fmtShortDate(ptDateKey(new Date(g.okAt))) + ', ' + fmtClockBare(new Date(g.okAt).toISOString()) + ' PT.';
+  return row.status === 'stale' ? 'The source could not be refreshed; these are its last good readings.' : '';
+}
+/* { row, pts, bars, note, why }: what the window's span has to draw. `why` is the sentence shown when that is nothing. */
+function econBigData() {
+  const { id, tf } = econBig, now = Date.now(), demo = DESK.mode === 'demo', fut = Object.hasOwn(ECON_CRUDE, id);
+  const clean = pts => (Array.isArray(pts) ? pts : []).filter(p => Array.isArray(p) && Number.isFinite(fmtToNum(p[1])));
+  let note = '', aged = '';
+  /* a futures row that has aged out (econCrudeRows) takes its chart with it, on every span */
+  const held = fut && !demo ? econCrudeRows(now, tf).find(r => r.id === id) : null;
+  if (fut && !demo && (!held || held.status === 'missing')) return { pts: [], why: held ? 'No chart: ' + held.why + '.' : 'Loading…' };
+  if (tf === '1d' || (tf === '1w' && econHasBars(id))) {
+    const wk = tf === '1w', m = econCrude.m[id] || {};
+    const e = !fut ? econBarsFor(id, tf) : demo ? { pts: buildDemoCrudeBars(id, now, wk) }
+      : { pts: (wk ? m.week : m.pts) || [], why: m.why, detail: m.why ? m.detail : 'the quote feed sent no intraday prices' };
+    if (e && e.pts.length >= 2) return { pts: e.pts, bars: true, note: e.why ? 'The last refresh failed (' + e.detail + '); these are the last good prices.' : '' };
+    if (!wk) return { pts: [], why: e ? 'No 1-day chart: ' + e.detail + '.' : 'Loading…' };
+    note = e ? 'Daily closes: the 5-day prices are unavailable (' + e.detail + ').' : 'Daily closes while the 5-day prices load.';
+  }
+  let row = null;
+  if (held) {
+    row = held;
+    if (row.crude.histWhy) aged = row.crude.histWhy[0].toUpperCase() + row.crude.histWhy.slice(1) + '.';
+  } else {
+    const p = econBigPayload(), r = p && p.rows.find(x => x.id === id);
+    if (!p) return { pts: [], why: econBig.got[tf] ? 'This span is unavailable right now. Trying again shortly.' : 'Loading…' };
+    if (r) { row = econLiveRow(r, now); if (!demo) aged = econBigAged(r); }
+  }
+  const pts = clean(row && row.points);
+  if (pts.length < 2) return { pts: [], why: aged && held ? aged : 'There are no readings to draw for this span.' };
+  if (row.pointsNote) note = 'Shows ' + String(row.pointsNote).replace(' - ', ', ') + '.';
+  return { pts, bars: false, note: [note, aged].filter(Boolean).join(' ') };
+}
+/* One reading's date, in full: a bar carries its Pacific clock, a monthly reading names its month. */
+function econBigWhen(key) {
+  if (econBig.bars) { const d = new Date(key); return fmtShortDate(ptDateKey(d)) + ', ' + fmtClockBare(d.toISOString()) + ' PT'; }
+  const s = String(key);
+  return econBig.row.cadence === 'monthly' ? MONTHS[+s.slice(5, 7) - 1] + ' ' + s.slice(0, 4) : fmtShortDate(s) + ', ' + s.slice(0, 4);
+}
+const econBigVal = v => econValueText({ ...econBig.row, value: v });
+/* the move between two readings: dollars, or points (a yield going from 5.35% to 5.22% did not move "0.13%"); neutral ink — it is a span's change, not the panel's change figure */
+function econBigMove(a, b) {
+  const { pre } = econBig.row, t = econDeltaText({ ...econBig.row, delta: Number((b - a).toFixed(econDec(econBig.row))) });
+  return pre ? t.replace(' ', ' ' + pre) : t + ' pts';
+}
+/* Bring the open window up to date: its header from the panel's own row, its chart when the data under it changed. */
+function econBigSync() {
+  if (!econBig.id || econBig.drag != null) return;   /* never redrawn under a drag: its end syncs */
+  const li = document.querySelector('#econList .econ-row[data-id="' + econBig.id + '"]');
+  const shown = econWithCrude((econState.shown && econState.shown.rows) || [], econCrudeRows(Date.now())).find(r => r.id === econBig.id);
+  if (li && shown) {
+    econBigEl('Title').textContent = String(shown.label || shown.id);
+    const copy = ['.econ-figs', '.econ-date', '.econ-tag', '.econ-src'].flatMap(q => [...li.querySelectorAll(q)].map(n => n.cloneNode(true)));
+    econBigEl('Now').replaceChildren(...copy);
+    econBig.row = shown;
+  }
+  if (!econBig.row) return;
+  econBigLoad();
+  const d = econBigData();
+  if (d.bars !== undefined) econBig.bars = d.bars;
+  /* CNBC's bars carry a third decimal the daily rate does not */
+  if (d.bars && Object.hasOwn(ECON_LIVE, econBig.id)) econBig.row = { ...econBig.row, decimals: 3 };
+  const sig = JSON.stringify([econBig.tf, d.why || '', d.note || '', econBig.row.decimals, d.pts]);
+  if (sig === econBig.sig) return;
+  econBig.sig = sig;
+  econBig.pts = d.pts;
+  econBig.why = d.why || '';
+  econBig.note = d.note || '';
+  econBigDraw();
+}
+/* the points inside the zoom; a zoom the data has moved out from under is dropped */
+function econBigShown() {
+  const { pts, win } = econBig;
+  if (!win) return pts;
+  const cut = pts.filter(p => p[0] >= win[0] && p[0] <= win[1]);
+  if (cut.length >= ECON_BIG_MIN) return cut;
+  econBig.win = null;
+  return pts;
+}
+function econBigDraw() {
+  const chart = econBigEl('Chart'), pts = econBigShown(), n = pts.length, held = document.activeElement;
+  let hadFocus = chart.contains(held);
+  chart.textContent = '';
+  chart.classList.toggle('is-px', !!econBig.row.pre);
+  econBigEl('In').disabled = n <= ECON_BIG_MIN;
+  econBigEl('Out').disabled = econBigEl('All').disabled = !econBig.win;
+  if (held && held.disabled) hadFocus = true;   /* Reset turns itself off: focus goes to the chart, never to nothing */
+  const stats = econBigEl('Stats');
+  stats.textContent = '';
+  stats.hidden = n < 2;
+  econBigEl('Note').textContent = econBig.note;
+  if (n < 2) { chart.appendChild(el('p', 'econ-big-empty', econBig.why)); if (hadFocus) econBigEl('CloseBtn').focus(); return; }
+
+  const max = Math.max(3, Math.floor((chart.clientWidth - 52) / 64)), r = econBig.row, a = pts[0], b = pts[n - 1];
+  const ticks = !econBig.bars ? econXTicksDates(pts, r.cadence, max) : b[0] - a[0] <= 36 * 3600000 ? econXTicksIntraday(pts, max) : econXTicksWeek(pts, max);
+  const span = econBigWhen(a[0]) + ' – ' + econBigWhen(b[0]);
+  econPlot(chart, pts, (r.label || r.id) + ', ' + n + (econBig.bars ? ' prices' : ' readings'), r, ticks, span, { yMax: 7 });
+
+  /* the reading layer is a slider to a keyboard or a screen reader: the arrows walk the readings and each is announced */
+  const hit = el('div', 'econ-hit');
+  hit.tabIndex = 0;
+  for (const [k, v] of Object.entries({ role: 'slider', 'aria-label': (r.label || r.id) + ' reading', 'aria-valuemin': 0, 'aria-valuemax': n - 1 })) hit.setAttribute(k, v);
+  for (const c of ['econ-pick', 'econ-cross', 'econ-dot', 'econ-tip']) { const m = el('div', c); m.hidden = true; hit.appendChild(m); }
+  chart.querySelector('.econ-plot').appendChild(hit);
+  econBigWireHit(hit, pts);
+  econBigRead(hit, pts);
+  if (hadFocus) hit.focus({ preventScroll: true });
+
+  /* thinning keeps every bucket's extremes, so the high and the low are the span's true ones */
+  let hi = a, lo = a;
+  for (const p of pts) { if (p[1] > hi[1]) hi = p; if (p[1] < lo[1]) lo = p; }
+  for (const [k, v, when] of [['Change', econBigMove(a[1], b[1]), span], ['High', econBigVal(hi[1]), econBigWhen(hi[0])], ['Low', econBigVal(lo[1]), econBigWhen(lo[0])]]) {
+    const s = el('span');
+    s.append(el('b', '', k), v + ' ', el('span', 'wl-detail-muted', when));
+    stats.appendChild(s);
+  }
+}
+/* Put the crosshair, its dot and its label on the reading held (`cur`) — or, during a drag, the picked stretch and the move across it. */
+function econBigRead(hit, pts) {
+  const n = pts.length, at = pts.findIndex(p => p[0] === econBig.cur), i = at < 0 ? n - 1 : at;
+  const [pick, cross, dot, tip] = hit.children, vals = pts.map(p => fmtToNum(p[1])), lo = Math.min(...vals), span = Math.max(...vals) - lo;
+  const x = k => 1 + 98 * k / (n - 1);   /* the svg's own x for a point, in % (econSpark) */
+  const from = econBig.drag, dragged = from != null && from !== i;
+  hit.setAttribute('aria-valuenow', i);
+  hit.setAttribute('aria-valuetext', econBigWhen(pts[i][0]) + ', ' + econBigVal(pts[i][1]));
+  cross.hidden = dot.hidden = tip.hidden = at < 0;
+  pick.hidden = !dragged;
+  if (at < 0) return;
+  cross.style.left = dot.style.left = x(i) + '%';
+  dot.style.top = econSparkY(vals[i], lo, span) / ECON_SPARK_H * 100 + '%';
+  if (dragged) {
+    const [p, q] = from < i ? [from, i] : [i, from];
+    pick.style.left = x(p) + '%'; pick.style.width = x(q) - x(p) + '%';
+    tip.replaceChildren(el('b', '', econBigMove(vals[p], vals[q])), econBigWhen(pts[p][0]) + ' – ' + econBigWhen(pts[q][0]));
+  } else tip.replaceChildren(el('b', '', econBigVal(vals[i])), econBigWhen(pts[i][0]));
+  /* beside the crosshair, on the side with room, always inside the plot, and in the half the line is not in */
+  const W = hit.clientWidth, w = tip.offsetWidth, px = x(i) / 100 * W;
+  tip.style.left = Math.max(0, Math.min(W - w, px + 12 + w > W ? px - 12 - w : px + 12)) + 'px';
+  tip.classList.toggle('is-low', parseFloat(dot.style.top) < 50);
+}
+function econBigWireHit(hit, pts) {
+  const n = pts.length;
+  const near = ev => { const b = hit.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.round(((ev.clientX - b.left) / b.width * 100 - 1) / 98 * (n - 1)))); };
+  const read = i => { econBig.cur = pts[i][0]; econBigRead(hit, pts); };
+  const end = (ev, zoom) => {
+    const from = econBig.drag, to = near(ev);
+    if (from == null) return;
+    econBig.drag = null;
+    if (zoom && Math.abs(to - from) + 1 >= ECON_BIG_MIN) econBigZoom(pts[Math.min(from, to)][0], pts[Math.max(from, to)][0]);
+    else econBigRead(hit, pts);
+    econBigSync();   /* whatever landed during the drag */
+  };
+  hit.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0) return;
+    if (ev.pointerType === 'mouse') { econBig.drag = near(ev); hit.setPointerCapture(ev.pointerId); }   /* a finger reads; the buttons zoom */
+    read(near(ev));
+  });
+  hit.addEventListener('pointermove', ev => read(near(ev)));
+  hit.addEventListener('pointerup', ev => end(ev, true));
+  hit.addEventListener('pointercancel', ev => end(ev, false));
+  hit.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse' && econBig.drag == null) { econBig.cur = null; econBigRead(hit, pts); } });
+  hit.addEventListener('dblclick', () => econBigZoom());
+  hit.addEventListener('keydown', ev => {
+    const at = pts.findIndex(p => p[0] === econBig.cur), i = at < 0 ? n - 1 : at;
+    const to = { ArrowLeft: at < 0 ? i : i - 1, ArrowDown: at < 0 ? i : i - 1, ArrowRight: i + 1, ArrowUp: i + 1, PageDown: i - 10, PageUp: i + 10, Home: 0, End: n - 1 }[ev.key];
+    if (to !== undefined) read(Math.max(0, Math.min(n - 1, to)));
+    else if (ev.key === '+' || ev.key === '=') econBigStep(0.5);
+    else if (ev.key === '-') econBigStep(2);
+    else return;
+    ev.preventDefault();
+  });
+}
+/* Zoom to the stretch between two point keys; with none, back to the whole span. */
+function econBigZoom(a, b) {
+  econBig.win = a === undefined || (a === econBig.pts[0][0] && b === econBig.pts[econBig.pts.length - 1][0]) ? null : [a, b];
+  econBigDraw();
+}
+/* The buttons and keys: `k` times as many points, around the reading held, else against the newest end. */
+function econBigStep(k) {
+  const all = econBig.pts, pts = econBigShown(), size = Math.min(all.length, Math.max(ECON_BIG_MIN, Math.round(pts.length * k)));
+  if (!all.length) return;
+  const key = pts.some(p => p[0] === econBig.cur) ? econBig.cur : null, c = all.findIndex(p => p[0] === key);
+  const from = c < 0 ? all.indexOf(pts[pts.length - 1]) - size + 1 : c - Math.floor(size / 2);
+  const i = Math.max(0, Math.min(all.length - size, from));
+  econBigZoom(all[i][0], all[i + size - 1][0]);
+}
+function wireEconBig() {
+  econBigEl('CloseBtn').addEventListener('click', closeEconBig);
+  econBigEl('In').addEventListener('click', () => econBigStep(0.5));
+  econBigEl('Out').addEventListener('click', () => econBigStep(2));
+  econBigEl('All').addEventListener('click', () => econBigZoom());
+  econWatchAxes(econBigEl('Chart'));
+  window.addEventListener('resize', () => { if (econBig.id && econBig.drag == null && econBig.row) econBigDraw(); });
 }
 
 /* ── poller: the response's refreshInSec (clamped 30s..3600s) schedules the next fetch. The function
@@ -13834,6 +14134,7 @@ wireNewsTopic();
 wireWatchlistEditor();
 wireWatchlistQuickEdits();
 wireWatchlistDetail();
+wireEconBig();
 wireSysPromptModal();
 wirePinChange();
 wirePanelStrip();
