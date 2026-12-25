@@ -27,7 +27,7 @@ Files are under `scripts/panels/` unless a folder is given.
 | Markets window (`markets.js`: `renderMarkets()`) and "Refresh now" (`shell/poller.js`: `#refreshNowBtn`) | `markets-window.md` |
 | News, and the topic box's AI cleanup (`news.js`: `wireNewsTopic`, `ensureNewsInterp`, `paintNewsNote`) | `edge-feeds-and-heatmap.md` |
 | Ask the desk (`ask.js`: `renderAsk`, `askTier*`, model switch, sources, timestamps) | `desk-ask-and-cron.md` |
-| Economy (`economy.js`: `renderEcon`, axes; `economy-feeds.js`: `refreshEcon`, live yields, futures rows, 1D/1W; `deskEcon()` is in `data.js`) | `economy-panel.md` |
+| Economy (`economy.js`: `renderEcon`, axes, the big chart `econBig`; `economy-feeds.js`: `refreshEcon`, live yields, futures rows, 1D/1W; `deskEcon()` is in `data.js`) | `economy-panel.md` |
 | Strategies Chart (ex-Layers Heat Map; code keeps `layers` / `ly-`): the rules `scripts/layers.js`, `scripts/layers-worker.js`; the panel `strategies.js`, `strategies-feed.js`, `strategies-card.js`; `#layersPanel` | `strategies-and-signals.md`; rules: `specs/layers-heat-map/LAYERS_HEAT_MAP.md` |
 | Trading signals (`signals.js`: `#sigPanel`, `sg*`, `layersSignalHistory`) | `strategies-and-signals.md` |
 | Evidence cards on hover (`strategies-evidence.js`: `#layersTip`, `layersPic*`, `lyPicSvg`, `lyHoverOn`) | `strategies-and-signals.md`; `specs/strategies-evidence-card/` |
