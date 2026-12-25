@@ -3,7 +3,7 @@
    trade the owner opens, the moment it was opened, the price it was opened at and every Strategies Chart reading
    for that stock at that moment, and how it has done since: in dollars and in percent, today, this week, this
    month, this year and since it was opened. These are the PURE helpers (no DOM, no network), so
-   tools/unit/sim.test.mjs can check every sum by hand; the panel itself is the `.sim-*` block in scripts/app.js.
+   tools/unit/sim.test.mjs can check every sum by hand; the panel itself is scripts/panels/sim-trades.js.
 
    Words: a trade is a BUY (long) or a SELL (short). An option is one contract of 100 shares, named by its OCC
    symbol (`AAPL261218C00200000`: root, YYMMDD, C or P, strike × 1000 in eight digits). Nothing here is money the

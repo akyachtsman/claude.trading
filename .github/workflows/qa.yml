@@ -164,11 +164,12 @@ jobs:
       # playwright.config.js turns that into `grepInvert`.
       grep-invert: live only
       # The web guards (claude.directives v1.1.0) flag four native confirm()
-      # calls in scripts/app.js. The page does not load styles/components.js
+      # calls, two in each file below. The page does not load styles/components.js
       # yet, so House.confirm is not there to call: this skip is removed by
       # the house-style move (/design-intake), which replaces them.
       guard-skip: |
-        native-dialog:scripts/app.js
+        native-dialog:scripts/panels/ask.js
+        native-dialog:scripts/panels/watchlist-edit.js
     secrets:
       TEST_AUTH_CREDENTIAL: ${{ secrets.TEST_AUTH_CREDENTIAL }}
       TEST_AUTH_EMAIL: ${{ secrets.TEST_AUTH_EMAIL }}
@@ -477,7 +478,7 @@ jobs:
           esac
 
       # ⚠️ LOCAL ADDITION — whether the news-client-mutants job runs: when a file
-      # its mutants anchor on changed (scripts/app.js, index.html, styles/), or the
+      # its mutants anchor on changed (the page's scripts, index.html, styles/), or the
       # kit S75 lives in, or the mutant runner itself, or this workflow; always on
       # a manual dispatch. Until 2026-11-13 it ran with every browser run (~10
       # runner minutes); narrowed then for Actions minutes.
@@ -494,7 +495,7 @@ jobs:
             echo "::error::could not diff $BASE_SHA...HEAD — refusing to guess whether the news client mutants are needed."
             exit 1
           fi
-          if printf '%s\n' "$files" | grep -qE '^(scripts/(app|data|config)\.js|index\.html|styles/.*|\.github/scripts/ui-tests/.*|tools/news-topic-client-mutants\.py|\.github/workflows/qa\.yml)$'; then
+          if printf '%s\n' "$files" | grep -qE '^(scripts/(core|panels|shell)/.*|scripts/(data|config)\.js|index\.html|styles/.*|\.github/scripts/ui-tests/.*|tools/news-topic-client-mutants\.py|\.github/workflows/qa\.yml)$'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -540,7 +541,7 @@ jobs:
 
   # ⚠️ LOCAL ADDITION — not in the upstream template. Keep it on every refresh.
   # The News topic AI helper's page guards (owner 2026-10-19, with news-checks):
-  # tools/news-topic-client-mutants.py breaks each of 41 guards in scripts/app.js,
+  # tools/news-topic-client-mutants.py breaks each of 41 guards in the page's scripts,
   # index.html or styles/ in turn and requires S75 to FAIL on desktop and
   # mobile-chrome (Chromium only — it needs no WebKit). It exits non-zero when S75
   # is red on the untouched tree, when a mutant survives, or when an anchor moved

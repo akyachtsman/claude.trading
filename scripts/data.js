@@ -372,7 +372,7 @@ function buildDemoCharts() {
 /* (The standalone weekly/monthly bar resamplers were removed 2026-07-19: the
    weekly stochastic now resamples daily bars into ISO-week bars inline and runs
    the same STOCH periods on them, interpolating across days so it updates daily —
-   see weeklyStochOnDaily in app.js — and nothing else consumed the old ones.) */
+   see weeklyStochOnDaily in scripts/panels/charts-core.js — and nothing else consumed the old ones.) */
 
 /* Slow stochastic on packed bars: raw %K over `k` bars → SMA(kSmooth) → %D =
    SMA(d). Warmup slots are null. Flat ranges read 50 (no signal, not a spike). */
@@ -577,7 +577,7 @@ function deskLockedText(iso) {
 }
 
 /* The desk PIN is kept for THIS TAB only (owner 2026-11-11, PIN hardening fix 3: "stop keeping
-   the PIN in localStorage"). sessionStorage 'desk_pin' is the working copy every reader in app.js
+   the PIN in localStorage"). sessionStorage 'desk_pin' is the working copy every reader in the page's scripts
    uses; it survives a reload of the tab and dies with it. The device copy that 2026-10-04 added
    ('desk_pin_device_v1' in localStorage, shared by every page on akyachtsman.github.io) is RETIRED:
    nothing writes it, and boot wipes any copy an earlier version left behind (deskPinDeviceWipe).
@@ -1082,7 +1082,7 @@ const DEMO_ECON_ROWS = [
 ];
 /* [id, label, symbol, seed, latest price, daily volatility, decimals] — the futures rows: crude oil (owner request 2026-10-05) and natural
    gas (2026-10-08; priced to a tenth of a cent, hence 3 decimals). Levels sit near the live futures on the day they were added so the demo
-   reads like the real desk. Keep each row's id, symbol and decimals in step with ECON_CRUDE in app.js. */
+   reads like the real desk. Keep each row's id, symbol and decimals in step with ECON_CRUDE in scripts/panels/economy-feeds.js. */
 const DEMO_CRUDE_ROWS = [
   ['wti',   'WTI crude',   'CL=F', 7311, 90.25,  0.018, 2],
   ['ng',    'Natural gas', 'NG=F', 7312, 3.252,  0.030, 3],
@@ -1434,7 +1434,7 @@ function fmtDelay(atIso) {
    ruling 2026-07-22). '' if empty.
    `tail`: 'age' → compute the live delay | 'close' → "at close" | falsy → none.
    NOTE the 'age' tail is time-sensitive: it is recomputed by retickStamps() in
-   app.js on a 30s timer, since a delay figure frozen at fetch time would state
+   scripts/shell/poller.js on a 30s timer, since a delay figure frozen at fetch time would state
    the opposite of the truth as it ages. */
 function fmtUpdated(atIso, asOfDate, tail) {
   const parts = [atIso ? fmtClockBare(atIso) : '', fmtShortDate(asOfDate)].filter(Boolean);
@@ -1470,7 +1470,7 @@ function marketCloseInstant(asOfDate) {
    fetch logic year-round. Future: an extended-hours quote feed would widen the
    LIVE window through pre/after-market and keep the stamp ticking then. */
 /* Lamps carry the RAW stamp inputs (atIso/asOf/tail/stampSuffix) alongside the
-   rendered `stamp` string so applyStamp() in app.js can re-render the
+   rendered `stamp` string so applyStamp() in scripts/core/stamps.js can re-render the
    time-sensitive "delayed by" clause later without another fetch. */
 function liveLampFor(generatedAt, dataAsOf, priceBound, quoteAt, extAt) {
   /* Two different clocks, and conflating them is what made the desk
@@ -1552,7 +1552,7 @@ function liveLampFor(generatedAt, dataAsOf, priceBound, quoteAt, extAt) {
     : stale;
 }
 
-/* Map the RPC payload into the render model app.js uses (same shape demo
+/* Map the RPC payload into the render model the panels use (same shape demo
    mode builds). Equity series are aligned on dates present for EVERY
    account so the consolidated sum is well-defined. */
 const numOrNull = v => (v == null || v === '' ? null : Number(v));

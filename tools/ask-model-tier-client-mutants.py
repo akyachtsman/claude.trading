@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutation run for the Ask model switch's CLIENT guards: delete or invert each guard in scripts/app.js,
+"""Mutation run for the Ask model switch's CLIENT guards: delete or invert each guard in the page's scripts (scripts/core, scripts/panels, scripts/shell),
 scripts/data.js, styles/legacy.css or styles/layout.css, run scenario S69 on the desktop project, and require it
 to FAIL. A guard whose removal leaves S69 green is a guard nothing checks.
 
@@ -17,11 +17,14 @@ throwaway config next to the kit's playwright.config.js (removed afterwards). Ea
 mutant, also on an error. WebKit is not used: this checks the guards, not the cross-browser look.
 Not run by CI. The counts quoted in docs/architecture/desk-ask-and-cron.md come from this file.
 `--sources` swaps in M_SOURCES (below) and the scenario S70: the same runner, a different guard list."""
-import os, re, subprocess, sys, tempfile, time
+import glob, os, re, subprocess, sys, tempfile, time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 KIT = os.path.join(ROOT, '.github/scripts/ui-tests')
-F = {'app': 'scripts/app.js', 'data': 'scripts/data.js', 'css': 'styles/legacy.css', 'layout': 'styles/layout.css',
+F = {'data': 'scripts/data.js', 'css': 'styles/legacy.css', 'layout': 'styles/layout.css',
      'spec': '.github/scripts/ui-tests/tests/app.spec.js'}   # the shared sweep helper blockRosterWrites lives in the spec file
+# 'app' is the page's own scripts (scripts/core, scripts/panels, scripts/shell): an anchor must occur exactly once across them.
+APP = sorted(p for d in ('core', 'panels', 'shell') for p in glob.glob(os.path.join(ROOT, 'scripts', d, '*.js')))
+def targets(key): return APP if key == 'app' else [os.path.join(ROOT, F[key])]
 PORT = os.environ.get('MUT_PORT', '8791')
 CHROMIUM = os.environ.get('PW_CHROMIUM', '/opt/pw-browsers/chromium')
 PROJECTS = os.environ.get('MUT_PROJECTS', 'desktop,mobile-chrome,tablet-chromium').split(',')
@@ -149,16 +152,19 @@ try:
     print(f'baseline: {SCEN} green on ' + ', '.join(PROJECTS) + '\n')
     for name, key, edits in M:
         if only and not any(o in name for o in only): continue
-        path = os.path.join(ROOT, F[key]); orig = open(path).read(); mut = orig; ok = True
+        orig = {p: open(p).read() for p in targets(key)}; mut = dict(orig); ok = True
         for a, b in edits:
-            if mut.count(a) != 1: ok = False; print(f'INVALID   {name}  (anchor x{mut.count(a)})'); bad.append(name); break
-            mut = mut.replace(a, b)
+            hits = [p for p in mut if a in mut[p]]; cnt = sum(mut[p].count(a) for p in hits)
+            if cnt != 1: ok = False; print(f'INVALID   {name}  (anchor x{cnt})'); bad.append(name); break
+            mut[hits[0]] = mut[hits[0]].replace(a, b)
         if not ok: continue
+        changed = [p for p in mut if mut[p] != orig[p]]
         n += 1
         try:
-            open(path, 'w').write(mut); r = run_s69(env)
+            for p in changed: open(p, 'w').write(mut[p])
+            r = run_s69(env)
         finally:
-            open(path, 'w').write(orig)
+            for p in changed: open(p, 'w').write(orig[p])
         out = r.stdout + r.stderr
         if r.returncode == 0: print(f'SURVIVED  {name}'); bad.append(name)
         elif not is_catch(out): print(f'ERROR     {name}  (the run failed without a failing test — not counted as a catch)'); bad.append(name)
