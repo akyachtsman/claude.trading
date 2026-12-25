@@ -52,6 +52,5 @@ Files are under `scripts/panels/` unless a folder is given.
 | `config/*.json` rosters; `config/widgets.json` (empty) | `config-and-widgets.md` |
 | `tools/` (gate checks, probes, mutant harnesses, `tools/unit/`) and `specs/` | `tools-and-specs.md` |
 | The morning scan (`tools/watchlist-scan.mjs`; paused) | `morning-scan.md` |
-| The 10 AM trading-signal push (`tools/signal-alert.mjs`; dropped, unused) | `signal-alert.md` |
 | The stochastic investing doctrine | `strategies/` |
 | One-page orientation | `README.md` |
