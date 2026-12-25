@@ -202,6 +202,9 @@ jobs:
   #   watchlists-pin-check.py         desk_029 (the watchlists need the PIN,
   #                                   2026-11-16) after desk_028: the verify
   #                                   probe, 10 mutants
+  #   sim-part-check.py               desk_030 (a simulated trade sold in
+  #                                   parts, 2026-12-25) after desk_029: its
+  #                                   probe and desk_028's, a burst, 20 mutants
   # The page's half (S75 under 41 mutants) is the news-client-mutants job.
   news-checks:
     name: News helper checks (server + database)
@@ -278,6 +281,15 @@ jobs:
           PGPORT: '5432'
           PGUSER: postgres
         run: python3 tools/watchlists-pin-check.py
+      # desk_030 (2026-12-25): part sales of a simulated trade, after desk_029
+      # on the same replay — both probes, a burst of 12 sales at once, and
+      # every mutant must be caught.
+      - name: desk_030 simulated trade part sales on a scratch Postgres, mutants
+        env:
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGUSER: postgres
+        run: python3 tools/sim-part-check.py
 
   # ⚠️ LOCAL ADDITION — not in the upstream template. Keep it on every refresh.
   # The no-browser checks of the edge functions and scripts/data.js, on every

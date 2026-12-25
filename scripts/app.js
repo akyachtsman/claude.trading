@@ -12885,7 +12885,10 @@ function simLineState(t) {
   const line = simLineOf(t);
   if (!line || !t.openedAt) return null;
   const p = simParsed(t), oq = simQuotes.get(t.sym) || {}, uq = simQuotes.get(p.under) || {};
-  const openedDay = simNyDay(new Date(t.openedAt)), key = simSeenKey(t), seen = simSeenMap().get(key) || null, seenT = simSeenMap().get(key + SIM_SEEN_T) || null;
+  const openedDay = simNyDay(new Date(t.openedAt)), key = simSeenKey(t);
+  /* a closed row also reads what was stored with its exit (simExitSnap); simLineStatus checks the kind and the day */
+  const stored = k => (t.closedAt && t.exitSnap && t.exitSnap[k] && typeof t.exitSnap[k] === 'object' ? t.exitSnap[k] : null);
+  const seen = simSeenMap().get(key) || stored('cross') || null, seenT = simSeenMap().get(key + SIM_SEEN_T) || stored('tgt') || null;
   if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series, seriesDay: oq.seriesDay }, und: { series: uq.series, seriesDay: uq.seriesDay }, seen, seenT, closed: true });
   const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen, seenT });
   /* the first crossing of a line is kept: a later poll that finds the price back above it must not unsay "sell" */
@@ -12983,6 +12986,38 @@ async function simCloseTrade(id, exit, exitSnap) {
   const out = await deskSimClose(simPin(), id, exit, exitSnap);
   if (out.ok) await simLoad();
   return out;
+}
+/* Sell `qty` of an open trade and keep the rest open (desk_030, owner 2026-12-25): the part is a closed row of its own,
+   `partOf` its trade. The demo does the same in the page. */
+async function simClosePart(id, qty, exit, exitSnap) {
+  if (DESK.mode === 'demo') {
+    const t = simTrades.find(x => x.id === id);
+    if (!t || t.closedAt || !(qty > 0 && qty < t.qty)) return { ok: false };
+    simTrades.push({ ...t, id: 'd' + (++simDemoId), qty, closedAt: new Date().toISOString(), exit, exitSnap, partOf: t.id });
+    t.qty -= qty;
+    return { ok: true };
+  }
+  const out = await deskSimClosePart(simPin(), id, qty, exit, exitSnap);
+  if (out.ok) await simLoad();
+  return out;
+}
+/* How many shares or contracts have been sold out of a trade in parts, and in how many sales. */
+function simPartsOf(t) {
+  let sold = 0, n = 0;
+  for (const x of simTrades) if (x.partOf != null && String(x.partOf) === String(t.id)) { sold += Number(x.qty) || 0; n++; }
+  return { sold, n };
+}
+/* What is stored with an exit: the chart's readings then and, for a trade with a line, what this device knows of it at
+   that moment — the first crossing of the line (`cross`) and the target's reach (`tgt`). The device's memory of both
+   is kept under the trade's id, and a part sold out of it is a row with an id of its own, read from bars that leave its
+   closing day out: without these the part of a trade whose line was crossed would read "inside its line" (Codex P2,
+   PR #412). A closed row reads them back wherever it is opened (simLineState). */
+function simExitSnap(t) {
+  const snap = simSnapshot(t.sym), ls = simLineOf(t) ? simLineState(t) : null;
+  const g = ls && ls.target, c = ls && ls.hits.find(h => h.which !== 'clock');
+  if (!g && !c) return snap;
+  const keep = h => ({ which: h.which, on: h.on, at: h.at });
+  return Object.assign({}, snap || {}, c ? { cross: keep(c) } : {}, g ? { tgt: keep(g) } : {});
 }
 async function simRemoveTrade(id) {
   if (DESK.mode === 'demo') { simTrades = simTrades.filter(x => x.id !== id); return { ok: true }; }
@@ -13139,7 +13174,9 @@ function simRow(t, n) {
   const b = el('button', 'sim-row');
   b.type = 'button'; b.dataset.id = t.id;
   const name = el('span', 'sim-sym', p.under);
-  name.appendChild(el('span', 'sim-side', (t.side === 'sell' ? 'SELL ' : 'BUY ') + t.qty));
+  /* a part sold out of a trade says so, and the trade it came out of says how many it has sold (desk_030) */
+  const parts = t.closedAt ? { sold: 0, n: 0 } : simPartsOf(t);
+  name.appendChild(el('span', 'sim-side', (t.side === 'sell' ? 'SELL ' : 'BUY ') + t.qty + (t.partOf != null ? ' · part' : parts.sold > 0 ? ' · ' + parts.sold + ' sold' : '')));
   b.append(name, el('span', 'sim-r sim-mv', simMoney(n.value)));
   const line = p.kind === 'option' ? simContractLabel(p) : ((lyData && lyStock(p.under)) || {}).name || '';
   const now = t.closedAt ? 'closed ' + simPx(Number(t.exit)) : simPx(q.price) + (Number.isFinite(q.bid) && Number.isFinite(q.ask) ? ' (' + simPx(q.bid) + '–' + simPx(q.ask) + ')' : '');
@@ -13155,7 +13192,7 @@ function simRow(t, n) {
   b.appendChild(el('span', 'sim-muted sim-snapl', snapTxt + (s && st ? ', ' + st.L + ' / ' + st.S + ' now' : '')));
   /* the line and the clock of a bought call (owner ruling P): where it stands, and loudly once either is crossed */
   const tl = simLineOf(t), ls = tl ? simLineState(t) : null;
-  if (ls) { const ll = el('span', 'sim-linel', simLineWords(tl, ls, !!t.closedAt)); ll.dataset.state = t.closedAt ? 'closed' : ls.target && !ls.hit ? 'target' : ls.state; b.appendChild(ll); }
+  if (ls) { const ll = el('span', 'sim-linel', simLineWords(tl, ls, !!t.closedAt, parts.sold)); ll.dataset.state = t.closedAt ? 'closed' : ls.target && !ls.hit ? 'target' : ls.state; b.appendChild(ll); }
   b.setAttribute('aria-label', p.under + (p.kind === 'option' ? ' ' + simContractLabel(p) : '') + ', ' + (t.side === 'sell' ? 'sell ' : 'buy ') + t.qty
     + ', result ' + simSignedMoney(n.pnl) + (n.pct == null ? '' : ' ' + fmtPct(n.pct)) + '. Open the details.');
   if (q.err && q.price) b.title = 'The last refresh failed (' + q.err + '); this is the price read ' + Math.round((Date.now() - q.at) / 60000) + ' min ago.';
@@ -13177,6 +13214,9 @@ function openSimDetail(id, opener) {
   const op = askWhen(t.openedAt);
   fact('Opened', op ? op.full || op.t : '—');
   if (t.note) fact('Strategy', t.note);
+  const unit = p.kind === 'option' ? 'contract' : 'share', parts = t.closedAt ? { sold: 0, n: 0 } : simPartsOf(t);
+  if (t.partOf != null) fact('Part sale', 'Sold out of a larger trade; the rest of it is its own row.');
+  if (parts.sold > 0) fact('Sold in parts', parts.sold + ' ' + unit + (parts.sold === 1 ? '' : 's') + ' in ' + parts.n + ' sale' + (parts.n === 1 ? '' : 's') + ', each on the Closed tab');
   fact('Entry price', simPx(Number(t.entry)));
   fact('Cost basis', simMoney(n.cost));
   if (t.closedAt) { const cl = askWhen(t.closedAt); fact('Closed', cl ? cl.full || cl.t : '—'); fact('Exit price', simPx(Number(t.exit))); }
@@ -13207,7 +13247,7 @@ function openSimDetail(id, opener) {
     const lw = el('div', 'sim-wrap sim-linebox'), lt = el('table', 'sim-tbl'), lb = el('tbody');
     lw.dataset.state = t.closedAt ? 'closed' : ls.target && !ls.hit ? 'target' : ls.state;
     lw.appendChild(el('h3', null, 'The line and the clock'));
-    lw.appendChild(el('p', 'sim-linenow', simLineWords(line, ls, !!t.closedAt) + '.'));
+    lw.appendChild(el('p', 'sim-linenow', simLineWords(line, ls, !!t.closedAt, parts.sold) + '.'));
     const lr = (a, v) => { const r = el('tr'); r.append(el('td', null, a), el('td', null, v)); lb.appendChild(r); };
     lr('Option line', simPx(line.o) + ' (half the ' + simPx(Number(t.entry)) + ' paid)');
     lr('Stock line', line.s == null ? 'not drawn: ' + p.under + ' had no price when the trade was opened' : simPx(line.s) + ' (5% under ' + p.under + ' at ' + simPx(line.u) + ' when opened)');
@@ -13216,7 +13256,7 @@ function openSimDetail(id, opener) {
     if (line.to > 0) {   /* the target (owner ruling R): a trade opened before it carries none */
       lr('Option target', simPx(line.to) + ' (double the ' + simPx(Number(t.entry)) + ' paid)');
       lr('Stock target', line.ts == null ? 'not set: ' + p.under + ' had no price when the trade was opened' : simPx(line.ts) + ' (10% over ' + p.under + ' at ' + simPx(line.u) + ' when opened)');
-      lr('At the target', 'Sell ' + simPartWords(line.part) + ' at whichever target comes first, then more or hold by your own call. The rest stays on its line and its clock. A simulated trade closes whole: a part sale cannot be recorded here yet.');
+      lr('At the target', 'Sell ' + simPartWords(line.part) + ' at whichever target comes first, then more or hold by your own call. The rest stays on its line and its clock.' + (t.closedAt ? '' : t.qty >= 2 ? ' Sell part of it below: the rest stays open.' : ' One ' + unit + ' cannot be sold in parts.'));
     }
     lt.appendChild(lb); lw.appendChild(lt);
     body.appendChild(lw);
@@ -13254,17 +13294,37 @@ function openSimDetail(id, opener) {
     inp.type = 'number'; inp.step = '0.01'; inp.min = '0'; inp.id = 'simExitPx';
     if (Number.isFinite(q.price)) inp.value = String(q.price);
     lab.append(el('span', null, 'Exit price'), inp);
-    const cb = el('button', 'legacy-btn', 'Close trade'); cb.type = 'button'; cb.id = 'simCloseBtn';
+    /* how many to sell (desk_030, owner 2026-12-25): all of it closes the trade, fewer sells a part and keeps the rest
+       open. A trade at its target with nothing sold yet starts at the rule's part (ruling R: a quarter). */
+    const whole = Number.isInteger(t.qty) && t.qty >= 2, cb = el('button', 'legacy-btn', 'Close trade');
+    cb.type = 'button'; cb.id = 'simCloseBtn';
+    let qin = null;
+    if (whole) {
+      const ql = el('label', 'sim-field'), atTarget = !!(ls && ls.target && !ls.hit && parts.sold === 0), sug = atTarget ? simPartQty(t.qty, line.part) : null;
+      qin = el('input'); qin.type = 'number'; qin.step = '1'; qin.min = '1'; qin.max = String(t.qty); qin.id = 'simExitQty'; qin.inputMode = 'numeric';
+      qin.value = String(sug || t.qty);
+      ql.append(el('span', null, 'Sell how many'), qin);
+      const paint = () => { const k = Number(qin.value); cb.textContent = Number.isInteger(k) && k >= 1 && k < t.qty ? 'Sell ' + k + ' of ' + t.qty : 'Close trade'; };
+      qin.addEventListener('input', paint); paint();
+      act.append(lab, ql);
+    } else act.appendChild(lab);
     cb.addEventListener('click', async () => {
-      const v = Number(inp.value);
+      const v = Number(inp.value), k = qin ? Number(qin.value) : t.qty;
       if (!(v > 0)) { simDetailErr('Enter the exit price.'); inp.focus(); return; }
+      if (qin && !(Number.isInteger(k) && k >= 1 && k <= t.qty)) { simDetailErr('Sell a whole number from 1 to ' + t.qty + '.'); qin.focus(); return; }
       cb.disabled = true;
-      const out = await simCloseTrade(t.id, v, simSnapshot(t.sym));
+      const part = k < t.qty, out = part ? await simClosePart(t.id, k, v, simExitSnap(t)) : await simCloseTrade(t.id, v, simExitSnap(t));
       cb.disabled = false;
-      if (!out.ok) { simDetailErr(out.error || 'The trade was not closed.'); return; }
+      if (!out.ok) { simDetailErr(out.error || (part ? 'The part was not sold.' : 'The trade was not closed.')); return; }
       closeModal(back); renderSim();
     });
-    act.append(lab, cb);
+    act.appendChild(cb);
+    if (whole) {
+      const hint = el('p', 'sim-muted sim-parthint', 'Fewer than all ' + t.qty + ' sells a part: it becomes a closed trade of its own and the rest stays open'
+        + (line ? ' on its line and its clock' : '') + '.' + (line && line.part > 0 && simPartQty(t.qty, line.part) ? ' ' + simPartWords(line.part).replace(/^a /, 'A ') + ' of ' + t.qty + ' is ' + simPartQty(t.qty, line.part) + '.' : ''));
+      hint.id = 'simPartHint';
+      act.appendChild(hint);
+    }
   }
   const rm = el('button', 'legacy-btn legacy-btn-secondary', 'Remove'); rm.type = 'button'; rm.id = 'simRemoveBtn';
   rm.title = 'Delete this trade from the record (for a mistake — closing keeps it)';

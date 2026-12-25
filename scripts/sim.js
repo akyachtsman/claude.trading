@@ -254,12 +254,21 @@ function simLineStatus(line, x) {
     target, tHits, toTarget: { stock: line.ts > 0 ? under(x.und && x.und.price, line.ts) : null, option: line.to > 0 ? under(x.opt && x.opt.price, line.to) : null } };
 }
 const simDayShort = iso => { const [, m, d] = String(iso).split('-').map(Number); return m ? SIM_MONTHS[m - 1] + ' ' + d : '—'; };
+/* How many of `qty` a part of `part` is (ruling R's quarter), in whole shares or contracts: the nearest whole number,
+   at least one and never all of them. null when the trade holds fewer than two, which cannot be sold in parts. */
+function simPartQty(qty, part) {
+  const q = Number(qty), f = Number(part);
+  if (!Number.isInteger(q) || q < 2 || !(f > 0)) return null;
+  return Math.min(q - 1, Math.max(1, Math.round(q * f)));
+}
 /* What the part sold at the target is called: "a quarter", "half", or a percent. */
 const simPartWords = part => (part === 0.25 ? 'a quarter' : part === 0.5 ? 'half' : part >= 1 ? 'all of it' : Math.round(part * 100) + '%');
 /* The status in a sentence, for the trade's row and its detail window. `closed` = the trade was closed on `x.today`.
    A target reached (ruling R) leads the sentence while the rest still holds, and is named after it once the line or
-   the clock has ended the trade: it asks for a part sale, never for the whole trade. */
-function simLineWords(line, st, closed) {
+   the clock has ended the trade: it asks for a part sale, never for the whole trade. `sold` = how many shares or
+   contracts have already been sold out of the trade in parts (desk_030): the sentence then says so and stops asking
+   for the first quarter. */
+function simLineWords(line, st, closed, sold = 0) {
   if (!line || !st) return '';
   const px = v => (Number.isFinite(v) ? '$' + v.toFixed(2) : '—'), day = 'day ' + Math.min(st.days, 999) + ' of ' + st.n;
   const g = st.target || null;
@@ -268,7 +277,8 @@ function simLineWords(line, st, closed) {
     const base = simLineWords(line, Object.assign({}, st, { target: null }), closed);
     if (closed) return base + ' · its target was reached ' + simDayShort(g.on) + ' (' + how + ')';
     if (st.hit) return base + ' · the target was reached ' + simDayShort(g.on);
-    return 'Target reached ' + simDayShort(g.on) + ': ' + how + '. Sell ' + simPartWords(line.part) + ', then more or hold by your own call · the rest: ' + base.charAt(0).toLowerCase() + base.slice(1);
+    const ask = sold > 0 ? sold + ' sold so far; sell more or hold by your own call' : 'Sell ' + simPartWords(line.part) + ', then more or hold by your own call';
+    return 'Target reached ' + simDayShort(g.on) + ': ' + how + '. ' + ask + ' · the rest: ' + base.charAt(0).toLowerCase() + base.slice(1);
   }
   const h = st.hit;
   const what = !h ? '' : h.which === 'gap' ? 'the stock opened at ' + px(h.at) + ', under its ' + px(line.s) + ' line'

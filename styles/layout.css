@@ -1543,6 +1543,7 @@
   .sim-wrap { overflow-x: auto; }
   .sim-detail h3 { margin: 0 0 4px; font: 600 var(--font-sm)/1.3 var(--font-sans); color: var(--ly-ink); }
   .sim-close { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }
+  .sim-close .sim-parthint { order: 9; flex-basis: 100%; margin: 0; font-size: var(--font-2xs); }   /* what selling fewer than all does (desk_030) */
   @media (hover: none) and (pointer: coarse) {
     .sim-row { min-height: 48px; }
     .sim-field input, .sim-field select { min-height: 44px; font-size: 16px; }

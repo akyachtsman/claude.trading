@@ -340,3 +340,24 @@ test('simLineStatus: a target counts only when it came before the line, is kept 
   assert.equal(d.simLineWords(v1, old, false), 'Line holds · day 3 of 21 · stock 26.3% above its line, option 500% above its line');
   assert.equal(d.simPartWords(0.25), 'a quarter'); assert.equal(d.simPartWords(0.5), 'half'); assert.equal(d.simPartWords(0.4), '40%');
 });
+
+// ── part sales (desk_030, owner 2026-12-25) ──
+test('simPartQty: a quarter in whole shares or contracts, at least one and never all; fewer than two cannot be split', () => {
+  const d = load();
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 100].map(q => d.simPartQty(q, 0.25)), [null, 1, 1, 1, 1, 2, 2, 2, 25]);
+  assert.deepEqual([2, 3, 5].map(q => d.simPartQty(q, 0.5)), [1, 2, 3]);   // half, rounded to a whole one
+  assert.equal(d.simPartQty(2, 1), 1);            // "all of it" is not a part: one is left
+  assert.equal(d.simPartQty(2.5, 0.25), null);    // only whole quantities are split
+  assert.equal(d.simPartQty(8, 0), null);
+});
+
+test('simLineWords: once a part is sold the target stops asking for the first quarter and says how many are sold', () => {
+  const d = load();
+  const O = '2026-12-28', line = d.simLineFor(10, 100, O);
+  const st = d.simLineStatus(line, { openedDay: O, today: '2026-12-31', und: { price: 108 }, opt: { price: 18 }, seenT: { which: 'tstock', on: '2026-12-30', at: 110 } });
+  assert.match(d.simLineWords(line, st, false), /^Target reached Dec 30: the stock reached its \$110\.00 target\. Sell a quarter, then more or hold by your own call · the rest: line holds · day 3 of 21 · /);
+  assert.match(d.simLineWords(line, st, false, 2), /^Target reached Dec 30: the stock reached its \$110\.00 target\. 2 sold so far; sell more or hold by your own call · the rest: line holds · day 3 of 21 · /);
+  // with no target reached, parts sold change nothing in the sentence
+  const calm = d.simLineStatus(line, { openedDay: O, today: '2026-12-31', und: { price: 104 }, opt: { price: 12 } });
+  assert.equal(d.simLineWords(line, calm, false, 2), d.simLineWords(line, calm, false));
+});

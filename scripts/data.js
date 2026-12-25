@@ -597,7 +597,8 @@ function deskSimRow(r) {
   const n = v => (v == null || v === '' ? null : Number(v));
   return { id: String(r.id), sym: String(r.sym || ''), side: r.side === 'sell' ? 'sell' : 'buy', qty: n(r.qty), mult: n(r.mult) || 1,
     entry: n(r.entry), note: typeof r.note === 'string' ? r.note : '', openedAt: r.opened_at || null, snap: r.snap || null,
-    closedAt: r.closed_at || null, exit: n(r.exit), exitSnap: r.exit_snap || null };
+    closedAt: r.closed_at || null, exit: n(r.exit), exitSnap: r.exit_snap || null,
+    partOf: r.part_of == null || r.part_of === '' ? null : String(r.part_of) };   /* a part sold out of that trade (desk_030) */
 }
 async function deskSimList(pin) {
   const out = await deskRpcOk('desk_sim_list', pin);
@@ -612,6 +613,11 @@ async function deskSimOpen(pin, t) {
 async function deskSimClose(pin, id, exit, exitSnap) {
   const out = await deskRpcOk('desk_sim_close', pin, { p_id: Number(id), p_exit: exit, p_exit_snap: exitSnap || null });
   return out.ok ? { ok: true } : { ok: false, error: 'The trade was not closed.' };
+}
+/* Sell `qty` of an open trade (desk_030, owner 2026-12-25): the part becomes its own closed row, the rest stays open. */
+async function deskSimClosePart(pin, id, qty, exit, exitSnap) {
+  const out = await deskRpcOk('desk_sim_close_part', pin, { p_id: Number(id), p_qty: qty, p_exit: exit, p_exit_snap: exitSnap || null });
+  return out.ok ? { ok: true, id: out.id == null ? null : String(out.id) } : { ok: false, error: 'The part was not sold.' };
 }
 async function deskSimRemove(pin, id) {
   const out = await deskRpcOk('desk_sim_remove', pin, { p_id: Number(id) });
