@@ -53,10 +53,12 @@ Full list and the rules around each: [SECURITY.md](SECURITY.md).
 - The IBKR Flex token expires about 2027-12-24 (renewed 2026-12-24 for 1 year): renew in Client Portal, then update the `IBKR_FLEX_TOKEN` secret.
 - The options lean runs in shadow until a 30-session record (~2027-01-22; 500 cases and 52% a side)
   and a second ruling turn `LAYERS_RULES.horizons.options.shadow` off.
-- The options strategy (ruling P, rules v25) is for paper trading: `desk-options` v3 and its fix
+- The options strategy (rulings P and R, rules v27) is for paper trading: `desk-options` v3 and its fix
   for two names Yahoo lists no chain for (`isNoChain`) were deployed 2026-12-25 (Supabase version 4), and the live
   Options side names contracts. Both feeds sweep only while a page is open, and the Options side needs the options
-  quotes and the scores of the same close. A profit target and the call spread are not built and not ruled.
+  quotes and the scores of the same close. Its target (ruling R, 2026-12-25): a quarter sold at
+  the option up 100% or the stock up 10%, the rest the owner's call; a simulated trade closes whole, so recording a
+  part sale needs a migration and the owner's OK. The call spread is not built and not ruled.
 - The Ask model tier: Haiku 5.5 still to prove on a fetch, a quote-plus-technicals question, a
   ✓Verify question and the SC1/SC2 cycle across all three models.
 - The News topic AI cleanup's `cerebres` → `Cerebras` is pending live verification by the user.

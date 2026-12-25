@@ -22,6 +22,10 @@
    replaces ruling L's Options-mode line (an expiry 7 to 14 sessions out). No score, rank or tier changed.
    v26 (owner ruling Q, 2026-12-24): on the Trading signals panel the SELL rules read "Don't buy this now", a warning and
    never a cue to short (layersSignalHistory's side WARN). No rule, score, rank or tier changed.
+   v27 (owner ruling R, 2026-12-25): the options strategy's profit target. When the option is up about 100% or the stock
+   about 10%, whichever comes first, a quarter is sold; selling more or holding is the owner's call each time, and the
+   rest stays on the line and the clock (LAYERS_RULES.optionsPlan.target; layersOptionsPlan's stockTarget, optTarget and
+   riseGain; sim.js simLineFor / simLineStatus). It replaces step 8, "No fixed profit target". No score changed.
 
    Plain functions, no DOM: app.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -37,7 +41,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v26',                 /* the rules file version these numbers come from */
+  version: 'v27',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -142,13 +146,17 @@ const LAYERS_RULES = Object.freeze({
      reads (`expiry` days out, the latest of them), stepped down a strike at a time, no lower than `floor` under the
      price, while a `fall` in the stock costs it more than `cost[1]` %. The line: the option `optLine` under the price
      paid or the stock `fall` under its price at purchase, whichever comes first; the clock: `clock` sessions. In greed
-     weather no new call. `stake`: the money put in is that many times the loss accepted. */
+     weather no new call. `stake`: the money put in is that many times the loss accepted. The target (owner ruling R,
+     2026-12-25): the option `target.opt` above the price paid or the stock `target.stock` above its price at purchase,
+     whichever comes first; there a `target.part` of the position is sold and the rest stays on the line and the clock,
+     sold or held by the owner's own call. */
   optionsPlan: {
     funds: [['SPY', 'S&P 500 fund'], ['QQQ', 'Nasdaq 100 fund']],
     gate: { h: 'm1', tier: 2, kMax: 10 },
     expiry: { min: 60, max: 90 },
     below: 0.05, floor: 0.15, fall: 0.05, optLine: 0.5, cost: [35, 45],
     spreadMax: 5, clock: 21, stake: 2,
+    target: { opt: 1, stock: 0.10, part: 0.25 },
   },
   rules: {
     r3: { low: 30, high: 80 },
@@ -1102,7 +1110,12 @@ function lySessionsBetween(a, b) {
    strikes it was stepped down (`steps`), what a `fall` in the stock costs it in percent (`fallCost`: read off the SAME
    chain — a call struck K with the stock 5% lower is worth 0.95 × the call struck K / 0.95 today, the neighbours'
    mids joined by a straight line — null when no strike reaches that far), and the line as two prices: `stockLine`
-   and `optLine`. Prices are the feed's closing quotes. */
+   and `optLine`. The target (ruling R) the same way: `stockTarget` and `optTarget`, and what a `target.stock` rise in
+   the stock pays the call in percent (`riseGain`: a call struck K with the stock 10% higher is worth 1.10 × the call
+   struck K / 1.10 today). Where the chain has no strike that low the figure is an ESTIMATE (`riseEst`): that deeper
+   call is worth what it would pay if exercised plus some time value, and its time value is no more than the lowest
+   quoted strike's, so half of that one's is taken — the truth lies within half of it either way. Prices are the
+   feed's closing quotes. */
 function layersOptionsPlan(row, R = LAYERS_RULES) {
   const P = R.optionsPlan;
   if (!row || row.missed || !(row.spot > 0)) return { ok: false, why: 'unread' };
@@ -1117,6 +1130,12 @@ function layersOptionsPlan(row, R = LAYERS_RULES) {
     return q[0].m;
   };
   const fallOf = c => { const up = at(c.k / (1 - P.fall)); return up == null || !(c.m > 0) ? null : Math.round((1 - (1 - P.fall) * up / c.m) * 1000) / 10; };
+  const riseOf = c => {
+    if (!(c.m > 0)) return { v: null, est: false };
+    const up = 1 + P.target.stock, K = c.k / up, read = at(K), est = read == null && K < q[0].k;
+    const dn = est ? (S - K) + Math.max(0, q[0].m - Math.max(0, S - q[0].k)) / 2 : read;
+    return dn == null ? { v: null, est: false } : { v: Math.round((up * dn / c.m - 1) * 1000) / 10, est };
+  };
   const want = S * (1 - P.below);
   let i = 0;
   for (let j = 1; j < q.length; j++) if (Math.abs(q[j].k - want) < Math.abs(q[i].k - want)) i = j;
@@ -1126,9 +1145,10 @@ function layersOptionsPlan(row, R = LAYERS_RULES) {
     if (f == null) break;
     i--; steps++; fall = f;
   }
-  const c = q[i], r2 = x => Math.round(x * 100) / 100;
+  const c = q[i], r2 = x => Math.round(x * 100) / 100, rise = riseOf(c);
   return Object.assign({ ok: true, strike: c.k, bid: c.b, ask: c.a, mid: r2(c.m), cost: Math.round(c.m * 100), spread: Math.round((c.a - c.b) / c.m * 1000) / 10, oi: c.oi,
-    steps, fallCost: fall, stockLine: r2(S * (1 - P.fall)), optLine: r2(c.m * (1 - P.optLine)) }, base);
+    steps, fallCost: fall, stockLine: r2(S * (1 - P.fall)), optLine: r2(c.m * (1 - P.optLine)),
+    riseGain: rise.v, riseEst: rise.est, stockTarget: r2(S * (1 + P.target.stock)), optTarget: r2(r2(c.m) * (1 + P.target.opt)) }, base);   /* of the mid as shown, which is the price a paper trade opens at */
 }
 /* Whether a NEW call may be bought on a stock (`st`, a scored stock) or a fund (`st` null) today, step by step. Each
    check is { ok, text }; `pass` is all of them. `buyDay` is the session after the close the readings are of and

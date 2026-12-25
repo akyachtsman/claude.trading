@@ -23,7 +23,7 @@ const J_ = (x) => JSON.parse(JSON.stringify(x));   /* arrays made inside the pag
 test('the letter maxima add up to 100 a side, and the table is frozen', () => {
   const d = load();
   const R = d.LAYERS_RULES;
-  assert.equal(R.version, 'v26');
+  assert.equal(R.version, 'v27');
   assert.equal(Object.values(R.max).reduce((a, b) => a + b, 0), 100);
   assert.ok(Object.isFrozen(R));
   assert.deepEqual([...d.LAYERS_LETTERS].join(''), 'ABCDEFGHIJK');
@@ -51,7 +51,7 @@ test('no hold-back (ruling I, 2026-12-09): the verdict is the lean itself whatev
 test('horizon rules: the letter split sums to 100 per horizon, G/H/K are zero at 1W and 1M, the layer weights sum to 100', () => {
   const d = load();
   const H = d.LAYERS_RULES.horizons;
-  assert.equal(d.LAYERS_RULES.version, 'v26');
+  assert.equal(d.LAYERS_RULES.version, 'v27');
   assert.deepEqual(J_(H.order), ['w1', 'm1', 'm3', 'm6']);
   assert.deepEqual(J_(H.sessions), { w1: 5, m1: 21, m3: 63, m6: 126 });
   for (const h of H.order) {
@@ -172,7 +172,7 @@ test('layersTierMeasure counts cases, hits and excess over SPY per horizon and t
   const d = load();
   const inp = d.buildDemoLayersInput(new d.Date());
   const m = d.layersTierMeasure(inp, d.LAYERS_RULES, { stride: 60 });
-  assert.equal(m.version, 'v26'); assert.equal(m.stride, 60);
+  assert.equal(m.version, 'v27'); assert.equal(m.stride, 60);
   assert.ok(m.cuts >= 3 && m.from === inp.market.spy.t[120] && m.to < '2026-11-13', JSON.stringify([m.cuts, m.from, m.to]));
   for (const h of ['w1', 'm1', 'm3', 'm6']) {
     const cells = m.per[h], total = [-2, -1, 0, 1, 2].reduce((s, t) => s + cells[t].n, 0);
@@ -1152,7 +1152,7 @@ test('LAYERS_RULES.horizons.options: shadow is on, every horizon\'s split sums t
   assert.deepEqual(J_(O.split.m6), J_(O.split.m3));
   assert.deepEqual(J_(O.max), { flow: 4, unusual: 3, skew: 3 });
   assert.deepEqual([H.layers.w1.options, H.layers.m1.options, H.layers.m3.options, H.layers.m6.options], [30, 20, 10, 5]);
-  assert.equal(d.LAYERS_RULES.version, 'v26');
+  assert.equal(d.LAYERS_RULES.version, 'v27');
 });
 
 test('layersOptionsRows: Flow against the stock\'s own average, the level alone while it has none, a thin day not read', () => {
@@ -1431,10 +1431,10 @@ test('the trading-day arithmetic the clock runs on: weekends and the page\'s own
   assert.equal(d.lySessionsBetween('2026-12-31', '2027-01-03'), 0);   // the holiday and a weekend
 });
 
-test('the rule\'s numbers are the ruled ones (ruling P): funds, the gate, 60 to 90 days, 5% under, the two lines, 21 sessions', () => {
+test('the rule\'s numbers are the ruled ones (rulings P and R): funds, the gate, 60 to 90 days, 5% under, the two lines, 21 sessions, the target', () => {
   const P = load().LAYERS_RULES.optionsPlan;
   assert.deepEqual(J_(P), { funds: [['SPY', 'S&P 500 fund'], ['QQQ', 'Nasdaq 100 fund']], gate: { h: 'm1', tier: 2, kMax: 10 }, expiry: { min: 60, max: 90 },
-    below: 0.05, floor: 0.15, fall: 0.05, optLine: 0.5, cost: [35, 45], spreadMax: 5, clock: 21, stake: 2 });
+    below: 0.05, floor: 0.15, fall: 0.05, optLine: 0.5, cost: [35, 45], spreadMax: 5, clock: 21, stake: 2, target: { opt: 1, stock: 0.1, part: 0.25 } });
 });
 
 test('layersOptionsPlan: the call nearest 5% under the price, stepped down while a 5% fall costs over 45%, with the line as two prices', () => {
@@ -1445,7 +1445,7 @@ test('layersOptionsPlan: the call nearest 5% under the price, stepped down while
      0.95 × 7.811 = 7.420, a fall of 1 − 7.420 / 11.6 = 36.0%. */
   const row = optRow(100, [optCall(85, 15.9, 16.1), optCall(90, 11.5, 11.7, 640), optCall(95, 7.5, 7.7), optCall(100, 4.2, 4.4)]);
   assert.deepEqual(J_(d.layersOptionsPlan(row)), { ok: true, strike: 90, bid: 11.5, ask: 11.7, mid: 11.6, cost: 1160, spread: 1.7, oi: 640, steps: 1, fallCost: 36,
-    stockLine: 95, optLine: 5.8, exp: '2027-03-11', days: 77, inWindow: true, spot: 100 });
+    stockLine: 95, optLine: 5.8, riseGain: 77.2, riseEst: true, stockTarget: 110, optTarget: 23.2, exp: '2027-03-11', days: 77, inWindow: true, spot: 100 });
   /* a dearer chain (more time value): the 95 call's fall is 1 − 0.95 × 6.5 / 9.5 = 35.0%: it stays, no step */
   const rich = d.layersOptionsPlan(optRow(100, [optCall(90, 12.9, 13.1), optCall(95, 9.4, 9.6), optCall(100, 6.4, 6.6)]));
   assert.deepEqual([rich.strike, rich.steps, rich.fallCost, rich.optLine, rich.cost], [95, 0, 35, 4.75, 950]);
@@ -1461,6 +1461,26 @@ test('layersOptionsPlan: the call nearest 5% under the price, stepped down while
   assert.deepEqual(J_(d.layersOptionsPlan({ sym: 'X', spot: 100, read: {}, hist: [], plan: null })), { ok: false, why: 'none' });
   assert.deepEqual(J_(d.layersOptionsPlan({ sym: 'X', missed: true, hist: [] })), { ok: false, why: 'unread' });
   assert.deepEqual(J_(d.layersOptionsPlan(null)), { ok: false, why: 'unread' });
+});
+
+test('layersOptionsPlan names the target as two prices (ruling R) and reads what a 10% rise pays off the same chain', () => {
+  const d = load();
+  /* spot 100. Mids: 85 → 16.0, 90 → 11.6, 95 → 9.5, 100 → 6.5. The 95 call stays (a 5% fall costs 1 − 0.95 × 6.5 / 9.5 = 35.0%).
+     With the stock 10% higher it is worth 1.10 × the call struck 95 / 1.10 = 86.364, on the line from 16.0 (85) to 11.6 (90):
+     16.0 − 4.4 × 1.364 / 5 = 14.8; 1.10 × 14.8 = 16.28, a gain of 16.28 / 9.5 − 1 = 71.4%: the stock's target comes before the option's. */
+  const plan = d.layersOptionsPlan(optRow(100, [optCall(85, 15.9, 16.1), optCall(90, 11.5, 11.7), optCall(95, 9.4, 9.6), optCall(100, 6.4, 6.6)]));
+  assert.deepEqual([plan.strike, plan.steps, plan.fallCost, plan.riseGain, plan.riseEst, plan.stockTarget, plan.optTarget], [95, 0, 35, 71.4, false, 110, 19]);
+  /* no strike low enough (86.364 is under the lowest, 90): an ESTIMATE, said as one. The deeper call is worth what it would pay if
+     exercised, 100 − 86.364 = 13.636, plus half the lowest strike's time value (13.0 − 10 = 3.0): 15.136; 1.10 × 15.136 = 16.65,
+     a gain of 16.65 / 9.5 − 1 = 75.3% (the chain above, which has that strike, reads 71.4%: inside the half-time-value band) */
+  const short = d.layersOptionsPlan(optRow(100, [optCall(90, 12.9, 13.1), optCall(95, 9.4, 9.6), optCall(100, 6.4, 6.6)]));
+  assert.deepEqual([short.strike, short.riseGain, short.riseEst, short.stockTarget, short.optTarget], [95, 75.3, true, 110, 19]);
+  /* the demo: every named contract carries both prices, double its mid and 10% over the stock, and a rise figure */
+  const demo = d.layersOptionsList(d.layersScore(d.buildDemoLayersInput()), d.buildDemoOptions(d.buildDemoLayersInput()));
+  const named = [...demo.funds, ...demo.pass].filter(x => x.plan.ok);
+  assert.ok(named.length >= 3);
+  assert.ok(named.every(x => x.plan.stockTarget > x.plan.spot && x.plan.optTarget === Math.round(x.plan.mid * 2 * 100) / 100 && x.plan.riseGain > 30 && x.plan.riseGain < 250));
+  assert.ok(named.some(x => x.plan.riseEst) && named.some(x => !x.plan.riseEst));
 });
 
 test('layersOptionsCheck: weather, the gate, the earnings date, the contract and the bid/ask gap each pass or say why not', () => {

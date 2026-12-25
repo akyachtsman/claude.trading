@@ -12978,10 +12978,11 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
     await expect(r.locator('.ly-chip--buy'), 'why it is on the list').toHaveText(/^(Likely up 1M( · %K \d+)?|%K \d+(\.\d)?)$/);
     await expect(r.locator('.ly-chip--opt').nth(0)).toHaveText(/^One contract \$[\d,]+$/);
     await expect(r.locator('.ly-chip--opt').nth(1)).toHaveText(/^Line \$[\d,.]+ or option \$[\d,.]+$/);
+    await expect(r.locator('.ly-chip--opt').last(), 'the target as two prices (ruling R)').toHaveText(/^Target \$[\d,.]+ or option \$[\d,.]+$/);
     await expect(r.locator('.ly-mv')).toHaveText(/^\$\d+(\.\d+)? call · \d{1,2}\/\d{1,2}$/);
   }
   await expect(page.locator('#layersCount')).toHaveText('2 funds · ' + opl.pass.length + ' stocks pass · ' + opl.held.length + ' held back');
-  await expect(page.locator('#layersCal')).toHaveText(/^Options rules, for paper trading: a call 60 to 90 days out, struck about 5% under the price\. Sell when the option is down 50% or the stock 5%, whichever comes first, and by the 21st session\. No new call in greed weather; never a put\./);
+  await expect(page.locator('#layersCal')).toHaveText(/^Options rules, for paper trading: a call 60 to 90 days out, struck about 5% under the price\. Sell when the option is down 50% or the stock 5%, whichever comes first, and by the 21st session\. When the option is up 100% or the stock 10%, sell a quarter, then more or hold by your own call\. No new call in greed weather; never a put\./);
   await expect(page.locator('#layersGrid .ly-oplban').first()).toHaveText(opl.light === 'fear' ? /^Fear weather: the rules go on\. Buy in two or three parts/ : opl.light === 'ordinary' ? /^Ordinary weather: the rules go on\.$/ : /^The weather could not be read today/);
   await expect(page.locator('#layersGrid .ly-oplban.is-wait'), 'the demo body gathers the plan chain').toHaveCount(0);
   expect(await lyH(), 'options mode: the same height').toBe(h0);
@@ -13002,8 +13003,13 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   await expect(page.locator('#layersDetailName')).toHaveText('S&P 500 fund');
   await expect(page.locator('#layersDetailBody .ly-lad')).toHaveCount(0);
   const fundPlan = page.locator('#layersDetailBody .ly-plan');
-  expect(await fundPlan.locator('.ly-optrow > span:first-child').allTextContents(), 'a fund has no earnings row').toEqual(['Contract', 'One contract', 'The line', 'A 5% fall costs', 'Last day to hold', 'Bid/ask gap', 'Weather']);
-  const spy = await page.evaluate(() => { const r = lyOpt.stocks.get('SPY'); return { spot: r.spot, last: lyAddSessions(lyAddSessions(lyData.asOf, 1), 21) }; });
+  expect(await fundPlan.locator('.ly-optrow > span:first-child').allTextContents(), 'a fund has no earnings row').toEqual(['Contract', 'One contract', 'The line', 'A 5% fall costs', 'The target', 'A 10% rise pays', 'Last day to hold', 'Bid/ask gap', 'Weather']);
+  const spy = await page.evaluate(() => { const r = lyOpt.stocks.get('SPY'), p = layersOptionsPlan(r); return { spot: r.spot, mid: p.mid, rise: p.riseGain, est: p.riseEst, last: lyAddSessions(lyAddSessions(lyData.asOf, 1), 21) }; });
+  // the target (ruling R): the fund 10% over its close, or the option at double its mid; and what that 10% pays this call
+  await expect(fundPlan.locator('.ly-optrow').nth(4).locator('.ly-num')).toHaveText('stock $' + (Math.round(spy.spot * 1.1 * 100) / 100).toFixed(2) + ' or option $' + (Math.round(spy.mid * 2 * 100) / 100).toFixed(2));
+  await expect(fundPlan.locator('.ly-optrow').nth(4).locator('.ly-optnote')).toContainText('sell a quarter');
+  await expect(fundPlan.locator('.ly-optrow').nth(4).locator('.ly-optnote')).toContainText('Then sell more or hold by your own call; the rest stays on the line and the clock.');
+  await expect(fundPlan.locator('.ly-optrow').nth(5).locator('.ly-num'), 'an estimate is said as one').toHaveText((spy.est ? 'about ' : '') + Math.round(spy.rise) + '%');
   await expect(fundPlan.locator('.ly-optrow').nth(2).locator('.ly-num'), 'the stock\'s line is 5% under the fund\'s close').toContainText('stock $' + (Math.round(spy.spot * 0.95 * 100) / 100).toFixed(2));
   expect(Number((await fundPlan.locator('.ly-optrow').nth(3).locator('.ly-num').textContent()).replace('%', '')), 'the contract was stepped down until a 5% fall costs no more than 45%').toBeLessThanOrEqual(45);
   await expect(page.locator('#layersDetailBody .ly-options .ly-layer-h .ly-muted')).toHaveText('Readings of the fund\'s own chain; a fund is not scored');
@@ -13531,11 +13537,16 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   await expect(spyLive.locator('.ly-chip--opt').nth(0)).toHaveText('One contract $1,160');
   await expect(spyLive.locator('.ly-chip--opt').nth(1)).toHaveText('Line $95.00 or option $5.80');
   await expect(spyLive.locator('.ly-chip--opt').nth(2)).toHaveText('5% fall costs 36%');
+  await expect(spyLive.locator('.ly-chip--opt').nth(3), 'the target: 10% over the stock, double the option (ruling R)').toHaveText('Target $110.00 or option $23.20');
   await expect(live.locator('#layersGrid .ly-opl[data-fund="QQQ"] .ly-mv'), 'a fund the body does not carry names no contract').toHaveText('no contract');
   await live.locator('#layersKind [data-kind="stocks"]').click();
   await live.evaluate(sym => openLayersDetail(lyData.stocks.find(s => s.sym === sym)), sA);
   await expect(planA.locator('.ly-optrow').filter({ hasText: /^Contract/ }).locator('.ly-num')).toContainText('$90 call, ');
   await expect(planA.locator('.ly-optrow').filter({ hasText: /^The line/ }).locator('.ly-num')).toHaveText('stock $95.00 or option $5.80');
+  await expect(planA.locator('.ly-optrow').filter({ hasText: /^The target/ }).locator('.ly-num')).toHaveText('stock $110.00 or option $23.20');
+  // the chain's lowest strike is 85 and the 90 call with the stock 10% up needs 81.82: an estimate, and it says so
+  await expect(planA.locator('.ly-optrow').filter({ hasText: /^A 10% rise pays/ }).locator('.ly-num')).toHaveText('about 77%');
+  await expect(planA.locator('.ly-optrow').filter({ hasText: /^A 10% rise pays/ }).locator('.ly-optnote')).toContainText('estimated');
   await expect(planA.locator('.ly-optrow').filter({ hasText: /^Earnings/ }).locator('.ly-optnote')).toContainText('(estimate), after the last day to hold');
   await expect(planA.locator('.ly-plansim'), 'live and unlocked: the call can be paper traded').toHaveCount(await live.evaluate(() => (simOn() ? 1 : 0)));
   await live.keyboard.press('Escape');
@@ -13970,7 +13981,7 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   // a put or a sold option carries none and the form says so; the row and the write-up say where the trade stands, in the
   // accent — never the loss ink — once the line is crossed or the clock has run out; a closed trade says whether it was
   // closed inside the rules.
-  await expect(page.locator('#simList .sim-row').filter({ hasText: /Call/ }).locator('.sim-linel'), 'the demo\'s call carries its line').toHaveText(/^(Line holds · day \d+ of 21|Line crossed [A-Z][a-z]{2} \d+: |Clock )/);
+  await expect(page.locator('#simList .sim-row').filter({ hasText: /Call/ }).locator('.sim-linel'), 'the demo\'s call carries its line').toHaveText(/^(Line holds · day \d+ of 21|Line crossed [A-Z][a-z]{2} \d+: |Clock |Target reached [A-Z][a-z]{2} \d+: )/);
   await expect(page.locator('#simList .sim-row').filter({ hasNotText: /Call|Put/ }).locator('.sim-linel'), 'a stock trade carries none').toHaveCount(0);
   await page.locator('#layersKind [data-kind="options"]').click();
   const passRow = page.locator('#layersGrid .ly-opl[data-sym][data-pass="true"]').first();
@@ -13983,12 +13994,14 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   await expect(page.locator('#simRight')).toHaveValue('C');
   await expect(page.locator('#simNote')).toHaveValue('Options plan (ruling P)');
   const lineNote = page.locator('#simLineNote');
-  await expect(lineNote).toHaveText(/^Line: sell at option \d+\.\d\d or [A-Z.]+ \d+\.\d\d, whichever comes first\. Last day to hold: [A-Z][a-z]{2} \d+, \d{4}\.$/);
+  await expect(lineNote).toHaveText(/^Line: sell at option \d+\.\d\d or [A-Z.]+ \d+\.\d\d, whichever comes first\. Last day to hold: [A-Z][a-z]{2} \d+, \d{4}\. Target: sell a quarter at option \d+\.\d\d or [A-Z.]+ \d+\.\d\d\.$/);
   const formNums = await page.evaluate(() => ({ entry: Number(document.getElementById('simEntry').value), under: simQuotes.get(document.getElementById('simUnder').value).price,
     plan: (() => { const r = lyOpt.stocks.get(document.getElementById('simUnder').value), k = Number(document.getElementById('simStrike').value), c = r.plan.c.find(x => x.k === k); return Math.round((c.b + c.a) / 2 * 100) / 100; })() }));
   expect(formNums.entry, 'the form prices the contract the plan named, at the plan\'s mid').toBe(formNums.plan);
   const half = (Math.round(formNums.entry * 0.5 * 100) / 100).toFixed(2), stop = (Math.round(formNums.under * 0.95 * 100) / 100).toFixed(2);
   await expect(lineNote, 'half the price paid, and the stock 5% under its price').toContainText('option ' + half + ' or ' + oSym + ' ' + stop + ',');
+  const dbl = (Math.round(formNums.entry * 2 * 100) / 100).toFixed(2), up10 = (Math.round(formNums.under * 1.1 * 100) / 100).toFixed(2);
+  await expect(lineNote, 'the target (ruling R): double the price paid, and the stock 10% over its price').toContainText('Target: sell a quarter at option ' + dbl + ' or ' + oSym + ' ' + up10 + '.');
   await page.locator('#simTradeForm [data-side="sell"]').click();
   await expect(lineNote).toHaveText('The options rules cover bought calls only: no line or clock is kept for this trade.');
   await page.locator('#simTradeForm [data-side="buy"]').click();
@@ -14001,7 +14014,7 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   await page.click('#simTradeSubmit');
   await expect(page.locator('#simTradeBackdrop')).toBeHidden();
   const kept = await page.evaluate(() => { const t = simTrades[simTrades.length - 1]; return { sym: t.sym, line: t.snap.line, asOf: t.snap.asOf, buy: typeof t.snap.buy, today: simNyDay(new Date()) }; });
-  expect(kept.line, 'the line and the clock are stored with the trade, beside the chart\'s readings').toEqual({ v: 1, o: Number(half), u: Math.round(formNums.under * 100) / 100, s: Number(stop), last: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), n: 21 });
+  expect(kept.line, 'the line and the clock are stored with the trade, beside the chart\'s readings').toEqual({ v: 2, o: Number(half), u: Math.round(formNums.under * 100) / 100, s: Number(stop), last: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), n: 21, to: Number(dbl), ts: Number(up10), part: 0.25 });
   expect(typeof kept.asOf === 'string' && kept.buy === 'number', 'the readings are still recorded').toBe(true);
   const calDays = (Date.parse(kept.line.last) - Date.parse(kept.today)) / 86400000;
   expect(calDays >= 29 && calDays <= 36, 'the last day is 21 sessions on: about a month (' + calDays + ' days)').toBe(true);
@@ -14014,6 +14027,10 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   await expect(lbox.locator('tr').nth(0)).toHaveText(new RegExp('^Option line\\s*' + half.replace('.', '\\.') + ' \\(half the '));
   await expect(lbox.locator('tr').nth(1)).toContainText(stop + ' (5% under ' + oSym + ' at ');
   await expect(lbox.locator('tr').nth(2)).toHaveText(/^Last day to hold\s*[A-Z][a-z]{2} \d+, \d{4} \(session 21\)$/);
+  await expect(lbox.locator('tr').filter({ hasText: /^Option target/ })).toHaveText(new RegExp('^Option target\\s*' + dbl.replace('.', '\\.') + ' \\(double the '));
+  await expect(lbox.locator('tr').filter({ hasText: /^Stock target/ })).toContainText(up10 + ' (10% over ' + oSym + ' at ');
+  await expect(lbox.locator('tr').filter({ hasText: /^At the target/ })).toContainText('Sell a quarter at whichever target comes first, then more or hold by your own call.');
+  await expect(lbox.locator('tr').filter({ hasText: /^At the target/ }), 'a part sale cannot be recorded yet, and the box says so').toContainText('A simulated trade closes whole');
   await page.keyboard.press('Escape');
   await expect(page.locator('#simDetailBackdrop')).toBeHidden();
   // the stock at its line: the row says so, in the accent and not the loss ink
@@ -14041,6 +14058,33 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   // (the kept crossing set aside, so each of the other states can be shown on the same trade)
   const forget = () => page.evaluate(({ sym }) => { const t = simTrades.find(x => x.sym === sym && x.snap && x.snap.line && !x.closedAt); simSeenMap().delete(simSeenKey(t)); renderSim(); }, { sym: kept.sym });
   await forget();
+  await expect(lineRow.locator('.sim-linel')).toHaveAttribute('data-state', 'holds');
+  // The target (ruling R): the stock at 10% over its price when the trade opened. The row says to sell a quarter and
+  // where the REST stands, in the accent; the price falling back does not unsay it; the write-up's box wears the state.
+  const tgt = await page.evaluate(({ sym, ts }) => {
+    const u = simParseSym(sym).under, q = simQuotes.get(u), keep = q.price; q.price = ts; renderSim();
+    const n = document.querySelector('#simList .sim-linel[data-state="target"]'), at = n ? n.textContent : null, ink = n ? getComputedStyle(n).color : null;
+    const probe = document.createElement('span'); probe.style.color = 'var(--ly-accent)'; document.getElementById('simList').appendChild(probe); const accent = getComputedStyle(probe).color; probe.remove();
+    q.price = keep; renderSim();
+    const b = document.querySelector('#simList .sim-linel[data-state="target"]');
+    return { at, ink, accent, back: b ? b.textContent : null, lines: document.querySelectorAll('#simList .sim-linel[data-state="line"]').length };
+  }, { sym: kept.sym, ts: kept.line.ts });
+  expect(tgt.at).toMatch(/^Target reached [A-Z][a-z]{2} \d+: the stock reached its \$[\d,]+\.\d\d target\. Sell a quarter, then more or hold by your own call · the rest: line holds · day 0 of 21 · /);
+  expect(tgt.ink, 'the target wears the accent').toBe(tgt.accent);
+  expect(tgt.back, 'the stock fell back under its target: the reach stands').toMatch(/^Target reached [A-Z][a-z]{2} \d+: the stock reached its /);
+  expect(tgt.lines, 'reaching the target crosses no line').toBe(0);
+  await lineRow.click();
+  await expect(page.locator('#simDetailBody .sim-linebox')).toHaveAttribute('data-state', 'target');
+  await expect(page.locator('#simDetailBody .sim-linebox .sim-linenow')).toContainText('Sell a quarter, then more or hold by your own call');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#simDetailBackdrop')).toBeHidden();
+  // the option at double the price paid reaches it too, when the stock has not
+  await page.evaluate(({ sym }) => { const t = simTrades.find(x => x.sym === sym && x.snap && x.snap.line && !x.closedAt); simSeenMap().delete(simSeenKey(t) + SIM_SEEN_T); renderSim(); }, { sym: kept.sym });
+  await expect(lineRow.locator('.sim-linel')).toHaveAttribute('data-state', 'holds');
+  expect(await page.evaluate(({ sym, to }) => { const q = simQuotes.get(sym), keep = q.price; q.price = to; renderSim();
+    const n = document.querySelector('#simList .sim-linel[data-state="target"]'), out = n ? n.textContent : null; q.price = keep;
+    const t = simTrades.find(x => x.sym === sym && x.snap && x.snap.line && !x.closedAt); simSeenMap().delete(simSeenKey(t) + SIM_SEEN_T); renderSim(); return out; }, { sym: kept.sym, to: kept.line.to }))
+    .toMatch(/^Target reached [A-Z][a-z]{2} \d+: the option reached its \$[\d,]+\.\d\d target\. Sell a quarter/);
   await expect(lineRow.locator('.sim-linel')).toHaveAttribute('data-state', 'holds');
   // the option at its own line, the stock above its own; and it too stays crossed once the option is back
   const optCross = await page.evaluate(({ sym, o }) => { const q = simQuotes.get(sym); window.__simKeepO = q.price; q.price = o; renderSim();
