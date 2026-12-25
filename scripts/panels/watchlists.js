@@ -730,6 +730,12 @@ async function wlSplitBand(idx, title, btn) {
    a drag only begins after WL_DRAG_SLOP of movement (or a rested finger), so
    the double-click removal path is untouched. */
 function wlWireDrag(tile, from, sym) {
+  /* A tile's drag is the page's own, so the BROWSER's two drags are refused for it (found on iPad's Safari, S26):
+     - Safari selects text under a pressed mouse as it travels, `user-select: none` on the tile or not, so one tile drag left
+       a selection lying over the tiles (the per-press `selectstart` refusal below);
+     - a press that lands INSIDE a selection is the start of the browser's drag of that text. Chrome cancels the pointer and
+       the tile never lifts; Safari sends no cancel and no more moves, so the tile's drag stayed on with nothing reaching it. */
+  tile.addEventListener('dragstart', ev => ev.preventDefault());
   tile.addEventListener('pointerdown', ev => {
     if (ev.button != null && ev.button !== 0) return;
     if (wlDrag.on) return;
@@ -759,14 +765,17 @@ function wlWireDrag(tile, from, sym) {
     const up = e => { wlDragEnd(e, false); cleanup(); };
     const cancel = e => { wlDragEnd(e, true); cleanup(); };
     const key = e => { if (e.key === 'Escape') { wlDragEnd(e, true); cleanup(); } };
+    const noSelect = e => e.preventDefault();
     function cleanup() {
       clearTimeout(wlDrag.armed);
       tile.classList.remove('wl-armed');
+      window.removeEventListener('selectstart', noSelect);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
       window.removeEventListener('keydown', key);
     }
+    window.addEventListener('selectstart', noSelect);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
