@@ -13199,10 +13199,13 @@ function simLineState(t) {
   if (first && (!seen || first.on < seen.on)) { simSeenMap().set(key, { which: first.which, on: first.on, at: first.at }); simSeenSave(); }
   /* The rest falling back to its cost (rules v28) is kept the same way, but APART from the line (under the id + ':f'):
      a floor stops applying when its part sale is removed, and it must then take no line crossing with it, nor stand
-     in the way of one (three Codex P2s, PR #416). While no floor applies, a kept fall back is dropped. */
+     in the way of one (Codex P2s, PR #416). A kept fall back counts only while a floor applies and from the day it
+     applies from (that day moves when the first of several part sales is removed): one that does not count is replaced
+     by the next fall back, whatever its date, and dropped when there is none. */
   const firstF = st && st.hits.find(h => h.which === 'floor');
-  if (firstF && (!seenF || firstF.on < seenF.on)) { simSeenMap().set(key + SIM_SEEN_F, { which: 'floor', on: firstF.on, at: firstF.at }); simSeenSave(); }
-  else if (st && !st.floor && simSeenMap().delete(key + SIM_SEEN_F)) simSeenSave();
+  const keptF = seenF && st && st.floor && seenF.on >= st.floor.from ? seenF : null;
+  if (firstF && (!keptF || firstF.on < keptF.on)) { simSeenMap().set(key + SIM_SEEN_F, { which: 'floor', on: firstF.on, at: firstF.at }); simSeenSave(); }
+  else if (st && seenF && !keptF && simSeenMap().delete(key + SIM_SEEN_F)) simSeenSave();
   /* and so is the first reach of the target (ruling R): a price that falls back must not unsay "sell a part" */
   const firstT = st && st.tHits[0];
   if (firstT && (!seenT || firstT.on < seenT.on)) { simSeenMap().set(key + SIM_SEEN_T, { which: firstT.which, on: firstT.on, at: firstT.at }); simSeenSave(); }

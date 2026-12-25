@@ -14087,7 +14087,10 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
     const row = () => document.querySelector(`#simList .sim-row[data-id="${t.id}"] .sim-linel`), read = () => ({ text: row().textContent, state: row().dataset.state });
     const part = { ...t, id: 'd-floor-probe', qty: 1, closedAt: new Date().toISOString(), exit: f * 2, exitSnap: null, partOf: t.id };
     simTrades.push(part); q.price = f * 1.5; renderSim(); const above = read();
-    q.price = f; renderSim(); const at = read();
+    // (a fall back kept from before the floor applies — the first of several part sales was removed since — does not
+    // count, and must not keep the next one from being kept: Codex P2, PR #416)
+    simSeenMap().set(simSeenKey(t) + SIM_SEEN_F, { which: 'floor', on: '2020-01-02', at: f });
+    q.price = f; renderSim(); const at = read(), keptOn = simSeenMap().get(simSeenKey(t) + SIM_SEEN_F).on;
     q.price = f * 1.5; renderSim(); const back = read();
     // a SECOND part sold now, after the fall back and the recovery, is a row beside the first: it reads the trade's
     // first part sale and the crossing stored with its exit, and says what it was sold after (Codex P2, PR #416)
@@ -14106,13 +14109,14 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
     q.price = f * 1.5; renderSim(); const bothBack = read();
     simTrades.splice(simTrades.indexOf(part), 1); renderSim(); const stands = read();
     simSeenMap().set(kT, hadT); simSeenMap().delete(simSeenKey(t)); simSeenMap().delete(kF); q.price = keep; renderSim();
-    return { f, entry: t.entry, above, at, back, later, keptF, lineKept, dropped, after0, both, bothBack, stands, after: read() };
+    return { f, entry: t.entry, above, at, keptOn, back, later, keptF, lineKept, dropped, after0, both, bothBack, stands, after: read() };
   }, { sym: kept.sym });
   expect(flo.f, 'the floor is the price paid').toBe(Math.round(flo.entry * 100) / 100);
   expect(flo.above.state).toBe('target');
   expect(flo.above.text).toMatch(/^Target reached [A-Z][a-z]{2} \d+: .*\. 1 sold so far; sell more or hold by your own call · the rest: line holds · day 0 of 21 · .*sold if the option falls back to the \$[\d,]+\.\d\d paid \(now 50% above\)$/);
   expect(flo.at.state, 'back at its cost: the rest is sold').toBe('line');
   expect(flo.at.text).toMatch(/^Back to cost [A-Z][a-z]{2} \d+: the option fell back to the \$[\d,]+\.\d\d paid: sell the rest · the target was reached [A-Z][a-z]{2} \d+$/);
+  expect(flo.keptOn, 'the stale fall back was replaced by this one').not.toBe('2020-01-02');
   expect(flo.back.text, 'the option recovered: the fall back stands').toBe(flo.at.text);
   expect(flo.later, 'the exit of a later part stores the fall back, apart from the line').toMatchObject({ floor: 'floor', cross: null });
   expect([flo.keptF, flo.lineKept], 'the fall back is kept apart from the line: under the id + ":f", nothing under the id').toEqual([true, false]);
