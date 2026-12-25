@@ -124,4 +124,4 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
 - The org is on the Pro plan (no inactivity pause). Check in order: the project's status in the Supabase
   dashboard; `function_edge_logs` (5xx or `WORKER_RESOURCE_LIMIT` per function); upstream Yahoo/Nasdaq.
 - Early warnings: S14 failing in `qa-live.yml`; gaps in `cron.job_run_details`.
-- The IBKR Flex token expires about 2027-12-24 (renewed 2026-12-24 for 1 year; Client Portal → update `IBKR_FLEX_TOKEN`).
+- The IBKR Flex token expires about 2027-12-24 (renewed 2026-12-24 for 1 year; Client Portal → update `IBKR_FLEX_TOKEN`, then `IBKR_TOKEN_EXPIRES` in `scripts/config.js`, which drives the Accounts stamp's 14-day warning).

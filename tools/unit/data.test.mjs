@@ -138,6 +138,33 @@ test('lampFor: EOD when the as-of is the last trading day, STALE when older, NO 
   assert.deepEqual({ ...d.lampFor(null, now) }, { cls: 'lamp--stale', text: 'NO DATA', stamp: DASH });
 });
 
+test('accountsLampFor: warns two weeks before the IBKR token expires, and says expired only once balances stop', () => {
+  const d = loadData();
+  assert.equal(d.IBKR_TOKEN_WARN_DAYS, 14);
+  assert.match(d.IBKR_TOKEN_EXPIRES, /^\d{4}-\d{2}-\d{2}$/);
+  const [y, m, day] = d.IBKR_TOKEN_EXPIRES.split('-').map(Number);
+  // 11 PM Pacific, `n` days from the expiry day: already the next day in UTC, so a UTC count would be one day off
+  const lateOn = (n) => new Date(Date.UTC(y, m - 1, day + n + 1, 7));
+  const lamp = (n, fresh) => {
+    const now = lateOn(n);
+    const asOf = fresh ? d.isoDate(d.lastTradingDay(now)) : '2026-12-18';
+    return d.accountsLampFor(asOf, null, now);
+  };
+  const expires = /IBKR access expires [A-Z][a-z]{2} \d+, renew the token$/;
+  assert.equal(lamp(-15, true).alert, false, '15 days before: nothing yet');
+  assert.doesNotMatch(lamp(-15, true).stamp, /IBKR/);
+  assert.match(lamp(-14, true).stamp, expires, '14 days before: the warning starts');
+  assert.equal(lamp(-14, true).alert, true);
+  assert.equal(lamp(-14, true).text, 'EOD', 'the balances are still good, so the lamp stays EOD');
+  assert.match(lamp(-1, false).stamp, expires, 'behind the day before: not expired yet');
+  assert.match(lamp(0, false).stamp, /IBKR access expired, renew the token$/, 'on the day, with the balances stopped');
+  assert.match(lamp(3, true).stamp, expires, 'past the typed date but balances still arrive: never "expired"');
+  // the ordinary stop, far from the date, keeps its old words
+  assert.match(lamp(-200, false).stamp, /sync overdue$/);
+  assert.equal(lamp(-200, false).text, 'STALE');
+  assert.equal(lamp(-200, false).alert, false);
+});
+
 // ── Pacific clocks ──────────────────────────────────────────────────────────
 test('fmtClock: Pacific with a zone label, midnight is 00 not 24, junk is empty', () => {
   const d = loadData();

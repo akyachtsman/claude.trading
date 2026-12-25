@@ -154,3 +154,5 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   Client Portal → update the `IBKR_FLEX_TOKEN` function secret). Sign of an expired token: the
   Accounts panel reads STALE and the `desk-ibkr-sync` log says `Flex SendRequest 1012: Token has
   expired`, while `cron.job_run_details` still says succeeded (it records only the request).
+  The Accounts stamp warns 14 days ahead from `IBKR_TOKEN_EXPIRES` in `scripts/config.js`, a date set
+  by hand: at every renewal update that constant and the dates in `.main/`.

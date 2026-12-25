@@ -31,3 +31,8 @@ const DESK_OPTIONS_LIVE = true;
    its table (`desk_sim_trades`, migration desk_028, APPLIED 2026-11-15 with the owner's "ok") and the PIN RPCs. ON since
    then; set it back to false to take the panel out of live with no deploy (a live desk then never shows it or calls its RPCs). */
 const DESK_SIM_LIVE = true;
+/* The day the IBKR access token (the `IBKR_FLEX_TOKEN` function secret) runs out: the Accounts stamp warns from
+   IBKR_TOKEN_WARN_DAYS before it. IBKR gives no way to read it, so set it by hand at EVERY renewal
+   (docs/security-constraints.md, outage runbook). Renewed 2026-12-24 for one year. */
+const IBKR_TOKEN_EXPIRES = '2027-12-24';
+const IBKR_TOKEN_WARN_DAYS = 14;

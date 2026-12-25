@@ -50,7 +50,7 @@ Full list and the rules around each: [SECURITY.md](SECURITY.md).
 
 ## Open items
 - `NYSE_HOLIDAYS` (and `BOND_ONLY_HOLIDAYS`) end in 2027: extend before 2028.
-- The IBKR Flex token expires about 2027-12-24 (renewed 2026-12-24 for 1 year): renew in Client Portal, then update the `IBKR_FLEX_TOKEN` secret.
+- The IBKR Flex token expires about 2027-12-24 (renewed 2026-12-24 for 1 year): renew in Client Portal, then update the `IBKR_FLEX_TOKEN` secret and `IBKR_TOKEN_EXPIRES` in `scripts/config.js`.
 - The options lean runs in shadow until a 30-session record (~2027-01-22; 500 cases and 52% a side)
   and a second ruling turn `LAYERS_RULES.horizons.options.shadow` off.
 - The options strategy (rulings P and R, rules v28) is for paper trading: `desk-options` v3 and its fix
