@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { loadEdge, loadData } from './lib.mjs';
 
-const NAMES = ['targetSession', 'settleMs', 'isTradingDay', 'daysBetween', 'expiryDate', 'parseChain', 'pickExpiries', 'readings', 'rowFor', 'keptRead',
+const NAMES = ['targetSession', 'settleMs', 'isTradingDay', 'daysBetween', 'expiryDate', 'parseChain', 'pickExpiries', 'readings', 'rowFor', 'keptRead', 'isNoChain',
   'parseIndex', 'upTo', 'atmPair', 'rosterFrom', 'buildPayload', 'isIn', 'GEN', 'EXPIRY', 'UNUSUAL', 'EXTRA_SYMS', 'INDEXES', 'yahooTicker', 'unusualSums',
   'PLAN', 'pickPlanExpiry', 'planFrom', 'earnFrom'];
 const edge = (opts = {}) => loadEdge('desk-options', NAMES, opts);
@@ -286,6 +286,35 @@ test('a new generation gathers an older one\'s rows again, once: a read session 
   assert.deepEqual(J_(e3.keptRead({ last: T, missed: true, hist: [] }, T)), null);
 });
 
+test('a stock Yahoo lists no chain for (a 200 with an empty result) is "no options": the sweep finishes and the body is built', async () => {
+  const e = edge();
+  assert.equal(e.isNoChain({ optionChain: { result: [], error: null } }), true);
+  assert.equal(e.isNoChain({ optionChain: { result: [] } }), true);
+  assert.equal(e.isNoChain({ optionChain: { result: [], error: { code: 'Internal' } } }), false, 'an error is a failure to ask');
+  assert.equal(e.isNoChain({ optionChain: { result: [{}], error: null } }), false);
+  assert.equal(e.isNoChain({ optionChain: {} }), false); assert.equal(e.isNoChain({}), false); assert.equal(e.isNoChain(null), false);
+  // S001 answers empty on every request; its last row is a MISSED one of an earlier session, with a ring
+  const st = bigStore(3, () => null, (sym) => (sym === 'S001' ? 'empty' : null));
+  st.store.set('options:y:S001', { at: '2026-12-06T00:00:00Z', payload: { last: '2026-12-05', missed: true, at: '2026-12-04', hist: [['2026-12-04', 1.1, 0.3, 500]] } });
+  const ed = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st.fetch });
+  const r = await ed.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('x-options-done'), r.headers.get('x-options-total'), 'the stock counts as in: the sweep is not held open for it');
+  assert.equal(r.headers.get('x-options-asof'), T, 'the session\'s body is built');
+  const b = JSON.parse(gunzipSync(Buffer.from(await r.arrayBuffer())).toString('utf8'));
+  assert.equal(b.n, 4); assert.equal(b.v, 2, 'a stock with no options claims nothing about the plan chain');
+  assert.equal(b.stocks.some((x) => x.s === 'S001'), false);
+  const row = st.store.get('options:y:S001').payload;
+  assert.equal(row.last, ''); assert.equal(row.err, 'no options'); assert.equal(row.g, ed.GEN);
+  assert.deepEqual(row.hist, [['2026-12-04', 1.1, 0.3, 500]], 'its ring is kept');
+  // an empty result WITH an error is a failure: asked again next request, the body is not built from it
+  const st2 = bigStore(3, () => null, (sym) => (sym === 'S001' ? 'broken' : null));
+  const ed2 = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st2.fetch });
+  const r2 = await ed2.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  assert.equal(r2.headers.get('x-options-done'), '4'); assert.equal(r2.headers.get('x-options-total'), '5');
+  assert.equal(st2.store.get('options:y:S001').payload.last, '2026-12-05', 'nothing written for it');
+});
+
 /* ── one whole sweep against stubbed Yahoo and store, read back by the page ── */
 test('a request sweeps the roster, stores rows, assembles a gzip body the page decodes and reads', async () => {
   const store = new Map();   // key → payload
@@ -389,6 +418,8 @@ function bigStore(n, onRows = () => null, chainFor = null) {
       const sym = decodeURIComponent(u.split('/v7/finance/options/')[1].split('?')[0]);
       const own = chainFor ? chainFor(sym, u) : null;
       if (own === 404) return json({ optionChain: { result: [], error: { code: 'Not Found' } } }, 404);
+      if (own === 'empty') return json({ optionChain: { result: [], error: null } });                       // Yahoo's "no chain listed" (AES, TECH; 2026-12-24)
+      if (own === 'broken') return json({ optionChain: { result: [], error: { code: 'Internal' } } });        // an empty result WITH an error: not an answer
       if (own) return json(own);
       // one expiry only: a single chain call a stock, the fast case Codex named
       return json(body(sym, 10, CLOSE, ['2026-12-11'], chain('2026-12-11', 10)));
