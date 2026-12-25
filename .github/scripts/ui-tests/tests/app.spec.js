@@ -11344,7 +11344,18 @@ test('S70: the sources under an answer sit behind one "Sources (N)" line, closed
     return { tall: d.getBoundingClientRect().height > th.clientHeight, linkBelow: Math.round(a.bottom - t.bottom), summaryAbove: Math.round(t.top - sum.top), summaryBelow: Math.round(sum.bottom - t.bottom) };
   });
   const y0 = await page.evaluate(() => Math.round(window.scrollY));
-  await last.locator('> summary').click();
+  /* The page moves the opened list into the thread from the <details>'s `toggle` event, which the browser fires a task AFTER
+     the click returns. Wait for that event before measuring (the page's own listener was added first, so it has run by then):
+     measuring in the same breath raced it and failed about one run in eight. */
+  const openSources = async () => {
+    const toggled = last.evaluate((d) => new Promise((done) => {
+      const heard = () => { if (d.open) { d.removeEventListener('toggle', heard); done(); } };
+      d.addEventListener('toggle', heard);
+    }));
+    await last.locator('> summary').click();
+    await toggled;
+  };
+  await openSources();
   await expect(last.locator('a').last()).toBeAttached();
   const fit = await measure();
   expect(fit.summaryAbove, 'the "Sources" line is not pushed above the thread\'s top').toBeLessThanOrEqual(1);
@@ -11355,7 +11366,7 @@ test('S70: the sources under an answer sit behind one "Sources (N)" line, closed
   // ...and again with a thread TOO SHORT for the whole list (forced, so every width takes this path): the line stays in view, the links scroll
   await last.locator('> summary').click();
   await thread.evaluate((t) => { t.style.flex = 'none'; t.style.height = '60px'; t.style.maxHeight = '60px'; t.scrollTop = t.scrollHeight; });
-  await last.locator('> summary').click();
+  await openSources();
   await expect(last.locator('a').last()).toBeAttached();
   const tall = await measure();
   expect(tall.tall, 'the open list is now taller than its thread').toBe(true);
