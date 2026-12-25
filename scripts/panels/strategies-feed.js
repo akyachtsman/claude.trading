@@ -207,14 +207,15 @@ function lyPlanBlock(sym, x) {
       plan.fallCost == null ? 'the chain has no strike high enough to read it' : 'of this call, read off its own chain'
         + (plan.fallCost > P.cost[1] ? ' · over ' + P.cost[1] + '%: the option\'s line comes before the stock\'s' : plan.fallCost < P.cost[0] ? ' · under ' + P.cost[0] + '%: the stock\'s line comes first' : ' · the two lines sit close together'));
     lyOptRow(b, 'The target', 'stock ' + fmtUsd(plan.stockTarget) + ' or option ' + fmtUsd(plan.optTarget), 'at whichever comes first, sell ' + simPartWords(P.target.part) + ': ' + sym + ' ' + Math.round(P.target.stock * 100) + '% over ' + fmtUsd(plan.spot)
-      + ', or the option at ' + (P.target.opt === 1 ? 'double' : (1 + P.target.opt) + '×') + ' its price. Then sell more or hold by your own call; the rest stays on the line and the clock.');
+      + ', or the option at ' + (P.target.opt === 1 ? 'double' : (1 + P.target.opt) + '×') + ' its price. Then sell more or hold by your own call; the rest stays on the line and the clock'
+      + (P.target.rest > 0 ? ', and once a part is sold it is sold if the option falls back to ' + (P.target.rest === 1 ? 'the price paid' : Math.round(P.target.rest * 100) + '% of the price paid') : '') + '.');
     lyOptRow(b, 'A ' + Math.round(P.target.stock * 100) + '% rise pays', plan.riseGain == null ? '—' : (plan.riseEst ? 'about ' : '') + Math.round(plan.riseGain) + '%',
       plan.riseGain == null ? 'the chain could not be read for it' : (plan.riseEst ? 'on this call, estimated: the chain gathered has no strike low enough to read it exactly' : 'on this call, read off its own chain')
         + (plan.riseGain < P.target.opt * 100 ? ' · under ' + Math.round(P.target.opt * 100) + '%: the stock\'s target comes before the option\'s' : ' · the option\'s target comes first'));
     lyOptRow(b, 'Last day to hold', lyDay(ck.lastDay), 'the ' + P.clock + 'st session after a purchase on ' + lyDay(ck.buyDay));
   }
   if (ck.checks.earn) lyOptRow(b, 'Earnings', ck.checks.earn.ok ? 'clear' : 'held', ck.checks.earn.text.replace(/\d{4}-\d{2}-\d{2}/g, d => lyDay(d)));
-  if (ck.checks.spread) lyOptRow(b, 'Bid/ask gap', plan.spread.toFixed(1) + '%', ck.checks.spread.ok ? 'under ' + P.spreadMax + '% of the option\'s price' : P.spreadMax + '% or more of the option\'s price: too wide to trade well');
+  if (ck.checks.spread) lyOptRow(b, 'Bid/ask gap', plan.spread.toFixed(1) + '%', ck.checks.spread.ok ? 'under ' + ck.checks.spread.max + '% of the option\'s price' : ck.checks.spread.max + '% or more of the option\'s price: too wide to trade well');
   if (!plan.ok) lyOptRow(b, 'Contract', 'none', ck.checks.contract.text);
   lyOptRow(b, 'Weather', lyData && ck.checks.weather ? (layersWeatherLight(lyData).word || 'not read') : '—', ck.checks.weather.text);
   if (plan.ok && ck.checks.contract.ok && simOn()) {
@@ -229,7 +230,7 @@ function lyPlanBlock(sym, x) {
    options market's readings — and no ladder, since a fund is not scored. */
 let lyDetailFund = null;
 function lyFundFill(sym) {
-  const body = document.getElementById('layersDetailBody'), x = layersOptionsOne(lyData, lyOpt, null, sym);
+  const body = document.getElementById('layersDetailBody'), x = layersOptionsOne(lyData, lyOpt, null, sym, LAYERS_RULES, lyLineSales());
   const name = (LAYERS_RULES.optionsPlan.funds.find(f => f[0] === sym) || [sym, ''])[1];
   document.getElementById('layersDetailTitle').textContent = sym;
   document.getElementById('layersDetailName').textContent = name;

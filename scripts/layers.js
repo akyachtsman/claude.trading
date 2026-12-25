@@ -26,6 +26,14 @@
    about 10%, whichever comes first, a quarter is sold; selling more or holding is the owner's call each time, and the
    rest stays on the line and the clock (LAYERS_RULES.optionsPlan.target; layersOptionsPlan's stockTarget, optTarget and
    riseGain; sim.js simLineFor / simLineStatus). It replaces step 8, "No fixed profit target". No score changed.
+   v28 (2026-12-25, decided on the owner's standing go-ahead of that day; ruling R's note in the rules file): once a part
+   has been sold at the target, the rest is sold if the option falls back to the price paid
+   (LAYERS_RULES.optionsPlan.target.rest; sim.js simLineFor's `f`, simLineStatus's `floor`). No score changed.
+   v29 (owner ruling S, 2026-12-25): the account limits. The owner chose a worst account drop of about 15%, which sets a
+   limit for each of the three strategies and a ceiling on the total invested (LAYERS_RULES.limits; layersLimits;
+   LAYERS_LIMITS_RECORD is the replay behind them), shown in the panel's head with each strategy's exit. With them, on
+   his "go ahead and make a decision as you recommend": a stock's call needs a bid/ask gap under `spreadMaxStock`, and
+   a fund whose call was sold at its line takes no new call for `wait` sessions (layersOptionsCheck). No score changed.
 
    Plain functions, no DOM: scripts/panels/strategies.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -41,7 +49,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v27',                 /* the rules file version these numbers come from */
+  version: 'v29',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -149,15 +157,30 @@ const LAYERS_RULES = Object.freeze({
      weather no new call. `stake`: the money put in is that many times the loss accepted. The target (owner ruling R,
      2026-12-25): the option `target.opt` above the price paid or the stock `target.stock` above its price at purchase,
      whichever comes first; there a `target.part` of the position is sold and the rest stays on the line and the clock,
-     sold or held by the owner's own call. */
+     sold or held by the owner's own call. Once a part has been sold there, the rest is also sold if the option falls
+     back to `target.rest` times the price paid (1 = the price paid itself; v28). Since ruling S (2026-12-25) a STOCK's contract needs a gap under
+     `spreadMaxStock` (a fund's stays `spreadMax`), and after a fund's call is sold at its line no new call is bought on
+     that fund for `wait` sessions. */
   optionsPlan: {
     funds: [['SPY', 'S&P 500 fund'], ['QQQ', 'Nasdaq 100 fund']],
     gate: { h: 'm1', tier: 2, kMax: 10 },
     expiry: { min: 60, max: 90 },
     below: 0.05, floor: 0.15, fall: 0.05, optLine: 0.5, cost: [35, 45],
-    spreadMax: 5, clock: 21, stake: 2,
-    target: { opt: 1, stock: 0.10, part: 0.25 },
+    spreadMax: 5, spreadMaxStock: 3, clock: 21, wait: 21, stake: 2,
+    target: { opt: 1, stock: 0.10, part: 0.25, rest: 1 },
   },
+  /* The account limits (owner ruling S, 2026-12-25; the rules file's section 4, "The account limits"). Every figure is
+     a percent of the account's value. `drop` is the worst account drop the owner accepted, which picked the rest.
+     `index`: the most held in the S&P 500 fund — all of it in fear weather, `indexHalf` of it on an ordinary day,
+     nothing new in greed; what fear bought goes back to the ordinary size `indexKeep` sessions after the last fear
+     day; each part bought carries a stop `indexStop` under its own price, and after a stop no new part until the
+     index closes above its `indexBack`-day average. `stocks`: `n` positions of `each`, one buy from the tier
+     optionsPlan.gate names (Likely up at 1 month), a stop `stop` under the purchase price, sold after `clock`
+     sessions, never added to. `call`: the stake of one call, one on each of optionsPlan.funds; a call is bought with
+     account money only when one contract costs no more than that, and a single stock's call never is (paper only).
+     `cap`: the most invested across the three; nothing is borrowed. The dashboard knows no account's size: these
+     are words on the page, and nothing here sizes or places a trade. */
+  limits: { drop: 15, index: 30, indexHalf: 0.5, indexKeep: 21, indexStop: 7, indexBack: 10, stocks: { n: 3, each: 5, stop: 5, clock: 21 }, call: 0.5, cap: 50 },
   rules: {
     r3: { low: 30, high: 80 },
     run: { move: 0.015, window: 60, lowAge: 10, near: 0.08, kBuyMax: 30, kSellMin: 70 },
@@ -183,6 +206,17 @@ const LAYERS_LIGHT_WORDS = Object.freeze({
   fear: Object.freeze(['Fear', 'full size, bought in parts over several days']),
   ordinary: Object.freeze(['Ordinary', 'half size']),
   greed: Object.freeze(['Greed', 'add nothing new']),
+});
+/* What the account limits did when the three strategies were replayed together as ONE account (code.TRADE's study of
+   2026-12-25, sessions `from` to `to`; S&P 500 members as they stood on each date; past option prices MODELLED, their
+   level fitted to one day's real quotes; ten runs with different stock draws). `growth` a year and the worst `drop`
+   in percent, `dropWorst` on the worst of the ten runs, `crisis` the drop in a fall like 2008 (a stand-in replay back
+   to 1994 that counts the stock money as more index); `cash` and `spx` (the S&P 500 held in full) for comparison.
+   A re-measurement replaces this table whole, with its date; no rule reads it. */
+const LAYERS_LIMITS_RECORD = Object.freeze({
+  measured: '2026-12-25', from: '2018-01-10', to: '2026-11-23', runs: 10,
+  growth: 7.1, drop: 11.5, dropWorst: 13.1, crisis: 22, cash: 2.3,
+  spx: Object.freeze({ growth: 13.2, drop: 33.7, crisis: 55 }),
 });
 
 /* The eleven GICS sectors in the panel's order, and the fund each one is measured by. */
@@ -1181,25 +1215,34 @@ function layersOptionsCheck(st, row, plan, light, asOf, feed, R = LAYERS_RULES) 
   out.checks.contract = gathered && stale ? { ok: false, text: 'the options quotes are of ' + optAsOf + ', not of the close the scores are of (' + asOf + ')' }
     : plan && plan.ok ? { ok: true, text: 'a call ' + plan.days + ' days out' + (plan.inWindow ? '' : ', later than ' + P.expiry.max + ' (none listed inside ' + P.expiry.min + ' to ' + P.expiry.max + ')') }
     : { ok: false, text: !gathered ? 'the 2 to 3 month chain is not gathered yet' : !plan || plan.why === 'unread' ? 'no chain read for the session' : plan.why === 'none' ? 'no expiry ' + P.expiry.min + ' days out or more is listed' : 'no call in the chain is quoted on both sides' };
-  if (plan && plan.ok) out.checks.spread = plan.spread < P.spreadMax ? { ok: true, text: 'bid/ask gap ' + plan.spread.toFixed(1) + '%' } : { ok: false, text: 'bid/ask gap ' + plan.spread.toFixed(1) + '%, ' + P.spreadMax + '% or more' };
+  const gapMax = fund ? P.spreadMax : P.spreadMaxStock;   /* ruling S: a stock's call needs the tighter gap */
+  if (plan && plan.ok) out.checks.spread = plan.spread < gapMax ? { ok: true, max: gapMax, text: 'bid/ask gap ' + plan.spread.toFixed(1) + '%' } : { ok: false, max: gapMax, text: 'bid/ask gap ' + plan.spread.toFixed(1) + '%, ' + gapMax + '% or more' };
+  /* ruling S: a fund whose call was sold at its line takes no new call for `wait` sessions. `feed.sold` is the day
+     the latest such call was sold, read off the simulated trades (absent = none known, which holds nothing back). */
+  const sold = fund && feed && typeof feed.sold === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(feed.sold) ? feed.sold : null;
+  if (sold && sold <= buyDay) {
+    const from = lyAddSessions(sold, P.wait);
+    if (buyDay < from) out.checks.wait = { ok: false, text: 'its last call was sold at its line on ' + sold + ': no new call before ' + from, sold, from };
+  }
   out.pass = Object.values(out.checks).every(c => c.ok);
   /* one line a reason: a stock whose chain was not read fails two checks in the same words */
   out.fails = Object.entries(out.checks).filter(([, c]) => !c.ok).map(([k, c]) => ({ k, text: c.text })).filter((f, i, all) => all.findIndex(g => g.text === f.text) === i);
   return out;
 }
 /* One stock's (or, with `st` null, one fund's) feed row, contract and checks: what its card prints. */
-function layersOptionsOne(scored, opt, st, sym, R = LAYERS_RULES) {
+function layersOptionsOne(scored, opt, st, sym, R = LAYERS_RULES, sales = null) {
   const row = (opt && opt.stocks ? opt.stocks.get(st ? st.sym : sym) : null) || null, plan = layersOptionsPlan(row, R);
-  return { row, plan, check: layersOptionsCheck(st || null, row, plan, layersWeatherLight(scored, R), scored.asOf, { gathered: !!(opt && opt.plans), asOf: opt ? opt.asOf : null }, R) };
+  return { row, plan, check: layersOptionsCheck(st || null, row, plan, layersWeatherLight(scored, R), scored.asOf, { gathered: !!(opt && opt.plans), asOf: opt ? opt.asOf : null, sold: !st && sales ? sales[sym] : null }, R) };
 }
 /* The Options side's list (ruling P): the weather light, the funds, the stocks that pass (Likely up first, best
    score first; then the deeply oversold, lowest %K first) and the ones the gate lets through that another step holds
-   back, counted by the step. `opt` is the decoded options body (null = no feed). Pure. */
-function layersOptionsList(scored, opt, R = LAYERS_RULES) {
+   back, counted by the step. `opt` is the decoded options body (null = no feed). `sales` (ruling S) names, per fund,
+   the day its latest call was sold at its line ({ SPY: 'YYYY-MM-DD' }; null = none known). Pure. */
+function layersOptionsList(scored, opt, R = LAYERS_RULES, sales = null) {
   const P = R.optionsPlan, light = layersWeatherLight(scored, R), asOf = scored.asOf, gathered = !!(opt && opt.plans);
   const feed = { gathered, asOf: opt ? opt.asOf : null }, stale = !!feed.asOf && feed.asOf !== asOf;
   const rowOf = sym => (opt && opt.stocks ? opt.stocks.get(sym) : null) || null;
-  const one = (st, sym) => { const row = rowOf(sym), plan = layersOptionsPlan(row, R); return { row, plan, check: layersOptionsCheck(st, row, plan, light, asOf, feed, R) }; };
+  const one = (st, sym) => { const row = rowOf(sym), plan = layersOptionsPlan(row, R); return { row, plan, check: layersOptionsCheck(st, row, plan, light, asOf, st || !sales ? feed : Object.assign({ sold: sales[sym] }, feed), R) }; };
   const funds = P.funds.map(([sym, name]) => Object.assign({ sym, name }, one(null, sym)));
   const pass = [], held = [], heldBy = {};
   const h = P.gate.h;
@@ -1312,6 +1355,41 @@ function layersWeatherLight(result, R = LAYERS_RULES, REC = LAYERS_LIGHT_RECORD)
   const why = state === 'fear' ? (fearV && fearB ? 'both' : fearV ? 'vix' : 'breadth') : state ? null : !hasV && !hasB ? 'no VIX close and no breadth' : !hasV ? 'no VIX close' : 'no breadth';
   return { state, why, vix: hasV ? vix : null, breadth: hasB ? breadth : null, word: state ? LAYERS_LIGHT_WORDS[state][0] : null,
     size: state ? LAYERS_LIGHT_WORDS[state][1] : null, record: state ? REC[state] : null, all: REC.all, measured: REC.measured, from: REC.from, to: REC.to };
+}
+/* The account limits in words (owner ruling S, 2026-12-25): one entry for each strategy and one for the whole
+   account, each { k, head, short (the head's line), rule and exit (the note's sentences) }, and `index.size`, the
+   share of the account the index stands at under today's weather (`light`, layersWeatherLight's answer; null in
+   greed, where nothing new is added, and when the weather could not be read). Every number is read off
+   R.limits and R.optionsPlan, so a re-ruling is an edit to those tables. Pure; it sizes and places nothing. */
+function layersLimits(light, R = LAYERS_RULES, REC = LAYERS_LIMITS_RECORD) {
+  const M = R.limits, P = R.optionsPlan, S = M.stocks, state = light ? light.state : null;
+  const pc = v => (Math.round(v * 10) / 10) + '%', times = v => Math.round(v * 100) + '%';
+  const part = P.target.part === 0.25 ? 'a quarter' : P.target.part === 0.5 ? 'half' : times(P.target.part);
+  const funds = P.funds.map(f => f[0]).join(' and '), half = M.index * M.indexHalf;
+  const size = state === 'fear' ? M.index : state === 'ordinary' ? half : null;
+  const today = state === 'fear' ? 'today the full ' + pc(M.index) + ', bought in parts over several days'
+    : state === 'ordinary' ? 'today ' + pc(half) + ', half of it'
+    : state === 'greed' ? 'today add nothing new' : 'today\'s size not read: no weather';
+  const index = { k: 'index', head: 'Index', size, today,
+    short: 'up to ' + pc(M.index) + ' · ' + today + ' · stop ' + pc(M.indexStop) + ' under each part',
+    rule: 'Up to ' + pc(M.index) + ' of the account in the S&P 500 fund, sized by the weather light: all of it in fear weather, bought in parts over several days; ' + pc(half)
+      + ' on an ordinary day; nothing new in greed. What fear bought goes back to ' + pc(half) + ' ' + M.indexKeep + ' sessions after the last fear day.',
+    exit: 'Each part carries a stop ' + pc(M.indexStop) + ' under its own price, placed with the order and never lowered. After a stop, no new part until the S&P 500 closes above its ' + M.indexBack + '-day average.' };
+  const options = { k: 'options', head: 'Options',
+    short: pc(M.call) + ' a call on ' + funds + ' · out at the option down ' + times(P.optLine) + ' or the stock down ' + times(P.fall) + ', by the ' + P.clock + 'st session',
+    rule: pc(M.call) + ' of the account for one call, one each on ' + funds + '. A call is bought with account money only when one contract costs no more than that; otherwise it stays a paper trade. After a call is sold at its line, no new call on that fund for '
+      + P.wait + ' sessions. No new call in greed weather. A call on a single stock is a paper trade only.',
+    exit: 'Sell at whichever comes first: the option down ' + times(P.optLine) + ' or the stock down ' + times(P.fall) + ', and by the ' + P.clock + 'st session. At the option up ' + times(P.target.opt) + ' or the stock up ' + times(P.target.stock)
+      + ', sell ' + part + ', then more or hold by your own call.' + (P.target.rest ? ' Once a part is sold, the rest is sold if the option falls back to the price paid.' : '') };
+  const stocks = { k: 'stocks', head: 'Single stocks',
+    short: S.n + ' positions of ' + pc(S.each) + ' · stop ' + pc(S.stop) + ' under the price, out after ' + S.clock + ' sessions',
+    rule: 'At most ' + S.n + ' positions of ' + pc(S.each) + ' of the account each, one buy from Likely up at 1 month, never added to.',
+    exit: 'A stop ' + pc(S.stop) + ' under the purchase price, placed with the order and never lowered; a stock that opens under its stop is sold at the open. Sold after ' + S.clock + ' sessions whatever it did.' };
+  const account = { k: 'account', head: 'Whole account',
+    short: 'never more than ' + pc(M.cap) + ' invested',
+    rule: 'Never more than ' + pc(M.cap) + ' of the account invested across the three, and nothing borrowed. A new position that would pass it waits.',
+    exit: null };
+  return { drop: M.drop, state, index, options, stocks, account, all: [index, options, stocks, account], record: REC };
 }
 function lyHzWeights(h, R = LAYERS_RULES, haveOptions = false) {
   const w = R.horizons.layers[h];

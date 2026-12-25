@@ -32,7 +32,7 @@ const simParsed = tr => simParseSym(tr.sym) || { kind: 'stock', sym: tr.sym, und
 /* A trade's snapshot holds two things: the Strategies Chart readings of its stock when it was opened (absent for a
    ticker the chart does not score, a fund among them) and, for a bought call, its line and clock (owner ruling P). */
 const simSnapOf = t => (t && t.snap && t.snap.asOf ? t.snap : null);
-const simLineOf = t => (t && t.snap && t.snap.line && (t.snap.line.v === 1 || t.snap.line.v === 2) ? t.snap.line : null);   /* v 2 carries the target (ruling R) */
+const simLineOf = t => (t && t.snap && t.snap.line && [1, 2, 3].includes(t.snap.line.v) ? t.snap.line : null);   /* v 2 carries the target (ruling R), v 3 the floor of the rest too (rules v28) */
 /* Where the trade stands against its line and its clock (simLineStatus): an open trade as of today on the prices the
    panel holds; a closed one as of the day it closed, on its exit price and the bars up to that day. */
 function simLineState(t) {
@@ -43,11 +43,22 @@ function simLineState(t) {
   /* a closed row also reads what was stored with its exit (simExitSnap); simLineStatus checks the kind and the day */
   const stored = k => (t.closedAt && t.exitSnap && t.exitSnap[k] && typeof t.exitSnap[k] === 'object' ? t.exitSnap[k] : null);
   const seen = simSeenMap().get(key) || stored('cross') || null, seenT = simSeenMap().get(key + SIM_SEEN_T) || stored('tgt') || null;
-  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series, seriesDay: oq.seriesDay }, und: { series: uq.series, seriesDay: uq.seriesDay }, seen, seenT, closed: true });
-  const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen, seenT });
+  const seenF = simSeenMap().get(key + SIM_SEEN_F) || stored('floor') || null;
+  const partDay = simFirstPartDay(t);   /* the floor of the rest counts from the first part sale (rules v28) */
+  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series, seriesDay: oq.seriesDay }, und: { series: uq.series, seriesDay: uq.seriesDay }, seen, seenT, seenF, partDay, closed: true });
+  const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen, seenT, seenF, partDay });
   /* the first crossing of a line is kept: a later poll that finds the price back above it must not unsay "sell" */
-  const first = st && st.hits.find(h => h.which !== 'clock');
+  const first = st && st.hits.find(h => h.which !== 'clock' && h.which !== 'floor');
   if (first && (!seen || first.on < seen.on)) { simSeenMap().set(key, { which: first.which, on: first.on, at: first.at }); simSeenSave(); }
+  /* The rest falling back to its cost (rules v28) is kept the same way, but APART from the line (under the id + ':f'):
+     a floor stops applying when its part sale is removed, and it must then take no line crossing with it, nor stand
+     in the way of one (Codex P2s, PR #416). A kept fall back counts only while a floor applies and from the day it
+     applies from (that day moves when the first of several part sales is removed): one that does not count is replaced
+     by the next fall back, whatever its date, and dropped when there is none. */
+  const firstF = st && st.hits.find(h => h.which === 'floor');
+  const keptF = seenF && st && st.floor && seenF.on >= st.floor.from ? seenF : null;
+  if (firstF && (!keptF || firstF.on < keptF.on)) { simSeenMap().set(key + SIM_SEEN_F, { which: 'floor', on: firstF.on, at: firstF.at }); simSeenSave(); }
+  else if (st && seenF && !keptF && simSeenMap().delete(key + SIM_SEEN_F)) simSeenSave();
   /* and so is the first reach of the target (ruling R): a price that falls back must not unsay "sell a part" */
   const firstT = st && st.tHits[0];
   if (firstT && (!seenT || firstT.on < seenT.on)) { simSeenMap().set(key + SIM_SEEN_T, { which: firstT.which, on: firstT.on, at: firstT.at }); simSeenSave(); }
@@ -56,8 +67,9 @@ function simLineState(t) {
 /* The crossings this device has seen, by trade (`sim_line_seen_v1`; the demo's are kept for the page only). The table
    has no door that rewrites an open trade, so this is a device's memory, not the trade's: another device finds a
    crossing again from the daily bars, which hold every day's low but the opening day's. */
-const SIM_SEEN_KEY = 'sim_line_seen_v1', SIM_SEEN_T = ':t';   /* a trade's target is kept beside its line, under its id + ':t' */
-const SIM_SEEN_KINDS = ['stock', 'gap', 'option', 'tstock', 'tgap', 'toption'];
+const SIM_SEEN_KEY = 'sim_line_seen_v1', SIM_SEEN_T = ':t', SIM_SEEN_F = ':f';   /* a trade's target is kept beside its line under its id + ':t', the rest's fall back to its cost (rules v28) under its id + ':f' */
+const SIM_SEEN_KINDS = { '': ['stock', 'gap', 'option'], [SIM_SEEN_T]: ['tstock', 'tgap', 'toption'], [SIM_SEEN_F]: ['floor'] };
+const simSeenTail = k => (String(k).endsWith(SIM_SEEN_T) ? SIM_SEEN_T : String(k).endsWith(SIM_SEEN_F) ? SIM_SEEN_F : '');
 let simSeen = null;
 const simSeenKey = t => (DESK.mode === 'demo' ? 'demo:' : '') + t.id;
 function simSeenMap() {
@@ -66,7 +78,7 @@ function simSeenMap() {
   try {
     const raw = JSON.parse(localStorage.getItem(SIM_SEEN_KEY) || '{}');
     for (const [k, v] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
-      if (v && typeof v === 'object' && SIM_SEEN_KINDS.includes(v.which) && v.which.startsWith('t') === String(k).endsWith(SIM_SEEN_T) && /^\d{4}-\d{2}-\d{2}$/.test(String(v.on))) simSeen.set(String(k), { which: v.which, on: v.on, at: Number.isFinite(Number(v.at)) ? Number(v.at) : null });
+      if (v && typeof v === 'object' && SIM_SEEN_KINDS[simSeenTail(k)].includes(v.which) && /^\d{4}-\d{2}-\d{2}$/.test(String(v.on))) simSeen.set(String(k), { which: v.which, on: v.on, at: Number.isFinite(Number(v.at)) ? Number(v.at) : null });
     }
   } catch (e) { /* no storage, or not ours: start empty */ }
   return simSeen;
@@ -74,7 +86,7 @@ function simSeenMap() {
 function simSeenSave() {
   if (DESK.mode === 'demo') return;
   const ids = new Set(simTrades.map(t => String(t.id))), out = {};
-  for (const [k, v] of simSeenMap()) if (!k.startsWith('demo:') && ids.has(k.endsWith(SIM_SEEN_T) ? k.slice(0, -SIM_SEEN_T.length) : k)) out[k] = v;
+  for (const [k, v] of simSeenMap()) if (!k.startsWith('demo:') && ids.has(k.slice(0, k.length - simSeenTail(k).length))) out[k] = v;
   try { localStorage.setItem(SIM_SEEN_KEY, JSON.stringify(out)); } catch (e) { /* kept for the page only */ }
 }
 
@@ -155,6 +167,16 @@ async function simClosePart(id, qty, exit, exitSnap) {
   if (out.ok) await simLoad();
   return out;
 }
+/* The New York day of the first part sold out of a trade (null when none was): from then on the rest of a trade at
+   its target is sold if the option falls back to the price paid (rules v28; simLineStatus's `partDay`). A PART is
+   read by the trade it was sold out of: every part is a row beside the others (`partOf` = that trade), so a later
+   part, sold after the rest fell back to its cost, says so too (Codex P2, PR #416); the first part's day is its own. */
+function simFirstPartDay(t) {
+  let first = null;
+  const of = String(t.partOf != null ? t.partOf : t.id);
+  for (const x of simTrades) if (x.partOf != null && String(x.partOf) === of) { const at = Date.parse(x.closedAt); if (Number.isFinite(at) && (first == null || at < first)) first = at; }
+  return first == null ? null : simNyDay(new Date(first));
+}
 /* How many shares or contracts have been sold out of a trade in parts, and in how many sales. */
 function simPartsOf(t) {
   let sold = 0, n = 0;
@@ -162,16 +184,17 @@ function simPartsOf(t) {
   return { sold, n };
 }
 /* What is stored with an exit: the chart's readings then and, for a trade with a line, what this device knows of it at
-   that moment — the first crossing of the line (`cross`) and the target's reach (`tgt`). The device's memory of both
+   that moment — the first crossing of the line (`cross`), the target's reach (`tgt`) and the rest's fall back to its
+   cost (`floor`, rules v28). The device's memory of them
    is kept under the trade's id, and a part sold out of it is a row with an id of its own, read from bars that leave its
    closing day out: without these the part of a trade whose line was crossed would read "inside its line" (Codex P2,
    PR #412). A closed row reads them back wherever it is opened (simLineState). */
 function simExitSnap(t) {
   const snap = simSnapshot(t.sym), ls = simLineOf(t) ? simLineState(t) : null;
-  const g = ls && ls.target, c = ls && ls.hits.find(h => h.which !== 'clock');
-  if (!g && !c) return snap;
+  const g = ls && ls.target, c = ls && ls.hits.find(h => h.which !== 'clock' && h.which !== 'floor'), f = ls && ls.hits.find(h => h.which === 'floor');
+  if (!g && !c && !f) return snap;
   const keep = h => ({ which: h.which, on: h.on, at: h.at });
-  return Object.assign({}, snap || {}, c ? { cross: keep(c) } : {}, g ? { tgt: keep(g) } : {});
+  return Object.assign({}, snap || {}, c ? { cross: keep(c) } : {}, g ? { tgt: keep(g) } : {}, f ? { floor: keep(f) } : {});
 }
 async function simRemoveTrade(id) {
   if (DESK.mode === 'demo') { simTrades = simTrades.filter(x => x.id !== id); return { ok: true }; }
@@ -280,6 +303,7 @@ function simNumbersOf(tr, today) {
 function renderSim() {
   const sec = document.getElementById('simPanel');
   if (!sec) return;
+  lyLineSalesCheck();   /* ruling S: the Options side's wait reads these trades */
   const show = DESK.mode === 'demo' || DESK_SIM_LIVE;
   sec.hidden = !show;
   if (!show) return;
@@ -410,7 +434,7 @@ function openSimDetail(id, opener) {
     if (line.to > 0) {   /* the target (owner ruling R): a trade opened before it carries none */
       lr('Option target', simPx(line.to) + ' (double the ' + simPx(Number(t.entry)) + ' paid)');
       lr('Stock target', line.ts == null ? 'not set: ' + p.under + ' had no price when the trade was opened' : simPx(line.ts) + ' (10% over ' + p.under + ' at ' + simPx(line.u) + ' when opened)');
-      lr('At the target', 'Sell ' + simPartWords(line.part) + ' at whichever target comes first, then more or hold by your own call. The rest stays on its line and its clock.' + (t.closedAt ? '' : t.qty >= 2 ? ' Sell part of it below: the rest stays open.' : ' One ' + unit + ' cannot be sold in parts.'));
+      lr('At the target', 'Sell ' + simPartWords(line.part) + ' at whichever target comes first, then more or hold by your own call. The rest stays on its line and its clock' + (line.f > 0 ? ', and once a part is sold it is sold if the option falls back to the ' + simPx(line.f) + ' paid' : '') + '.' + (t.closedAt ? '' : t.qty >= 2 ? ' Sell part of it below: the rest stays open.' : ' One ' + unit + ' cannot be sold in parts.'));
     }
     lt.appendChild(lb); lw.appendChild(lt);
     body.appendChild(lw);
@@ -512,7 +536,8 @@ function simFormLine() {
   const line = simLineFor(entry, simForm.under === p.under ? simForm.underPx : NaN, simNyDay(new Date()));
   if (!line) { out.textContent = 'The line and the clock are set once the entry price is in.'; return null; }
   out.textContent = 'Line: sell at option ' + simPx(line.o) + (line.s == null ? ' (no price for ' + p.under + ', so no stock line)' : ' or ' + p.under + ' ' + simPx(line.s)) + ', whichever comes first. Last day to hold: ' + lyDay(line.last)
-    + '. Target: sell ' + simPartWords(line.part) + ' at option ' + simPx(line.to) + (line.ts == null ? '' : ' or ' + p.under + ' ' + simPx(line.ts)) + '.';
+    + '. Target: sell ' + simPartWords(line.part) + ' at option ' + simPx(line.to) + (line.ts == null ? '' : ' or ' + p.under + ' ' + simPx(line.ts)) + '.'
+    + (line.f > 0 ? ' Once a part is sold, the rest is sold if the option falls back to ' + simPx(line.f) + '.' : '');
   return line;
 }
 function simFormSym() {

@@ -502,9 +502,21 @@ function accountsLampFor(asOfIso, syncedAtIso, now) {
      ticking price, so "delayed by N minutes" would be meaningless here. */
   const parts = [syncedAtIso ? fmtClockBare(syncedAtIso) : '', fmtShortDate(asOfIso)].filter(Boolean);
   const stamp = parts.length ? 'Accounts synced ' + parts.join(', ') : '';
+  const token = ibkrTokenNote(n, fresh);
   return fresh
-    ? { cls: 'lamp--eod', text: 'EOD', stamp }
-    : { cls: 'lamp--stale', text: 'STALE', stamp: stamp + ' — sync overdue' };
+    ? { cls: 'lamp--eod', text: 'EOD', stamp: stamp + (token ? ' — ' + token : ''), alert: !!token }
+    : { cls: 'lamp--stale', text: 'STALE', stamp: stamp + ' — ' + (token || 'sync overdue'), alert: !!token };
+}
+
+/* What the Accounts stamp says about the IBKR access token (owner 2026-12-25): '' until IBKR_TOKEN_WARN_DAYS before
+   its day, then "expires"; "expired" only once the day has come AND the balances have really stopped, because the date
+   is typed by hand and balances still arriving prove the token works. */
+function ibkrTokenNote(now, fresh) {
+  const days = Math.round((Date.parse(IBKR_TOKEN_EXPIRES) - Date.parse(isoDate(ptCalendarDay(now)))) / 86400000);
+  if (!(days <= IBKR_TOKEN_WARN_DAYS)) return '';   /* also an unreadable date (NaN): no warning rather than a false one */
+  return days <= 0 && !fresh
+    ? 'IBKR access expired, renew the token'
+    : 'IBKR access expires ' + fmtShortDate(IBKR_TOKEN_EXPIRES) + ', renew the token';
 }
 
 /* The one request every desk backend call shares (RPC and edge function alike):

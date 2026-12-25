@@ -50,7 +50,7 @@
   <main id="main">
 
   <!-- The panel strip (dashboard review U3, owner 2026-12-09): one link per panel with a dot mirroring its lamp, sticky
-       at the top while the page scrolls. Built and kept in step by wirePanelStrip() / stripUpdate() in app.js. -->
+       at the top while the page scrolls. Built and kept in step by wirePanelStrip() / stripUpdate() in scripts/shell/strip.js. -->
   <nav class="panel-strip" id="panelStrip" aria-label="Jump to a panel"></nav>
 
   <!-- Top row: the Markets panel (shrunk 10%) beside News, Ask-the-desk and the
@@ -289,7 +289,7 @@
   </div>
 
   <!-- Symbol detail (owner request 2026-08-06). A SINGLE click on a tile opens
-       it; the double-click removal is unchanged, which is why app.js defers the
+       it; the double-click removal is unchanged, which is why scripts/panels/symbol-detail.js defers the
        open by WL_CLICK_MS and cancels on dblclick. An ordinary dialog, not an
        alertdialog: it reads, it does not destroy. Carries its own lamp + as-of
        stamp like every panel on the desk — it fetches its own data, so it owes
@@ -380,7 +380,7 @@
     </section>
   </div>
 
-  <!-- One Economy chart, big and interactive (owner request 2026-12-24): scripts/app.js econBig -->
+  <!-- One Economy chart, big and interactive (owner request 2026-12-24): scripts/panels/economy-big-chart.js -->
   <div class="modal-backdrop" id="econBigBackdrop" hidden>
     <section class="panel modal-panel econ-big-panel" id="econBigPanel" aria-labelledby="econBigTitle" role="dialog" aria-modal="true">
       <div class="panel-header">
@@ -466,6 +466,7 @@
           <span class="ly-li">Weather: the market readings every stock shares, the sectors ranked by their own readings (click one to filter the picks), and the options market across every stock read. Each block says what it weighs at the horizon: the stock's own readings and its sector carry most, the market little at a week and more at six months.</span>
           <span class="ly-li">The stock card: a ladder of the four horizons with its tier, score and record at each, and Why — the score split into its layers and each layer into its readings, in words with their points. Hover a row for the series it was read on.</span>
           <span class="ly-li">The weather light under these buttons calls the day one of fear, an ordinary one or one of greed, from the VIX and the share of S&amp;P 500 stocks above their 50-day, and says what the S&amp;P 500 did after such days over ten years; The record shows the count behind it. It is a reading with no points.</span>
+          <span class="ly-li">Account limits, under the light: how much of the account each strategy may hold, the index's size under today's weather, and each one's exit in short. Limits and exits says every rule in full.</span>
           <span class="ly-li">Green favours a BUY, red a SELL, in this panel only.</span>
         </span></span>
         <span class="ly-note"><button type="button" class="ly-btn" aria-expanded="false" aria-controls="layersNoteCaution">Cautions</button><span class="ly-pop" id="layersNoteCaution" role="note">
@@ -485,6 +486,13 @@
         <span class="ly-lread ly-num" id="layersLightRead"></span>
         <span class="ly-lrec" id="layersLightRec"></span>
         <span class="ly-note"><button type="button" class="ly-btn" aria-expanded="false" aria-controls="layersNoteLight">The record</button><span class="ly-pop" id="layersNoteLight" role="note"></span></span>
+      </div>
+      <!-- The account limits (owner ruling S, 2026-12-25): a limit and an exit for each of the three strategies and a
+           ceiling on the whole, under the weather light. The index's size follows the day's weather, never a button. -->
+      <div class="ly-limits" id="layersLimits" hidden>
+        <span class="ly-lmhead">Account limits</span>
+        <span class="ly-lmlist" id="layersLimitsList"></span>
+        <span class="ly-note"><button type="button" class="ly-btn" aria-expanded="false" aria-controls="layersNoteLimits">Limits and exits</button><span class="ly-pop" id="layersNoteLimits" role="note"></span></span>
       </div>
       <p class="ly-sub" id="layersSub"></p>
     </div>
