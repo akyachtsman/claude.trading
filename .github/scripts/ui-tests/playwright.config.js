@@ -57,6 +57,12 @@ export default defineConfig({
     trace: 'on-first-retry',
   },
   outputDir: SCREENSHOT_DIR,
+  // LOCAL ADDITION (2026-12-25): `workers: 1` on every project below. The suite is filed by panel (16 spec files), and
+  // without the limit the runner's two workers take two files of the SAME project, so a WebKit file runs beside another
+  // WebKit file. Measured on the PR runner: S69 on the iPhone project went from 15-20 s to 25-51 s, and scenarios that had
+  // passed for weeks ran out of time or lost a race. With one worker a project, two PROJECTS run side by side, each in
+  // file order: what the single spec file gave before the split. The workers are as busy as before, so the run is no longer.
+  // tools/unit/ui-specs.test.mjs fails if a project loses the limit.
   projects: [
     // Desktop first. global.md requires laptop + tablet + phone coverage, and a
     // device-emulated project has a FIXED viewport, so neither 1440x900 nor any
@@ -71,6 +77,7 @@ export default defineConfig({
     // 1120. Neither had ever been rendered by a test.
     {
       name: 'desktop',
+      workers: 1,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
     },
     {
@@ -85,10 +92,12 @@ export default defineConfig({
       // as either. Do not switch this to landscape without re-checking those
       // numbers.
       name: 'tablet',
+      workers: 1,
       use: { ...devices['iPad (gen 7)'] },
     },
     {
       name: 'mobile-chrome',
+      workers: 1,
       use: { ...devices['Pixel 5'] },
     },
     {
@@ -96,6 +105,7 @@ export default defineConfig({
       // here: keep it (test.md → UI coverage gates, *Overlays fit and scroll*).
       // A Chromium phone profile does not stand in for it.
       name: 'iphone',
+      workers: 1,
       use: { ...devices['iPhone 12'] },
     },
   ],

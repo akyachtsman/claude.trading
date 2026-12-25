@@ -631,6 +631,8 @@ test('S60: one PIN locks the whole desk — kept for this tab only and for an ho
 // ─────────────────────────────────────────────────────────────────────────────
 test('S81: the owner changes the desk PIN to a passphrase — only while unlocked, checked before it is sent, kept for this tab only', async ({ page, renderWitness }) => {
   renderWitness();
+  // 22 s on the iPhone project beside another WebKit file: the 30s default left a quarter to spare.
+  test.setTimeout(60_000);
   test.skip(!(await liveBackendConfigured(page)), 'demo-only: DESK_DB is empty');
   const OLD = '4321', NEW = 'correct horse battery staple';
   const errs = [];

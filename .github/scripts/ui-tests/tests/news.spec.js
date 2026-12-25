@@ -282,10 +282,15 @@ test('S75: the news topic asks the AI helper once per typing, shows what it sear
   await expect(note).toHaveText('Showing news for “Cerebras” — you typed “cerebres”. Search as typed');
 
   // 1e) retyping empties the note at once: it never describes the old topic's search under the new topic, whatever the new reading is doing
-  await page.evaluate(() => { __n.interpret = () => new Promise(() => {}); });   // the next reading never answers
+  await page.evaluate(() => { __n.interpret = (b) => new Promise((res) => { __n.gate = () => res({ ok: true, topic: b.topic, query: b.topic, ai: 'same' }); }); });   // the next reading stays out while this step looks
   await type('fed rate');
   await expect(note, 'the old note goes the moment the topic changes').toHaveText('');
-  await page.evaluate(() => { newsInterpFlight = null; __defaults(); });   // let the next steps start from a live topic again
+  // The reading is ANSWERED before the step ends, which stops the page's 3-second stopwatch on it. Left out for good (as this step
+  // did), the stopwatch kept running into the later steps, and when it fired while `fed rate` was the topic again (3b, 3c) it stored
+  // `slow` for it: 3b's "no note" check then passed or read "the AI helper was too slow" by whether it ran before or after — it
+  // failed on both WebKit projects in one slow run. The page's side of that (an abandoned request's stopwatch speaking for a later
+  // typing of the same topic) is a real, rare fault that this scenario does not pin.
+  await page.evaluate(async () => { __n.gate(); await new Promise((r) => setTimeout(r, 50)); newsInterpFlight = null; __defaults(); });   // let the next steps start from a live topic again
   await type('cerebres');
   await expect(note).toContainText('Showing news for “Cerebras”');
 

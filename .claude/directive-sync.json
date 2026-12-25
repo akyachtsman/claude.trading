@@ -6,8 +6,8 @@
   "refresh_kept": {
     ".github/scripts/ui-tests/playwright.config.js": {
       "blob": "05cb0212a82247b0b3366505152b50152edd1715",
-      "local": "0ef4c919813372378618c15fde57ba30ead02577",
-      "reason": "Takes the 2026-10-25 template's iphone-project comment (the only WebKit project; keep it). Keeps the local grepInvert (GREP_INVERT, exported by the qa caller's grep-invert input), the production APP_URL default, the bounded-timeout comments and the project-specific viewport notes; the template's comment rewording and REPLACE_* placeholder are not wanted. 2026-11-05 (e3a2f90): upstream's only change is a comment dropping qa-response.yml, a line the local wording never carried. 2026-12-14 (76fb444): template unchanged; re-recorded after the project's own LOCAL ADDITION in PR #369 (grep: /live only/ for the workflow_run qa-live run) and the GREP_INVERT comment now naming the qa caller's grep-invert input."
+      "local": "a0f7b84d0e677493f1476fc4651b568c721b34f8",
+      "reason": "Takes the 2026-10-25 template's iphone-project comment (the only WebKit project; keep it). Keeps the local grepInvert (GREP_INVERT, exported by the qa caller's grep-invert input), the production APP_URL default, the bounded-timeout comments and the project-specific viewport notes; the template's comment rewording and REPLACE_* placeholder are not wanted. 2026-11-05 (e3a2f90): upstream's only change is a comment dropping qa-response.yml, a line the local wording never carried. 2026-12-14 (76fb444): template unchanged; re-recorded after the project's own LOCAL ADDITION in PR #369 (grep: /live only/ for the workflow_run qa-live run) and the GREP_INVERT comment now naming the qa caller's grep-invert input. 2026-12-25: the project's own LOCAL ADDITION `workers: 1` on every project (two files of one project never run side by side, as with the single spec file before the suite was filed by panel)."
     },
     ".github/scripts/ui-tests/package.json": {
       "blob": "30f21e71d425bef49c192a79cd880c25280ac291",

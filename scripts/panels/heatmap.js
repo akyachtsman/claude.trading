@@ -156,11 +156,36 @@ function deskChartHeight(svg) {
   return Math.max(260, outer - chrome);
 }
 
+/* renderHeatmap draws the map in this order, which is also the paint order:
+   lamp and stamp, legend, canvas, then each sector (header strip, industry
+   bands, tiles), and the two hover frames last so they sit above the tiles.
+   Each part below is one function; `map` carries what they share. */
+const HEAT_HEAD = 16;   /* sector header strip, px */
+const HEAT_BAND = 11;   /* industry band, px */
+
 function renderHeatmap(hm, lamp) {
   heatState = { hm, lamp };
   activeCap = (hm && hm.scaleCap) || HEAT.cap;   /* per-universe color scale */
   const svg = document.getElementById('heatmapSvg');
   while (svg.firstChild) svg.removeChild(svg.firstChild);
+  heatLampAndStamp(hm, lamp);
+  if (!hm || !hm.sectors || !hm.sectors.length) {
+    document.getElementById('heatSource').textContent = 'No heatmap in the latest snapshot — it fills in after the next refresh.';
+    return;
+  }
+  /* Populate the legend BEFORE measuring the chrome — it sits below the canvas,
+     and an empty legend row would under-measure the panel on the first render,
+     leaving the heatmap a touch too tall to match the chart (Codex #131). */
+  renderHeatLegend();
+  const { W, H } = heatCanvas(svg);
+  const map = { svg, W, H, hover: heatHover(svg, document.getElementById('heatTip'), W, H) };
+  for (const s of squarify(hm.sectors.map(s => ({ ...s, value: s.cap })), 0, 0, W, H)) heatDrawSector(map, s);
+  svg.appendChild(map.hover.focusGroup);
+  svg.appendChild(map.hover.focusTile);
+  renderHeatTable(hm);   /* legend was rendered up-front, before the measure */
+}
+
+function heatLampAndStamp(hm, lamp) {
   const lampEl = document.getElementById('heatLamp');
   lampEl.className = 'lamp ' + lamp.cls; lampEl.textContent = lamp.text;
   /* Heatmap tiles ARE price data, so they get the same price-bound treatment as
@@ -171,23 +196,18 @@ function renderHeatmap(hm, lamp) {
     document.getElementById('heatStamp'),
     hm ? liveLampFor(hm.generatedAt, hm.asOf, true) : null,
   );
-  if (!hm || !hm.sectors || !hm.sectors.length) {
-    document.getElementById('heatSource').textContent = 'No heatmap in the latest snapshot — it fills in after the next refresh.';
-    return;
-  }
+}
+
+/* Sizes the SVG, paints its background and defines the tile bevel. Returns the
+   canvas size in px. */
+function heatCanvas(svg) {
   /* Render at the container's true pixel size (the panel now spans the full
      width): 1 viewBox unit = 1 rendered px, so label px thresholds are honest
      and text isn't stretched by aspect mismatch. */
-  /* Populate the legend BEFORE measuring the chrome — it sits below the canvas,
-     and an empty legend row would under-measure the panel on the first render,
-     leaving the heatmap a touch too tall to match the chart (Codex #131). */
-  renderHeatLegend();
   const W = Math.max(320, Math.round(svg.parentElement.clientWidth || 1200));
   const H = Math.round((deskChartHeight(svg) + DESK_HEAT_BOOST) * DESK_HEAT_LENGTHEN);   /* viewport-fit + 1in, +10% length (owner 2026-07-21) */
   svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
   svg.style.height = H + 'px';
-  const HEAD = 16, BAND = 11;
-  const tip = document.getElementById('heatTip');
   svg.appendChild(svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: HEAT.canvas }));
 
   /* shared tile bevel: a corner-weighted vignette (clear center → shaded
@@ -201,10 +221,21 @@ function renderHeatmap(hm, lamp) {
   }
   defs.appendChild(gloss);
   svg.appendChild(defs);
+  return { W, H };
+}
 
-  /* hover chrome (appended last so it paints above the tiles): a yellow
-     outline around the hovered stock's whole industry group + a white
-     outline on the tile itself — the finviz interaction. */
+/* Puts a hover frame on a box (a tile or a whole sector), 1px inside it. */
+function heatFrame(frame, box) {
+  frame.setAttribute('x', box.x + 1); frame.setAttribute('y', box.y + 1);
+  frame.setAttribute('width', Math.max(box.w - 2, 1)); frame.setAttribute('height', Math.max(box.h - 2, 1));
+  frame.setAttribute('visibility', 'visible');
+}
+
+/* The hover state of one render: a yellow outline around the hovered stock's
+   whole sector, a white outline on the tile itself, the sector's header strip
+   lit, and the hover card — the finviz interaction. The caller appends
+   focusGroup and focusTile last so they paint above the tiles. */
+function heatHover(svg, tip, W, H) {
   const sectorGeo = new Map();   /* sector name → full rect, for the sector-wide focus frame */
   const sectorHead = new Map();  /* sector name → {rect, text} header strip, lit on hover */
   let litHead = null;
@@ -217,9 +248,8 @@ function renderHeatmap(hm, lamp) {
     litHead = null;
   };
 
-  /* finviz-style hover card: SECTOR header, the hovered stock in bold with
-     last price + full name, then EVERY stock in the sector by cap. */
-  const showPeers = (t, sector, px, py) => {
+  const show = (t, sector) => {
+    clearTimeout(tip._hideTimer);
     /* new sector under the pointer ⇒ scroll the peer list back to the top
        (moving between tiles of the SAME sector keeps the reading position) */
     const sectorChanged = tip._sectorShown !== sector.name;
@@ -232,70 +262,12 @@ function renderHeatmap(hm, lamp) {
       litHead = head;
     }
     const g = sectorGeo.get(sector.name);        /* frame the WHOLE sector */
-    if (g) {
-      focusGroup.setAttribute('x', g.x + 1); focusGroup.setAttribute('y', g.y + 1);
-      focusGroup.setAttribute('width', Math.max(g.w - 2, 1)); focusGroup.setAttribute('height', Math.max(g.h - 2, 1));
-      focusGroup.setAttribute('visibility', 'visible');
-    }
-    focusTile.setAttribute('x', t.x + 1); focusTile.setAttribute('y', t.y + 1);
-    focusTile.setAttribute('width', Math.max(t.w - 2, 1)); focusTile.setAttribute('height', Math.max(t.h - 2, 1));
-    focusTile.setAttribute('visibility', 'visible');
-
-    while (tip.firstChild) tip.removeChild(tip.firstChild);
-    tip.appendChild(el('div', 'tip-head', sector.name.toUpperCase()));
-    const dir = p => p > 0 ? 'up' : p < 0 ? 'down' : '';
-    const cur = el('div', 'tip-main');
-    cur.appendChild(el('span', 'tip-sym', t.sym));
-    if (Number.isFinite(t.last)) cur.appendChild(el('span', 'tip-price ' + dir(t.pct), fmtPrice(t.last)));
-    cur.appendChild(el('span', dir(t.pct), fmtPct(t.pct)));
-    tip.appendChild(cur);
-    /* Post-market print (owner request 2026-07-30). It goes in the TOOLTIP, not
-       on the tile: ~2000 tiles means a tile is a few pixels tall at the tail and
-       a second number simply will not fit. The TINT also stays keyed to the
-       regular day-% — re-tinting only the names that happen to have an
-       after-hours trade would make the map compare two different measurements
-       side by side, which is the whole failure mode this desk keeps fixing.
-       Re-tinting the WHOLE map by extended % is a separate control, not built. */
-    if (t.extPct != null) {
-      const x = el('div', 'tip-ext');
-      x.appendChild(el('span', 'tip-ext-tag', 'After hours'));
-      if (Number.isFinite(t.extLast)) x.appendChild(el('span', 'tip-price ' + dir(t.extPct), fmtPrice(t.extLast)));
-      x.appendChild(el('span', dir(t.extPct), fmtPct(t.extPct)));
-      tip.appendChild(x);
-    }
-    tip.appendChild(el('div', 'tip-name', (t.name && t.name !== t.sym ? t.name + ' · ' : '') + fmtCap(t.cap)));
-    /* EVERY member of the hovered SECTOR (owner ruling 2026-07-14, extended
-       to the whole sector) — the tip scrolls when the list outgrows its max
-       height */
-    const peers = sector.tiles.slice().sort((a, b) => b.cap - a.cap);
-    for (const p of peers) {
-      const row = el('div', 'tip-row' + (p.sym === t.sym ? ' tip-cur' : ''));
-      row.appendChild(el('span', '', p.sym));
-      row.appendChild(el('span', 'tip-price', Number.isFinite(p.last) ? fmtPrice(p.last) : ''));
-      row.appendChild(el('span', dir(p.pct), fmtPct(p.pct)));
-      tip.appendChild(row);
-    }
+    if (g) heatFrame(focusGroup, g);
+    heatFrame(focusTile, t);
+    heatTipFill(tip, t, sector);
     tip.style.display = 'block';
     if (sectorChanged) tip.scrollTop = 0;
-    const wrap = svg.parentElement.getBoundingClientRect();
-    const sx = wrap.width / W, sy = wrap.height / H;
-    /* The card lists the WHOLE sector and frames the whole sector group, so it
-       must sit OUTSIDE that sector's box — otherwise it buries the very tiles
-       the reader is trying to pick (right-edge sectors like Energy). Anchor to
-       the sector's right edge; flip to the left of its left edge when the card
-       would overrun the container. Measured width beats the old fixed clamp,
-       which pinned the card back over right-hand sectors. */
-    const gap = 8;
-    const tipW = tip.offsetWidth;
-    const secRight = (g ? g.x + g.w : t.x + t.w) * sx;
-    const secLeft = (g ? g.x : t.x) * sx;
-    let left = secRight + gap;
-    if (left + tipW > wrap.width) {
-      const flipped = secLeft - gap - tipW;
-      left = flipped >= 0 ? flipped : Math.max(0, wrap.width - tipW);
-    }
-    tip.style.left = left + 'px';
-    tip.style.top = Math.min(Math.max(py * sy - 8, 0), wrap.height - 40) + 'px';
+    heatTipPlace(tip, svg.parentElement.getBoundingClientRect(), W, H, g || t, t.y);
   };
   const hideHover = () => {
     tip.style.display = 'none';
@@ -316,83 +288,151 @@ function renderHeatmap(hm, lamp) {
     tip.addEventListener('pointerenter', () => clearTimeout(tip._hideTimer));
     tip.addEventListener('pointerleave', () => { if (tip._hide) tip._hide(); });
   }
+  return { sectorGeo, sectorHead, focusGroup, focusTile, show, scheduleHide };
+}
 
-  const drawTiles = (tiles, x, y, w, h, sector) => {
-    for (const t of squarify(tiles.map(t => ({ ...t, value: t.cap })), x, y, w, h)) {
-      if (t.w < 3 || t.h < 3) continue;
-      const geo = { x: t.x + 1, y: t.y + 1, width: Math.max(t.w - 2, 1), height: Math.max(t.h - 2, 1), rx: 2 };
-      const rect = svgEl('rect', { ...geo, fill: heatColor(t.pct) });
-      svg.appendChild(rect);
-      svg.appendChild(svgEl('rect', { ...geo, fill: 'url(#heatGloss)', 'pointer-events': 'none' }));
-
-      /* finviz label scaling: the ticker grows to fill its tile (mega-caps read
-         from across the room), tiny tiles still print at 6px. Bold sans glyphs
-         run ~0.60em wide. The halo carries glyph contrast on any fill, so the
-         bevel overlay is text-safe and every threshold can run tight. */
-      const fs = Math.min(t.h * 0.46, (t.w - 6) / (t.sym.length * 0.64), 38);
-      if (fs >= 6) {
-        const pfs = Math.max(6, Math.round(fs * 0.42));
-        const withPct = fs >= 8 && t.h >= fs + pfs + 7 && t.w >= 30;
-        const cy = t.y + t.h / 2;
-        const symY = withPct ? cy - 1 : cy + fs * 0.36;
-        const sym = heatText({ x: t.x + t.w / 2, y: symY, 'text-anchor': 'middle', 'font-size': fs.toFixed(1), 'font-weight': '700', 'font-family': 'var(--font-sans)' }, fs);
-        sym.textContent = t.sym;
-        svg.appendChild(sym);
-        if (withPct) {
-          const pctEl = heatText({ x: t.x + t.w / 2, y: cy + pfs + 2, 'text-anchor': 'middle', 'font-size': pfs, 'font-family': 'var(--font-mono)' }, pfs);
-          pctEl.textContent = fmtPct(t.pct);
-          svg.appendChild(pctEl);
-        }
-      }
-      rect.addEventListener('pointerenter', () => { clearTimeout(tip._hideTimer); showPeers(t, sector, t.x + t.w, t.y); });
-      rect.addEventListener('pointerleave', scheduleHide);
-    }
-  };
-
-  const sectorRects = squarify(hm.sectors.map(s => ({ ...s, value: s.cap })), 0, 0, W, H);
-  for (const s of sectorRects) {
-    if (s.w < 4 || s.h < HEAD + 6) continue;
-    sectorGeo.set(s.name, { x: s.x, y: s.y, w: s.w, h: s.h });
-    if (s.w > 64 && s.h > 40) {
-      /* solid header strip (finviz) instead of a floating caption */
-      const headRect = svgEl('rect', { x: s.x + 1, y: s.y + 1, width: Math.max(s.w - 2, 1), height: HEAD - 2, fill: '#1E2129' });
-      svg.appendChild(headRect);
-      const label = svgEl('text', { x: s.x + 5, y: s.y + 12, fill: '#D9DEE8', 'font-size': '10', 'font-weight': '600', 'font-family': 'var(--font-sans)', 'letter-spacing': '.05em' });
-      label.textContent = s.name.toUpperCase().slice(0, Math.floor(s.w / 7));
-      svg.appendChild(label);
-      sectorHead.set(s.name, { rect: headRect, text: label });
-    }
-    const body = { x: s.x, y: s.y + HEAD, w: s.w, h: s.h - HEAD };
-
-    /* finviz-style sub-industry nesting when the sector has room + data */
-    const byInd = new Map();
-    for (const t of s.tiles) {
-      const k = t.ind || '';
-      if (!byInd.has(k)) byInd.set(k, []);
-      byInd.get(k).push(t);
-    }
-    const groups = [...byInd.entries()].map(([ind, tiles]) => ({
-      ind, tiles, cap: tiles.reduce((c, t) => c + t.cap, 0),
-    }));
-    if (groups.length > 1 && groups.every(g => g.ind) && body.h > 76 && body.w > 100) {
-      for (const g of squarify(groups.map(g => ({ ...g, value: g.cap })), body.x, body.y, body.w, body.h)) {
-        const hasBand = g.w > 58 && g.h > 40;
-        if (hasBand) {
-          const bandRect = svgEl('rect', { x: g.x + 1, y: g.y + 1, width: Math.max(g.w - 2, 1), height: BAND, fill: HEAT.band });
-          svg.appendChild(bandRect);
-          const bl = svgEl('text', { x: g.x + 4, y: g.y + 9, fill: HEAT.label, 'font-size': '7', 'font-weight': '600', 'font-family': 'var(--font-sans)', 'letter-spacing': '.04em' });
-          bl.textContent = g.ind.toUpperCase().slice(0, Math.floor(g.w / 5));
-          svg.appendChild(bl);
-        }
-        drawTiles(g.tiles, g.x, g.y + (hasBand ? BAND + 1 : 0), g.w, g.h - (hasBand ? BAND + 1 : 0), s);
-      }
-    } else {
-      drawTiles(s.tiles, body.x, body.y, body.w, body.h, s);
-    }
+/* finviz-style hover card: SECTOR header, the hovered stock in bold with
+   last price + full name, then EVERY stock in the sector by cap. */
+function heatTipFill(tip, t, sector) {
+  while (tip.firstChild) tip.removeChild(tip.firstChild);
+  tip.appendChild(el('div', 'tip-head', sector.name.toUpperCase()));
+  const dir = p => p > 0 ? 'up' : p < 0 ? 'down' : '';
+  const cur = el('div', 'tip-main');
+  cur.appendChild(el('span', 'tip-sym', t.sym));
+  if (Number.isFinite(t.last)) cur.appendChild(el('span', 'tip-price ' + dir(t.pct), fmtPrice(t.last)));
+  cur.appendChild(el('span', dir(t.pct), fmtPct(t.pct)));
+  tip.appendChild(cur);
+  /* Post-market print (owner request 2026-07-30). It goes in the TOOLTIP, not
+     on the tile: ~2000 tiles means a tile is a few pixels tall at the tail and
+     a second number simply will not fit. The TINT also stays keyed to the
+     regular day-% — re-tinting only the names that happen to have an
+     after-hours trade would make the map compare two different measurements
+     side by side, which is the whole failure mode this desk keeps fixing.
+     Re-tinting the WHOLE map by extended % is a separate control, not built. */
+  if (t.extPct != null) {
+    const x = el('div', 'tip-ext');
+    x.appendChild(el('span', 'tip-ext-tag', 'After hours'));
+    if (Number.isFinite(t.extLast)) x.appendChild(el('span', 'tip-price ' + dir(t.extPct), fmtPrice(t.extLast)));
+    x.appendChild(el('span', dir(t.extPct), fmtPct(t.extPct)));
+    tip.appendChild(x);
   }
-  svg.appendChild(focusGroup);
-  svg.appendChild(focusTile);
-  renderHeatTable(hm);   /* legend was rendered up-front, before the measure */
+  tip.appendChild(el('div', 'tip-name', (t.name && t.name !== t.sym ? t.name + ' · ' : '') + fmtCap(t.cap)));
+  /* EVERY member of the hovered SECTOR (owner ruling 2026-07-14, extended
+     to the whole sector) — the tip scrolls when the list outgrows its max
+     height */
+  const peers = sector.tiles.slice().sort((a, b) => b.cap - a.cap);
+  for (const p of peers) {
+    const row = el('div', 'tip-row' + (p.sym === t.sym ? ' tip-cur' : ''));
+    row.appendChild(el('span', '', p.sym));
+    row.appendChild(el('span', 'tip-price', Number.isFinite(p.last) ? fmtPrice(p.last) : ''));
+    row.appendChild(el('span', dir(p.pct), fmtPct(p.pct)));
+    tip.appendChild(row);
+  }
+}
+
+/* Places the shown hover card beside `box` (the hovered sector, or the tile
+   when the sector has no box), at the height of the tile's top `py`. `wrap` is
+   the map container's rect; W and H are the canvas size. */
+function heatTipPlace(tip, wrap, W, H, box, py) {
+  const sx = wrap.width / W, sy = wrap.height / H;
+  /* The card lists the WHOLE sector and frames the whole sector group, so it
+     must sit OUTSIDE that sector's box — otherwise it buries the very tiles
+     the reader is trying to pick (right-edge sectors like Energy). Anchor to
+     the sector's right edge; flip to the left of its left edge when the card
+     would overrun the container. Measured width beats the old fixed clamp,
+     which pinned the card back over right-hand sectors. */
+  const gap = 8;
+  const tipW = tip.offsetWidth;
+  const secRight = (box.x + box.w) * sx;
+  const secLeft = box.x * sx;
+  let left = secRight + gap;
+  if (left + tipW > wrap.width) {
+    const flipped = secLeft - gap - tipW;
+    left = flipped >= 0 ? flipped : Math.max(0, wrap.width - tipW);
+  }
+  tip.style.left = left + 'px';
+  tip.style.top = Math.min(Math.max(py * sy - 8, 0), wrap.height - 40) + 'px';
+}
+
+/* One sector: its header strip, then its tiles, nested by industry when the
+   sector has the room and the data. */
+function heatDrawSector(map, s) {
+  const { svg, hover } = map;
+  if (s.w < 4 || s.h < HEAT_HEAD + 6) return;
+  hover.sectorGeo.set(s.name, { x: s.x, y: s.y, w: s.w, h: s.h });
+  if (s.w > 64 && s.h > 40) {
+    /* solid header strip (finviz) instead of a floating caption */
+    const headRect = svgEl('rect', { x: s.x + 1, y: s.y + 1, width: Math.max(s.w - 2, 1), height: HEAT_HEAD - 2, fill: '#1E2129' });
+    svg.appendChild(headRect);
+    const label = svgEl('text', { x: s.x + 5, y: s.y + 12, fill: '#D9DEE8', 'font-size': '10', 'font-weight': '600', 'font-family': 'var(--font-sans)', 'letter-spacing': '.05em' });
+    label.textContent = s.name.toUpperCase().slice(0, Math.floor(s.w / 7));
+    svg.appendChild(label);
+    hover.sectorHead.set(s.name, { rect: headRect, text: label });
+  }
+  const body = { x: s.x, y: s.y + HEAT_HEAD, w: s.w, h: s.h - HEAT_HEAD };
+
+  /* finviz-style sub-industry nesting when the sector has room + data */
+  const byInd = new Map();
+  for (const t of s.tiles) {
+    const k = t.ind || '';
+    if (!byInd.has(k)) byInd.set(k, []);
+    byInd.get(k).push(t);
+  }
+  const groups = [...byInd.entries()].map(([ind, tiles]) => ({
+    ind, tiles, cap: tiles.reduce((c, t) => c + t.cap, 0),
+  }));
+  if (groups.length > 1 && groups.every(g => g.ind) && body.h > 76 && body.w > 100) {
+    for (const g of squarify(groups.map(g => ({ ...g, value: g.cap })), body.x, body.y, body.w, body.h)) {
+      const hasBand = g.w > 58 && g.h > 40;
+      if (hasBand) {
+        const bandRect = svgEl('rect', { x: g.x + 1, y: g.y + 1, width: Math.max(g.w - 2, 1), height: HEAT_BAND, fill: HEAT.band });
+        svg.appendChild(bandRect);
+        const bl = svgEl('text', { x: g.x + 4, y: g.y + 9, fill: HEAT.label, 'font-size': '7', 'font-weight': '600', 'font-family': 'var(--font-sans)', 'letter-spacing': '.04em' });
+        bl.textContent = g.ind.toUpperCase().slice(0, Math.floor(g.w / 5));
+        svg.appendChild(bl);
+      }
+      heatDrawTiles(map, g.tiles, g.x, g.y + (hasBand ? HEAT_BAND + 1 : 0), g.w, g.h - (hasBand ? HEAT_BAND + 1 : 0), s);
+    }
+  } else {
+    heatDrawTiles(map, s.tiles, body.x, body.y, body.w, body.h, s);
+  }
+}
+
+/* The tiles of one sector or industry group, laid out by market cap inside the
+   given box, each wired to the hover card. */
+function heatDrawTiles(map, tiles, x, y, w, h, sector) {
+  const { svg, hover } = map;
+  for (const t of squarify(tiles.map(t => ({ ...t, value: t.cap })), x, y, w, h)) {
+    if (t.w < 3 || t.h < 3) continue;
+    const geo = { x: t.x + 1, y: t.y + 1, width: Math.max(t.w - 2, 1), height: Math.max(t.h - 2, 1), rx: 2 };
+    const rect = svgEl('rect', { ...geo, fill: heatColor(t.pct) });
+    svg.appendChild(rect);
+    svg.appendChild(svgEl('rect', { ...geo, fill: 'url(#heatGloss)', 'pointer-events': 'none' }));
+    heatTileLabel(svg, t);
+    rect.addEventListener('pointerenter', () => hover.show(t, sector));
+    rect.addEventListener('pointerleave', hover.scheduleHide);
+  }
+}
+
+/* finviz label scaling: the ticker grows to fill its tile (mega-caps read
+   from across the room), tiny tiles still print at 6px. Bold sans glyphs
+   run ~0.60em wide. The halo carries glyph contrast on any fill, so the
+   bevel overlay is text-safe and every threshold can run tight. */
+function heatTileLabel(svg, t) {
+  const fs = Math.min(t.h * 0.46, (t.w - 6) / (t.sym.length * 0.64), 38);
+  if (fs < 6) return;
+  const pfs = Math.max(6, Math.round(fs * 0.42));
+  const withPct = fs >= 8 && t.h >= fs + pfs + 7 && t.w >= 30;
+  const cy = t.y + t.h / 2;
+  const symY = withPct ? cy - 1 : cy + fs * 0.36;
+  const sym = heatText({ x: t.x + t.w / 2, y: symY, 'text-anchor': 'middle', 'font-size': fs.toFixed(1), 'font-weight': '700', 'font-family': 'var(--font-sans)' }, fs);
+  sym.textContent = t.sym;
+  svg.appendChild(sym);
+  if (withPct) {
+    const pctEl = heatText({ x: t.x + t.w / 2, y: cy + pfs + 2, 'text-anchor': 'middle', 'font-size': pfs, 'font-family': 'var(--font-mono)' }, pfs);
+    pctEl.textContent = fmtPct(t.pct);
+    svg.appendChild(pctEl);
+  }
 }
 
 function renderHeatLegend() {

@@ -14,7 +14,8 @@ import { test, expect, LIVE_BACKEND, gotoDemo, liveUnlockedStub, fitChecked } fr
 // ─────────────────────────────────────────────────────────────────────────────
 test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ and % for every period, and records the chart readings when a trade opens', async ({ page, renderWitness }, testInfo) => {
   renderWitness();
-  test.setTimeout(90_000);
+  // 66 s on the WebKit projects beside another WebKit file (47-52 s before): 90 s left a quarter to spare.
+  test.setTimeout(150_000);
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   await gotoDemo(page, '#simList .sim-row', 20000);
