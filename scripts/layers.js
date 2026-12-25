@@ -26,6 +26,9 @@
    about 10%, whichever comes first, a quarter is sold; selling more or holding is the owner's call each time, and the
    rest stays on the line and the clock (LAYERS_RULES.optionsPlan.target; layersOptionsPlan's stockTarget, optTarget and
    riseGain; sim.js simLineFor / simLineStatus). It replaces step 8, "No fixed profit target". No score changed.
+   v28 (2026-12-25, decided on the owner's standing go-ahead of that day; ruling R's note in the rules file): once a part
+   has been sold at the target, the rest is sold if the option falls back to the price paid
+   (LAYERS_RULES.optionsPlan.target.rest; sim.js simLineFor's `f`, simLineStatus's `floor`). No score changed.
 
    Plain functions, no DOM: app.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -41,7 +44,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v27',                 /* the rules file version these numbers come from */
+  version: 'v28',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -149,14 +152,15 @@ const LAYERS_RULES = Object.freeze({
      weather no new call. `stake`: the money put in is that many times the loss accepted. The target (owner ruling R,
      2026-12-25): the option `target.opt` above the price paid or the stock `target.stock` above its price at purchase,
      whichever comes first; there a `target.part` of the position is sold and the rest stays on the line and the clock,
-     sold or held by the owner's own call. */
+     sold or held by the owner's own call. Once a part has been sold there, the rest is also sold if the option falls
+     back to `target.rest` times the price paid (1 = the price paid itself; v28). */
   optionsPlan: {
     funds: [['SPY', 'S&P 500 fund'], ['QQQ', 'Nasdaq 100 fund']],
     gate: { h: 'm1', tier: 2, kMax: 10 },
     expiry: { min: 60, max: 90 },
     below: 0.05, floor: 0.15, fall: 0.05, optLine: 0.5, cost: [35, 45],
     spreadMax: 5, clock: 21, stake: 2,
-    target: { opt: 1, stock: 0.10, part: 0.25 },
+    target: { opt: 1, stock: 0.10, part: 0.25, rest: 1 },
   },
   rules: {
     r3: { low: 30, high: 80 },

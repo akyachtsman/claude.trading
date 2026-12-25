@@ -157,13 +157,15 @@ function simDemoOptionSeries(p, under) {
    day to hold (`last`, the `clock`-th session after the day it was opened; `n` = the clock). null without a price paid.
    Since owner ruling R (2026-12-25; `v: 2`) it carries the target too: the option price (`to`, the price paid plus
    `target.opt`) and the stock price (`ts`, `target.stock` over its price at purchase; null with no stock price) at
-   which a part of it (`part`) is sold. A trade opened before the ruling (`v: 1`) has no target and is read as before. */
+   which a part of it (`part`) is sold. A trade opened before the ruling (`v: 1`) has no target and is read as before.
+   Since rules v28 (`v: 3`) it carries the floor of the rest too (`f`, `target.rest` times the price paid): once a part
+   has been sold at the target, the rest is sold if the option falls back to it. A `v: 2` trade has none. */
 function simLineFor(entry, underPx, openedDay, R = LAYERS_RULES) {
   const P = R.optionsPlan, e = Number(entry), u = Number(underPx);
   if (!(Number.isFinite(e) && e > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(String(openedDay))) return null;
   const r2 = x => Math.round(x * 100) / 100, hasU = Number.isFinite(u) && u > 0;
-  return { v: 2, o: r2(e * (1 - P.optLine)), u: hasU ? r2(u) : null, s: hasU ? r2(u * (1 - P.fall)) : null, last: lyAddSessions(openedDay, P.clock), n: P.clock,
-    to: r2(e * (1 + P.target.opt)), ts: hasU ? r2(u * (1 + P.target.stock)) : null, part: P.target.part };
+  return { v: 3, o: r2(e * (1 - P.optLine)), u: hasU ? r2(u) : null, s: hasU ? r2(u * (1 - P.fall)) : null, last: lyAddSessions(openedDay, P.clock), n: P.clock,
+    to: r2(e * (1 + P.target.opt)), ts: hasU ? r2(u * (1 + P.target.stock)) : null, part: P.target.part, f: P.target.rest > 0 ? r2(e * P.target.rest) : null };
 }
 /* Where a trade stands against its line and its clock on `x.today` (New York dates; a closed trade passes the day it
    closed). `x.opt` and `x.und` are the option's and the stock's { price (now), series (daily bars) }.
@@ -184,21 +186,29 @@ function simLineFor(entry, underPx, openedDay, R = LAYERS_RULES) {
    target (the open comes before the rest of the day; otherwise the line is taken first, as the study took it). A
    target reached does not end the trade: a part is sold there and the rest stays on the line and the clock, so
    `state` and `hit` go on saying where the rest stands. `toTarget` is how far each price stands under its target in
-   percent (null when unknown or when the line carries none). Pure. */
+   percent (null when unknown or when the line carries none).
+   The floor of the rest (rules v28; a `v: 3` line's `f`): once the target is reached AND a part has been sold
+   (`x.partDay`, the New York day of the first part sale; the page reads it off the trade's parts), the rest is sold if
+   the option falls back to `f`. It counts from the later of those two days (`floor.from`), read as the line is read
+   from the opening day: that day by its final close alone, a later session by its open (`at` = that open), low or
+   close, now by the price, or as this device saw it (`x.seenF`, { on, at }: kept apart from `x.seen`, so that a floor
+   that stops applying takes no line crossing with it). A hit of kind `floor` joins `hits`
+   (same day: after the stock's line, before the option's and the clock). `floor` is { at, from, room } while it
+   applies (room = how far the option stands above it in percent, null when unknown), else null. Pure. */
 function simLineStatus(line, x) {
   if (!line || !x || !x.openedDay || !x.today) return null;
   const days = lySessionsBetween(x.openedDay, x.today), num = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : NaN);
-  const first = (q, level) => {
+  const first = (q, level, from = x.openedDay) => {
     const ser = q && q.series;
     if (ser && ser.t && ser.c) for (let i = 0; i < ser.t.length; i++) {
       const d = String(ser.t[i]).slice(0, 10);
-      if (d < x.openedDay || d > x.today) continue;
+      if (d < from || d > x.today) continue;
       if (x.closed && d === x.today) continue;   /* the closing day's bar holds prices from after the exit */
       const o = num(ser.o && ser.o[i]), l = num(ser.l && ser.l[i]), c = num(ser.c[i]);
       /* the opening day counts by its close alone, and only by a FINAL close: while that session is still today, or in
          bars read on that day (`seriesDay`: the page reads them once a day), the "close" is a price from before the
          purchase as likely as after it — the price now is read below instead (Codex P2, PR #405) */
-      if (d === x.openedDay) { if (x.today > d && !(q.seriesDay && q.seriesDay <= d) && c <= level) return { on: d, at: c, gap: false }; continue; }
+      if (d === from) { if (x.today > d && !(q.seriesDay && q.seriesDay <= d) && c <= level) return { on: d, at: c, gap: false }; continue; }
       if (o <= level) return { on: d, at: o, gap: true };
       if (l <= level || c <= level) return { on: d, at: level, gap: false };
     }
@@ -237,7 +247,7 @@ function simLineStatus(line, x) {
   if (sn && (sn.which === 'stock' || sn.which === 'gap' || sn.which === 'option') && sn.on >= x.openedDay && sn.on <= x.today
     && !(sn.which !== 'option' && line.s == null)) hits.push({ which: sn.which, on: sn.on, at: Number.isFinite(num(sn.at)) ? num(sn.at) : null });
   if (line.last && (x.closed ? x.today > line.last : x.today >= line.last)) hits.push({ which: 'clock', on: line.last, at: null });   /* closed ON the last day is inside the clock */
-  const order = { gap: 0, stock: 0, option: 1, clock: 2 };
+  const order = { gap: 0, stock: 0, floor: 1, option: 2, clock: 3 };
   hits.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : order[a.which] - order[b.which]));
   const hit = hits[0] || null, room = (p, level) => (num(p) > 0 && level > 0 ? Math.round((num(p) / level - 1) * 1000) / 10 : null);
   const tHits = [], tOrder = { tgap: 0, tstock: 1, toption: 2 };
@@ -249,7 +259,19 @@ function simLineStatus(line, x) {
   const t0 = tHits[0] || null;
   const target = t0 && (!hit || t0.on < hit.on || (t0.on === hit.on && (hit.which === 'clock' || (t0.which === 'tgap' && hit.which !== 'gap')))) ? t0 : null;
   const under = (p, level) => (num(p) > 0 && level > 0 ? Math.round((level / num(p) - 1) * 1000) / 10 : null);
-  return { days, n: line.n, last: line.last, state: !hit ? 'holds' : hit.which === 'clock' ? 'clock' : 'line', hit, hits, blind,
+  /* the floor of the rest (v28): only once the target is reached and a part has been sold, from the later day on */
+  let floor = null, end = hit;
+  const pd = /^\d{4}-\d{2}-\d{2}$/.test(String(x.partDay)) ? String(x.partDay) : null;
+  if (line.f > 0 && target && pd && pd <= x.today) {
+    const from = pd > target.on ? pd : target.on, fh = [], hf = first(x.opt, line.f, from);
+    if (hf) fh.push({ which: 'floor', on: hf.on, at: hf.at });
+    const sf = x.seenF;
+    if (sf && /^\d{4}-\d{2}-\d{2}$/.test(String(sf.on)) && sf.on >= from && sf.on <= x.today) fh.push({ which: 'floor', on: sf.on, at: Number.isFinite(num(sf.at)) ? num(sf.at) : null });
+    fh.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
+    if (fh[0]) { hits.push(fh[0]); hits.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : order[a.which] - order[b.which])); end = hits[0]; }
+    floor = { at: line.f, from, room: room(x.opt && x.opt.price, line.f) };
+  }
+  return { days, n: line.n, last: line.last, state: !end ? 'holds' : end.which === 'clock' ? 'clock' : 'line', hit: end, hits, blind, floor,
     room: { stock: line.s == null ? null : room(x.und && x.und.price, line.s), option: room(x.opt && x.opt.price, line.o) },
     target, tHits, toTarget: { stock: line.ts > 0 ? under(x.und && x.und.price, line.ts) : null, option: line.to > 0 ? under(x.opt && x.opt.price, line.to) : null } };
 }
@@ -267,7 +289,8 @@ const simPartWords = part => (part === 0.25 ? 'a quarter' : part === 0.5 ? 'half
    A target reached (ruling R) leads the sentence while the rest still holds, and is named after it once the line or
    the clock has ended the trade: it asks for a part sale, never for the whole trade. `sold` = how many shares or
    contracts have already been sold out of the trade in parts (desk_030): the sentence then says so and stops asking
-   for the first quarter. */
+   for the first quarter. While the floor of the rest applies (v28; `st.floor`) the sentence names it in place of the
+   option's line, which lies under it; a rest that fell back to it reads "Back to cost". */
 function simLineWords(line, st, closed, sold = 0) {
   if (!line || !st) return '';
   const px = v => (Number.isFinite(v) ? '$' + v.toFixed(2) : '—'), day = 'day ' + Math.min(st.days, 999) + ' of ' + st.n;
@@ -282,14 +305,18 @@ function simLineWords(line, st, closed, sold = 0) {
   }
   const h = st.hit;
   const what = !h ? '' : h.which === 'gap' ? 'the stock opened at ' + px(h.at) + ', under its ' + px(line.s) + ' line'
-    : h.which === 'stock' ? 'the stock reached its ' + px(line.s) + ' line' : h.which === 'option' ? 'the option reached its ' + px(line.o) + ' line' : '';
-  if (closed) return 'Closed on ' + day + (!h ? ', inside its line and its clock' : h.which === 'clock' ? ', after its clock ran out ' + simDayShort(h.on) : ', after its line was crossed ' + simDayShort(h.on) + ' (' + what + ')');
+    : h.which === 'stock' ? 'the stock reached its ' + px(line.s) + ' line' : h.which === 'option' ? 'the option reached its ' + px(line.o) + ' line'
+    : h.which === 'floor' ? 'the option fell back to the ' + px(line.f) + ' paid' : '';
+  if (closed) return 'Closed on ' + day + (!h ? ', inside its line and its clock' : h.which === 'clock' ? ', after its clock ran out ' + simDayShort(h.on)
+    : h.which === 'floor' ? ', after the rest fell back to its cost ' + simDayShort(h.on) + ' (' + what + ')' : ', after its line was crossed ' + simDayShort(h.on) + ' (' + what + ')');
   if (!h) {
     const parts = [];
     if (st.room.stock != null) parts.push('stock ' + st.room.stock.toFixed(1) + '% above its line');
-    if (st.room.option != null) parts.push('option ' + Math.round(st.room.option) + '% above its line');
+    if (st.floor) parts.push('sold if the option falls back to the ' + px(line.f) + ' paid' + (st.floor.room != null ? ' (now ' + Math.round(st.floor.room) + '% above)' : ''));
+    else if (st.room.option != null) parts.push('option ' + Math.round(st.room.option) + '% above its line');
     return 'Line holds · ' + day + (parts.length ? ' · ' + parts.join(', ') : '') + (st.blind.length ? ' · not checked: ' + st.blind.join('; ') : '');
   }
   if (h.which === 'clock') return (h.on === st.last && st.days === st.n ? 'Clock: ' + day + ', sell by today\'s close' : 'Clock ran out ' + simDayShort(h.on) + ' (' + day + '): sell');
+  if (h.which === 'floor') return 'Back to cost ' + simDayShort(h.on) + ': ' + what + ': sell the rest';
   return 'Line crossed ' + simDayShort(h.on) + ': ' + what + (h.which === 'gap' ? ', sold at the open' : ': sell');
 }
