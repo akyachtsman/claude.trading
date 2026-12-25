@@ -289,7 +289,7 @@ test('S75: the news topic asks the AI helper once per typing, shows what it sear
   // did), the stopwatch kept running into the later steps, and when it fired while `fed rate` was the topic again (3b, 3c) it stored
   // `slow` for it: 3b's "no note" check then passed or read "the AI helper was too slow" by whether it ran before or after — it
   // failed on both WebKit projects in one slow run. The page's side of that (an abandoned request's stopwatch speaking for a later
-  // typing of the same topic) is a real, rare fault that this scenario does not pin.
+  // typing of the same topic) was a real, rare fault: step 4d pins it.
   await page.evaluate(async () => { __n.gate(); await new Promise((r) => setTimeout(r, 50)); newsInterpFlight = null; __defaults(); });   // let the next steps start from a live topic again
   await type('cerebres');
   await expect(note).toContainText('Showing news for “Cerebras”');
@@ -351,6 +351,19 @@ test('S75: the news topic asks the AI helper once per typing, shows what it sear
   eqS(await page.evaluate(() => JSON.parse(localStorage.getItem('news_topic_ai_v1')).t), 'fed rate', 'the late reading for the old topic was dropped, not stored over the new one');
   await expect(note).toHaveText('');
   eqS((await searches()).map((b) => b.topic), ['fed rate'], 'and the refresh that was waiting for it searched nothing for the abandoned topic');
+
+  // 3b2) ...and one that lands after the box was CLEARED. Nothing is asked for an empty topic, so the abandoned request is still the one
+  //      in flight: here only the topic check keeps its answer out (a retype to another topic is also stopped by step 4d's rule).
+  await page.evaluate(() => {
+    __reset();
+    __n.interpret = (b) => new Promise((res) => { __n.gate = () => res({ ok: true, topic: b.topic, query: 'Cerebras', ai: 'rewrote' }); });
+  });
+  await type('cerebres');
+  await expect.poll(interprets).toBe(1);
+  await page.locator('#newsTopicClear').click();
+  await page.evaluate(async () => { __n.gate(); await new Promise((r) => setTimeout(r, 100)); });
+  eqS(await page.evaluate(() => [localStorage.getItem('news_topic_ai_v1'), newsInterp]), [null, null], 'the reading that landed after the box was cleared was stored nowhere');
+  await expect(note).toHaveText('');
 
   // 3c) a stored reading is only ever FOR the topic it was made for: another tab (or an older save) can leave the storage
   //     holding `cerebres` -> `Cerebras` while the saved topic is `fed rate`; that reading must neither be used nor searched
@@ -421,6 +434,29 @@ test('S75: the news topic asks the AI helper once per typing, shows what it sear
   eqS(await page.evaluate(() => JSON.parse(localStorage.getItem('news_topic_ai_v1'))), { t: 'fed rate cut', q: 'fed rate cut', ai: 'same', day: await today() },
     'the stored reading is the new topic\'s own: the abandoned topic\'s stopwatch stored nothing');
 
+  // 4d) retyped AND typed back while the first request is still out: the newer request for the topic owns its reading. The abandoned
+  //     one's stopwatch used to run out with the topic matching again and write `slow` over the good reading, and its as-typed search
+  //     then replaced the corrected rows, for the rest of the day (found 2026-12-25).
+  await page.evaluate(() => {
+    __reset();
+    let asked = 0;
+    __n.interpret = (b) => (b.topic === 'cerebres' && ++asked === 1
+      ? new Promise(() => {})                                                              // the FIRST request for it never answers: only its stopwatch can speak
+      : Promise.resolve({ ok: true, topic: b.topic, query: b.topic === 'cerebres' ? 'Cerebras' : b.topic, ai: b.topic === 'cerebres' ? 'rewrote' : 'same' }));
+  });
+  await type('cerebres');
+  await page.waitForTimeout(400);
+  await type('fed rate cut');
+  await page.waitForTimeout(400);
+  await type('cerebres');
+  await expect(note, 'the second request for the topic answered at once').toHaveText('Showing news for “Cerebras” — you typed “cerebres”. Search as typed');
+  const searchesBefore = (await searches()).length;
+  await page.waitForTimeout(3200);                                                           // the first request's stopwatch runs out in here
+  eqS(await page.evaluate(() => JSON.parse(localStorage.getItem('news_topic_ai_v1'))), { t: 'cerebres', q: 'Cerebras', ai: 'rewrote', day: await today() },
+    'the reading is still the newer request\'s: the abandoned request\'s stopwatch stored nothing over it');
+  await expect(note, 'the note still describes the corrected search').toHaveText('Showing news for “Cerebras” — you typed “cerebres”. Search as typed');
+  await expect(page.locator('.news-row').first(), 'the corrected rows stay on screen').toContainText('Headlines for Cerebras');
+  eqS((await searches()).slice(searchesBefore).filter((b) => !b.query), [], 'no as-typed search went out for the abandoned request');
   // 5) a failed write to localStorage must not make every poll ask again: the in-memory copy stands
   await page.evaluate(() => {
     __reset(); window.__realSet = Storage.prototype.setItem;

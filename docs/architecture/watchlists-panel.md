@@ -136,6 +136,12 @@ The Watchlists panel's tile / band rendering, placement, display rules and chart
     always answer with the first row.) Y still picks WHICH band, via the drop zone
     under the pointer. S26 drops onto the third tile of a row, onto the first tile of
     the SECOND row, and past the last tile.
+  - **Drag: the browser's own two drags are refused on a tile** (`wlWireDrag`, 2026-12-25). Safari
+    selects text under a pressed mouse as it travels, whatever `user-select` says, so a tile drag
+    left a selection over the tiles; and a press inside a selection starts the browser's drag of
+    that text (Chrome: `pointercancel`, the tile never lifts; Safari: no cancel and no more moves,
+    the tile's drag stays on). A tile cancels `dragstart`, and `selectstart` for as long as a
+    press is being followed. S26 forces the case (a selection over the panel, a 400 ms rest).
   - **Drag: the insertion marker is ABSOLUTE**, positioned by `wlDragPaint` with
     `left/top/height` inside the tile area (`position: relative`): on the left edge
     of the tile the drop would precede, or — past the last tile, or where the pointer
