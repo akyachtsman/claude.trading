@@ -293,3 +293,16 @@ function simLineWords(line, st, closed, sold = 0) {
   if (h.which === 'clock') return (h.on === st.last && st.days === st.n ? 'Clock: ' + day + ', sell by today\'s close' : 'Clock ran out ' + simDayShort(h.on) + ' (' + day + '): sell');
   return 'Line crossed ' + simDayShort(h.on) + ': ' + what + (h.which === 'gap' ? ', sold at the open' : ': sell');
 }
+
+/* The day the latest bought call on each underlying was sold AT ITS LINE (owner ruling S, 2026-12-25: after such a
+   sale no new call is bought on that fund for LAYERS_RULES.optionsPlan.wait sessions; layersOptionsCheck reads this).
+   `rows`: one per closed trade, { kind, right, side, under, closedDay (New York date), state } with `state` the
+   simLineStatus state the trade was closed in. A part sale is a closed trade like any other. Pure. */
+function simLineSales(rows) {
+  const out = {};
+  for (const r of rows || []) {
+    if (!r || r.kind !== 'option' || r.right !== 'C' || r.side !== 'buy' || r.state !== 'line' || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.closedDay))) continue;
+    if (!out[r.under] || r.closedDay > out[r.under]) out[r.under] = r.closedDay;
+  }
+  return out;
+}

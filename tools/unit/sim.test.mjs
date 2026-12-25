@@ -361,3 +361,16 @@ test('simLineWords: once a part is sold the target stops asking for the first qu
   const calm = d.simLineStatus(line, { openedDay: O, today: '2026-12-31', und: { price: 104 }, opt: { price: 12 } });
   assert.equal(d.simLineWords(line, calm, false, 2), d.simLineWords(line, calm, false));
 });
+
+test('simLineSales (ruling S): the latest day a bought call on each underlying was sold at its line, and nothing else', () => {
+  const d = load();
+  const row = (under, closedDay, state, o = {}) => ({ kind: 'option', right: 'C', side: 'buy', under, closedDay, state, ...o });
+  assert.deepEqual(J_(d.simLineSales([
+    row('SPY', '2026-12-01', 'line'), row('SPY', '2026-12-10', 'line'), row('SPY', '2026-12-18', 'holds'),   /* the later line sale; a sale above the line is not one */
+    row('QQQ', '2026-12-04', 'clock'),                                   /* out on the clock, not the line */
+    row('AMD', '2026-12-08', 'line'),
+    row('IWM', '2026-12-09', 'line', { right: 'P' }), row('DIA', '2026-12-09', 'line', { side: 'sell' }), row('XLK', '2026-12-09', 'line', { kind: 'stock' }),
+    row('GLD', 'Dec 9', 'line'), row('TLT', '2026-12-09', null), null,
+  ])), { SPY: '2026-12-10', AMD: '2026-12-08' });
+  assert.deepEqual(J_(d.simLineSales([])), {}); assert.deepEqual(J_(d.simLineSales(null)), {});
+});

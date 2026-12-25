@@ -49,6 +49,10 @@ Full list and the rules around each: [SECURITY.md](SECURITY.md).
 - `supabase_admin`'s own default privileges in `public` (it owns nothing there).
 
 ## Open items
+- The account limits (ruling S, rules v29, 2026-12-25) are words on the Strategies Chart: index up to 30%, three stocks
+  of 5%, 0.5% a call on SPY and QQQ, never more than 50% invested, each with its exit. The owner ruled the worst
+  drop (about 15%) and its split; the ceiling, the 7% index stop, the 21-session wait after a call sold at its line
+  and the 3% gap for a stock's call were decided on his go-ahead and wait on his review (rules file, ruling S).
 - `NYSE_HOLIDAYS` (and `BOND_ONLY_HOLIDAYS`) end in 2027: extend before 2028.
 - The IBKR Flex token expires about 2027-12-24 (renewed 2026-12-24 for 1 year): renew in Client Portal, then update the `IBKR_FLEX_TOKEN` secret.
 - The options lean runs in shadow until a 30-session record (~2027-01-22; 500 cases and 52% a side)
