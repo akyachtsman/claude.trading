@@ -574,12 +574,30 @@ test('S26: tiles drag to arrange; sort snaps to Manual; a drop writes once, Esca
     const r = t.getBoundingClientRect();
     return { x: r.left + r.width * fx, y: r.top + r.height / 2 };
   }, { idx, title, fx });
+  // What the PAGE holds for this drag, for a miss's report. Tablet has needed its retry here several times with the
+  // marker one tile to the left for the whole 8 s (2026-12-25: three of about ten CI runs), and "marker" and "pointer"
+  // alone do not say why: the pointer the page last saw, the slot it works out from it, which tile it holds as the
+  // dragged one, where the first four tiles are, and the visual viewport (a zoomed or offset one would put the
+  // pointer the page sees somewhere else than the one sent).
+  const dragSeen = (title) => page.evaluate((title) => {
+    const zone = [...document.querySelectorAll('.mkt-group-tiles[data-band]')].find(z => z.dataset.title === title);
+    const tiles = zone ? [...zone.querySelectorAll('.wl-tile')] : [];
+    const vv = window.visualViewport;
+    return {
+      on: wlDrag.on, x: Math.round(wlDrag.x), y: Math.round(wlDrag.y),
+      slot: zone ? wlDropIndex(zone, wlDrag.x, wlDrag.y) : null, dragged: tiles.indexOf(wlDrag.tile),
+      tiles: tiles.slice(0, 4).map(t => { const r = t.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width)]; }),
+      view: [window.innerWidth, document.documentElement.scrollWidth, Math.round(window.scrollX)],
+      visual: vv ? [Math.round(vv.scale * 100) / 100, Math.round(vv.offsetLeft), Math.round(vv.pageLeft)] : null,
+    };
+  }, title);
   let nudge = 0;
   await expect.poll(async () => {
     const to = (await liveAim(2, aim.title, 0.75)) || aim.to;
     await page.mouse.move(to.x + (nudge++ % 2), to.y);
     const v = await markerVs(3, aim.title);
-    return markerOk(v) ? 'ok' : 'marker ' + JSON.stringify(v) + ' pointer ' + JSON.stringify(to);
+    return markerOk(v) ? 'ok'
+      : 'marker ' + JSON.stringify(v) + ' pointer ' + JSON.stringify(to) + ' page ' + JSON.stringify(await dragSeen(aim.title));
   }, {
     message: 'the insertion marker sits on the left edge of the FOURTH tile, level with it', timeout: 8000,
   }).toBe('ok');
