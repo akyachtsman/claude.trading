@@ -192,12 +192,8 @@ function renderWlSort() {
   }
 }
 
-/* `pending` = the payload in hand covers a DIFFERENT window than the one now
-   selected (a switch is in flight, or the backend refused the range). Only the
-   sparkline is timeframe-specific — the price and Change % are true at any
-   span — so the line alone is withheld rather than blanking the whole panel. */
-function wlTile(r, pending) {
-  const tile = el('div', 'mkt-tile wl-tile');
+/* The three things a tile shows, top to bottom. wlTile below puts them together. */
+function wlTileName(r) {
   const name = el('span', 'mkt-name', r.sym);
   /* Length-driven, not global (owner ruling 2026-07-31, half-width tiles). CSS
      cannot branch on text length, and at 66px a 9-character price like
@@ -217,8 +213,10 @@ function wlTile(r, pending) {
      2026-10-06: "remove all the ext in the symbols and just make their fonts bigger",
      then "remove close just as you have removed ext in the same places"). Both are
      still said, in words, in the tile's tooltip and accessible name (`detail` below). */
-  tile.appendChild(name);
+  return name;
+}
 
+function wlTileVals(r, pending) {
   const row = el('div', 'mkt-vals wl-vals');
   const px = wlPx(r.last);
   const last = el('span', 'mkt-last', px);
@@ -236,24 +234,35 @@ function wlTile(r, pending) {
       (r.pct ?? 0) >= 0 ? 'var(--color-gain)' : 'var(--color-loss)'));
     row.appendChild(wrap);
   }
-  tile.appendChild(row);
+  return row;
+}
 
-  if (r.pct != null) {
-    /* The same length tiers as the price (60px grid column, 2026-10-04): the pill is
-       11px for the usual "+0.54%" (6 characters), 10px from 7 ("-24.21%"), 9px from 8
-       ("+100.50%"), 8px from 9 ("+1234.56%") and 7px from 10. The pill carries 4px of
-       its own padding, which the first cut of PR #306 left out of the sum: a 7-character
-       pill at 11px filled the 50px a worst-case tile leaves with nothing to spare, and
-       CI's Chromium drew it wider than this sandbox's. A figure never clips and the box
-       never grows to hold it. */
-    const pt = fmtPct(r.pct);
-    const pill = el('span', (r.pct >= 0 ? 'legacy-pill legacy-pill--gain' : 'legacy-pill legacy-pill--loss') + ' wl-pct', pt);
-    if (pt.length > 6) pill.classList.add('is-long');
-    if (pt.length > 7) pill.classList.add('is-xlong');
-    if (pt.length > 8) pill.classList.add('is-xxlong');
-    if (pt.length > 9) pill.classList.add('is-xxxlong');
-    tile.appendChild(pill);
-  }
+function wlTilePill(r) {
+  /* The same length tiers as the price (60px grid column, 2026-10-04): the pill is
+     11px for the usual "+0.54%" (6 characters), 10px from 7 ("-24.21%"), 9px from 8
+     ("+100.50%"), 8px from 9 ("+1234.56%") and 7px from 10. The pill carries 4px of
+     its own padding, which the first cut of PR #306 left out of the sum: a 7-character
+     pill at 11px filled the 50px a worst-case tile leaves with nothing to spare, and
+     CI's Chromium drew it wider than this sandbox's. A figure never clips and the box
+     never grows to hold it. */
+  const pt = fmtPct(r.pct);
+  const pill = el('span', (r.pct >= 0 ? 'legacy-pill legacy-pill--gain' : 'legacy-pill legacy-pill--loss') + ' wl-pct', pt);
+  if (pt.length > 6) pill.classList.add('is-long');
+  if (pt.length > 7) pill.classList.add('is-xlong');
+  if (pt.length > 8) pill.classList.add('is-xxlong');
+  if (pt.length > 9) pill.classList.add('is-xxxlong');
+  return pill;
+}
+
+/* `pending` = the payload in hand covers a DIFFERENT window than the one now
+   selected (a switch is in flight, or the backend refused the range). Only the
+   sparkline is timeframe-specific — the price and Change % are true at any
+   span — so the line alone is withheld rather than blanking the whole panel. */
+function wlTile(r, pending) {
+  const tile = el('div', 'mkt-tile wl-tile');
+  tile.appendChild(wlTileName(r));
+  tile.appendChild(wlTileVals(r, pending));
+  if (r.pct != null) tile.appendChild(wlTilePill(r));
 
   /* Bid/ask/volume/name lost their columns in the tile layout. They stay
      reachable rather than dropped: `title` for a mouse, and an aria-label on a
@@ -814,6 +823,9 @@ function wlSyncWriteControls() {
   }
 }
 
+/* renderWatchlist draws the panel top to bottom: the lamp and stamp, the sort and span controls, one band per
+   list (wlBand: its heading with the list controls, then its tiles), the empty and missing-symbol notes, and
+   last the charts rail, whose picker lists these lists. */
 function renderWatchlist(payload, lamp) {
   const lampEl = document.getElementById('wlLamp');
   const stripEl = document.getElementById('wlStrip');
@@ -828,14 +840,7 @@ function renderWatchlist(payload, lamp) {
   }
   if (lamp) wlState.lamp = lamp;
   const data = wlState.payload;
-  const lp = wlState.lamp || { cls: 'lamp--stale', text: 'Stale' };
-  lampEl.className = 'lamp ' + lp.cls;
-  lampEl.textContent = lp.text;
-  const stampEl = document.getElementById('wlStamp');
-  if (stampEl) {
-    if (DESK.mode === 'demo') stampEl.textContent = 'Demo data';
-    else applyLampStamp(stampEl, lp);
-  }
+  wlLampAndStamp(lampEl);
   renderWlSort();   /* reflects the active key + direction on every render */
   renderWlTf();     /* and the active chart timeframe */
 
@@ -855,130 +860,165 @@ function renderWatchlist(payload, lamp) {
   stripEl.textContent = '';
   let total = 0;
   lists.forEach((l, li) => {
-    const rows = l.rows || [];
-    total += rows.length;
-    const group = el('div', 'mkt-group');
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', l.title);
-    /* The list name and its + share the gutter, so they stay together when the
-       band stacks on a narrow screen instead of the button drifting to the
-       tiles' row. */
-    /* The per-band + is gone (owner request 2026-07-31): one + in the panel
-       header mints a tile into the tray, and it is dragged to whichever band it
-       belongs in. Fifteen bands meant fifteen buttons doing the same job. */
-    const head = el('div', 'wl-band-head');
-    head.appendChild(el('span', 'mkt-group-label', l.title));
-    /* ↑/↓ move the WHOLE list (owner request 2026-07-31). Buttons rather than a
-       row drag: tile drag already owns the pointer inside a band, so a row drag
-       would have to disambiguate "move this tile" from "move this list", and
-       the tile gesture is the one used constantly. Arrows also work on touch
-       with no arm-and-hold delay.
-       DISABLED at the ends and when locked, never hidden — a control that
-       vanishes reads as a bug, one that greys out reads as unavailable. */
-    if (wlCanEdit()) {
-      /* ↑/↓, NOT a bare ←/→ (and not the «/» of the column era, 2026-08-17 to
-         2026-09-30). The bands stack top to bottom again, so "up" and "down" name
-         the direction a list actually moves. A bare ← would still be wrong on
-         any axis: it is universally read as BACK, by people and by machines
-         alike — the UI crawler's back-control selector is literally
-         `button:text-is("←")`, and it grabbed the control the moment that shipped
-         — and ↑/↓ are in no such selector. The labels keep
-         "earlier"/"later": they describe a position in the order without
-         committing to a direction, and stay true however the lists are laid out.
-         `wlMoveBand` itself has never changed. */
-      const mk = (glyph, delta, off) => {
-        const b = el('button', 'wl-move', glyph);
-        b.type = 'button';
-        b.setAttribute('aria-label', 'Move ' + l.title + (delta < 0 ? ' earlier' : ' later'));
-        b.disabled = off || wlLocked;
-        b.addEventListener('click', () => wlMoveBand(li, delta));
-        return b;
-      };
-      head.appendChild(mk('↑', -1, li === 0));
-      head.appendChild(mk('↓', 1, li === lists.length - 1));
-      /* Delete the WHOLE list (owner request 2026-08-01), GATED ON THE LOCK
-         (owner ruling the same day, revising the first cut). The lock had been
-         read as position-only — "adding and removing stay available" — and
-         delete was left ungated behind its confirm dialog. The owner's ruling
-         draws the line differently, and by the more defensible reading: losing
-         a whole list is not the same kind of act as removing one tile, so the
-         lock now covers it. Adding a list stays available; only destruction is
-         behind the lock.
-         DISABLED rather than hidden, like the ↑/↓ beside it — a control that
-         vanishes reads as a bug, one that greys out reads as unavailable. */
-      const del = el('button', 'wl-del', '×');
-      del.type = 'button';
-      del.setAttribute('aria-label', 'Delete the list ' + l.title);
-      del.disabled = wlLocked;
-      del.title = wlLocked
-        ? 'Unlock the arrangement to delete “' + l.title + '”'
-        : 'Delete “' + l.title + '”';
-      del.addEventListener('click', () => openWlDelList(li, l.title, del));
-      head.appendChild(del);
-      /* "Split off N": move what does not fit on the first row into a REAL list
-         below this one (owner request 2026-10-05: "make the excess a real second
-         list"). Born hidden — whether a band wraps is a question about layout,
-         so `wlSyncSplit()` reveals it once the band is on screen and found to
-         have a second row, and again whenever the strip's width changes. */
-      const split = el('button', 'wl-split', 'Split off');
-      split.type = 'button';
-      split.hidden = true;
-      split.addEventListener('click', () => wlSplitBand(li, l.title, split));
-      head.appendChild(split);
-    }
-    group.appendChild(head);
-    const box = el('div', 'mkt-group-tiles');
-    /* Drop target identity. The title rides along so wlPick() can still refuse
-       a write when the roster moved under us — position alone was the PR #196
-       bug, and a drop is just another read-modify-write. */
-    if (canEdit) {
-      box.dataset.band = String(li);
-      box.dataset.title = l.title;
-    }
-    /* Sorting only changes the DRAW order. `rows` arrives in the saved order,
-       so Manual needs no work and switching back to it is just this loop
-       without a comparator. */
-    /* Under Manual the draw order IS the saved order, so a tile's position in
-       this loop is its index in `symbols` — which is what makes a drop
-       addressable. Under any other key it is not, which is why a drag snaps the
-       sort to Manual before it will move anything. */
-    /* An empty list would otherwise draw as a bare label over a zero-height
-       box — it reads as a rendering fault rather than as a list with nothing
-       in it yet, and it gives a drag no target to aim at. The hint reserves a
-       tile's worth of height and says what the band is for. */
-    /* SAVED symbols, not drawn rows, decide what this says. A list whose every
-       ticker is a typo (or past the fetch cap) keeps them in `symbols` and has
-       no `rows` at all — calling that "Empty" would contradict the missing-
-       symbol warning directly below, which is naming the very tickers it holds.
-       And the drag invitation is only offered when a drag would actually be
-       accepted: wlCommitMove refuses every non-trash move while the
-       arrangement is locked, so under a lock this stays plain (Codex review). */
-    if (!rows.length) {
-      const saved = (l.symbols || []).length;
-      box.appendChild(el('span', 'wl-band-empty',
-        saved ? 'No quotes for its ' + saved + ' symbol' + (saved === 1 ? '' : 's')
-          : (canEdit && !wlLocked ? 'Empty — drag a tile here' : 'Empty')));
-    }
-    wlSortRows(rows).forEach((r, ri) => {
-      const tile = wlTile(r, pending);
-      if (canEdit) {
-        wlWireRemove(tile, r.sym, li, l.title);
-        wlWireDrag(tile, { band: li, title: l.title, idx: ri }, r.sym);
-      }
-      /* Outside the canEdit gate on purpose: opening a detail window READS a
-         symbol, so it is not an edit and must not depend on one being possible.
-         canEdit is passed only to decide whether the open waits for a possible
-         double-click — see wlWireOpen. */
-      wlWireOpen(tile, r.sym, canEdit);
-      box.appendChild(tile);
-    });
-    group.appendChild(box);
-    stripEl.appendChild(group);
+    total += (l.rows || []).length;
+    stripEl.appendChild(wlBand(l, li, lists.length, canEdit, pending));
   });
   if (emptyEl) emptyEl.hidden = total > 0;
   wlSyncWriteControls();
   wlSyncSplit();
 
+  wlMissingNote(data);
+
+  /* Repaint the charts rail: its roster picker lists these lists, and the two
+     feeds land independently — desk-charts usually first, so the rail's first
+     render sees no watchlists at all and offers "Charts roster" alone. Without
+     this the picker stayed a one-entry dropdown for the whole session unless
+     something else happened to redraw the workbench. Guarded on wbState because
+     the watchlist feed can also arrive before the charts one. */
+  if (wbState && document.getElementById('wbSidebar')) renderWbSidebar(wbState.data);
+}
+
+function wlLampAndStamp(lampEl) {
+  const lp = wlState.lamp || { cls: 'lamp--stale', text: 'Stale' };
+  lampEl.className = 'lamp ' + lp.cls;
+  lampEl.textContent = lp.text;
+  const stampEl = document.getElementById('wlStamp');
+  if (stampEl) {
+    if (DESK.mode === 'demo') stampEl.textContent = 'Demo data';
+    else applyLampStamp(stampEl, lp);
+  }
+}
+
+function wlBand(l, li, count, canEdit, pending) {
+  const group = el('div', 'mkt-group');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', l.title);
+  group.appendChild(wlBandHead(l, li, count));
+  group.appendChild(wlBandTiles(l, li, canEdit, pending));
+  return group;
+}
+
+function wlBandHead(l, li, count) {
+  /* The list name and its + share the gutter, so they stay together when the
+     band stacks on a narrow screen instead of the button drifting to the
+     tiles' row. */
+  /* The per-band + is gone (owner request 2026-07-31): one + in the panel
+     header mints a tile into the tray, and it is dragged to whichever band it
+     belongs in. Fifteen bands meant fifteen buttons doing the same job. */
+  const head = el('div', 'wl-band-head');
+  head.appendChild(el('span', 'mkt-group-label', l.title));
+  /* ↑/↓ move the WHOLE list (owner request 2026-07-31). Buttons rather than a
+     row drag: tile drag already owns the pointer inside a band, so a row drag
+     would have to disambiguate "move this tile" from "move this list", and
+     the tile gesture is the one used constantly. Arrows also work on touch
+     with no arm-and-hold delay.
+     DISABLED at the ends and when locked, never hidden — a control that
+     vanishes reads as a bug, one that greys out reads as unavailable. */
+  if (wlCanEdit()) {
+    /* ↑/↓, NOT a bare ←/→ (and not the «/» of the column era, 2026-08-17 to
+       2026-09-30). The bands stack top to bottom again, so "up" and "down" name
+       the direction a list actually moves. A bare ← would still be wrong on
+       any axis: it is universally read as BACK, by people and by machines
+       alike — the UI crawler's back-control selector is literally
+       `button:text-is("←")`, and it grabbed the control the moment that shipped
+       — and ↑/↓ are in no such selector. The labels keep
+       "earlier"/"later": they describe a position in the order without
+       committing to a direction, and stay true however the lists are laid out.
+       `wlMoveBand` itself has never changed. */
+    const mk = (glyph, delta, off) => {
+      const b = el('button', 'wl-move', glyph);
+      b.type = 'button';
+      b.setAttribute('aria-label', 'Move ' + l.title + (delta < 0 ? ' earlier' : ' later'));
+      b.disabled = off || wlLocked;
+      b.addEventListener('click', () => wlMoveBand(li, delta));
+      return b;
+    };
+    head.appendChild(mk('↑', -1, li === 0));
+    head.appendChild(mk('↓', 1, li === count - 1));
+    /* Delete the WHOLE list (owner request 2026-08-01), GATED ON THE LOCK
+       (owner ruling the same day, revising the first cut). The lock had been
+       read as position-only — "adding and removing stay available" — and
+       delete was left ungated behind its confirm dialog. The owner's ruling
+       draws the line differently, and by the more defensible reading: losing
+       a whole list is not the same kind of act as removing one tile, so the
+       lock now covers it. Adding a list stays available; only destruction is
+       behind the lock.
+       DISABLED rather than hidden, like the ↑/↓ beside it — a control that
+       vanishes reads as a bug, one that greys out reads as unavailable. */
+    const del = el('button', 'wl-del', '×');
+    del.type = 'button';
+    del.setAttribute('aria-label', 'Delete the list ' + l.title);
+    del.disabled = wlLocked;
+    del.title = wlLocked
+      ? 'Unlock the arrangement to delete “' + l.title + '”'
+      : 'Delete “' + l.title + '”';
+    del.addEventListener('click', () => openWlDelList(li, l.title, del));
+    head.appendChild(del);
+    /* "Split off N": move what does not fit on the first row into a REAL list
+       below this one (owner request 2026-10-05: "make the excess a real second
+       list"). Born hidden — whether a band wraps is a question about layout,
+       so `wlSyncSplit()` reveals it once the band is on screen and found to
+       have a second row, and again whenever the strip's width changes. */
+    const split = el('button', 'wl-split', 'Split off');
+    split.type = 'button';
+    split.hidden = true;
+    split.addEventListener('click', () => wlSplitBand(li, l.title, split));
+    head.appendChild(split);
+  }
+  return head;
+}
+
+function wlBandTiles(l, li, canEdit, pending) {
+  const rows = l.rows || [];
+  const box = el('div', 'mkt-group-tiles');
+  /* Drop target identity. The title rides along so wlPick() can still refuse
+     a write when the roster moved under us — position alone was the PR #196
+     bug, and a drop is just another read-modify-write. */
+  if (canEdit) {
+    box.dataset.band = String(li);
+    box.dataset.title = l.title;
+  }
+  /* Sorting only changes the DRAW order. `rows` arrives in the saved order,
+     so Manual needs no work and switching back to it is just this loop
+     without a comparator. */
+  /* Under Manual the draw order IS the saved order, so a tile's position in
+     this loop is its index in `symbols` — which is what makes a drop
+     addressable. Under any other key it is not, which is why a drag snaps the
+     sort to Manual before it will move anything. */
+  /* An empty list would otherwise draw as a bare label over a zero-height
+     box — it reads as a rendering fault rather than as a list with nothing
+     in it yet, and it gives a drag no target to aim at. The hint reserves a
+     tile's worth of height and says what the band is for. */
+  /* SAVED symbols, not drawn rows, decide what this says. A list whose every
+     ticker is a typo (or past the fetch cap) keeps them in `symbols` and has
+     no `rows` at all — calling that "Empty" would contradict the missing-
+     symbol warning directly below, which is naming the very tickers it holds.
+     And the drag invitation is only offered when a drag would actually be
+     accepted: wlCommitMove refuses every non-trash move while the
+     arrangement is locked, so under a lock this stays plain (Codex review). */
+  if (!rows.length) {
+    const saved = (l.symbols || []).length;
+    box.appendChild(el('span', 'wl-band-empty',
+      saved ? 'No quotes for its ' + saved + ' symbol' + (saved === 1 ? '' : 's')
+        : (canEdit && !wlLocked ? 'Empty — drag a tile here' : 'Empty')));
+  }
+  wlSortRows(rows).forEach((r, ri) => {
+    const tile = wlTile(r, pending);
+    if (canEdit) {
+      wlWireRemove(tile, r.sym, li, l.title);
+      wlWireDrag(tile, { band: li, title: l.title, idx: ri }, r.sym);
+    }
+    /* Outside the canEdit gate on purpose: opening a detail window READS a
+       symbol, so it is not an edit and must not depend on one being possible.
+       canEdit is passed only to decide whether the open waits for a possible
+       double-click — see wlWireOpen. */
+    wlWireOpen(tile, r.sym, canEdit);
+    box.appendChild(tile);
+  });
+  return box;
+}
+
+function wlMissingNote(data) {
   /* Unknown tickers, named. A pasted broker table split on whitespace can turn
      "BRK B" into BRK + B — both look like real symbols, so the only honest
      signal the owner gets is which ones the feed couldn't resolve. */
@@ -990,14 +1030,6 @@ function renderWatchlist(payload, lamp) {
       : '';
     missEl.hidden = !miss.length;
   }
-
-  /* Repaint the charts rail: its roster picker lists these lists, and the two
-     feeds land independently — desk-charts usually first, so the rail's first
-     render sees no watchlists at all and offers "Charts roster" alone. Without
-     this the picker stayed a one-entry dropdown for the whole session unless
-     something else happened to redraw the workbench. Guarded on wbState because
-     the watchlist feed can also arrive before the charts one. */
-  if (wbState && document.getElementById('wbSidebar')) renderWbSidebar(wbState.data);
 }
 
 /* Watchlists loader. Demo seeds from the committed bootstrap roster (read
