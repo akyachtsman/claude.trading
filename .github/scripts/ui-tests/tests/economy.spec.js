@@ -1008,7 +1008,8 @@ test('S63: futures — the WTI crude-oil and natural-gas prices, DELAYED not LIV
 // ─────────────────────────────────────────────────────────────────────────────
 test('S88: an Economy chart opens big, reads and zooms, and closing it leaves the dashboard as it was', async ({ page, renderWitness }) => {
   renderWitness();
-  test.setTimeout(120_000);
+  // 96 s on the iPhone project beside another WebKit file (60 s beside a Chromium one): 120 s left a fifth to spare.
+  test.setTimeout(180_000);
   const errs = [];
   page.on('pageerror', e => { if (!benignPageError(String(e))) errs.push(String(e)); });
   await gotoDemo(page, '#econList .econ-row', 15000);
@@ -1167,9 +1168,13 @@ test('S88: an Economy chart opens big, reads and zooms, and closing it leaves th
   await page.evaluate(() => {
     window.__open = [];
     window.deskEcon = (range) => { window.__calls.push(range); return new Promise((ok, no) => window.__open.push({ range, ok: () => ok({ ...buildDemoEcon(range), generatedAt: new Date().toISOString() }), no: () => no(new Error('HTTP 502')) })); };
-    econBig.got = {};
+    econBig.got = {}; window.__calls = [];
+    // The window is still on 1W, and with its replies gone the NEXT repaint asks for 1W again. Ask here, so that request is
+    // out (and held open) before the count below starts: left to the next repaint, it landed before or after `calls()` by
+    // chance, and after it the list read ['1w', '1y', '5y'].
+    econBigSync();
   });
-  await calls();
+  expect(await calls(), 'the span on screen is asked for once its replies are gone').toEqual(['1w']);
   for (const tf of ['1y', '5y', '1y']) await span(tf).click();
   expect(await calls(), 'one request a span, whatever the clicks').toEqual(['1y', '5y']);
   await page.evaluate(() => window.__open.splice(0).forEach((r) => r.ok()));

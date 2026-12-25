@@ -489,6 +489,9 @@ test('S59: Ask the desk takes a question without the PIN, and only the PIN adds 
 // ──────────────────────────────────────────────────────────────────
 test('S69: the owner switches which model answers Ask the desk — four honest states, a refused save reverts, "Saved" never says "in use", the answer names the model, a visitor sees none of it', async ({ page, renderWitness }) => {
   renderWitness();
+  // On the iPhone project this scenario takes 15-20 s beside a Chromium file and 25-31 s beside another WebKit file, which is
+  // what it runs beside since the suite was filed by panel: the 30s default left no room, and it ran out mid-click.
+  test.setTimeout(90_000);
 
   // ── 0. one list in three files (read from the checkout, not from whatever a server serves) ──
   const root = fileURLToPath(new URL('../../../../', import.meta.url));
