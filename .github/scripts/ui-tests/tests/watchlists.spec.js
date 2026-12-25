@@ -480,6 +480,9 @@ test('S26: tiles drag to arrange; sort snaps to Manual; a drop writes once, Esca
   await page.waitForTimeout(300);
   expect(await page.locator('.wl-ghost').count(), 'the ghost is cleaned up').toBe(0);
   expect(await page.locator('.wl-drop-marker').count(), 'the marker is cleaned up').toBe(0);
+  // Safari selects text under a pressed mouse as it travels, `user-select: none` on the tile or not: one drag used to leave a
+  // selection lying over the tiles, which is what the step "a press inside a text selection" below then tripped on.
+  expect(await page.evaluate(() => document.getSelection().type), 'a tile drag selects no text on the way').not.toBe('Range');
   // ...and the drop MOVED the symbol, as one replace-all: a drag that draws its
   // ghost and marker and then lands nowhere would pass everything above.
   await expect.poll(() => rosterWrites(page), { message: 'a drop is exactly one write' })
@@ -510,6 +513,37 @@ test('S26: tiles drag to arrange; sort snaps to Manual; a drop writes once, Esca
   await page.mouse.up();
   await page.waitForTimeout(400);
   expect(await rosterWrites(page), 'an abandoned drag writes nothing').toBe(writesAtEscape);
+
+  // ── a press inside a text selection still lifts the tile ────────────────
+  // With text selected over the tiles (Select All does it; before the fix so did Safari's own selecting during a tile drag),
+  // a press on a tile is also the start of the BROWSER's drag of that text. Chrome then cancels the pointer, so the tile
+  // never lifts; Safari sends no cancel and no further moves, so the tile's drag stayed on at its first step with nothing
+  // reaching it: S26 [tablet] missed its in-band marker in 6 of 12 runs on 2026-12-25 for exactly that (the selection came
+  // from the two drags above; Safari starts a selection drag once the first move comes 150 ms or more after the press, which
+  // a loaded runner sometimes did and sometimes did not). The rest below is that wait made certain.
+  const held = await findPts();
+  expect(held, 'a tile and a different band are still on screen for the press inside a selection').not.toBeNull();
+  expect(await page.evaluate(() => {
+    const r = document.createRange();
+    r.selectNodeContents(document.querySelector('.area-watchlist'));
+    const s = document.getSelection(); s.removeAllRanges(); s.addRange(r);
+    return s.type;
+  }), 'the panel\'s text is selected, tiles included').toBe('Range');
+  await page.mouse.move(held.from.x, held.from.y);
+  await page.mouse.down();
+  await page.waitForTimeout(400);
+  await page.mouse.move(held.from.x + 40, held.from.y + 20, { steps: 5 });
+  await page.mouse.move(held.to.x, held.to.y, { steps: 8 });
+  expect(await page.locator('.wl-ghost').count(), 'the tile lifts: the browser\'s drag of the selected text did not take the press').toBe(1);
+  expect(await page.evaluate(() => [Math.round(wlDrag.x), Math.round(wlDrag.y)]), 'the moves keep reaching the tile\'s drag, to where the pointer was sent')
+    .toEqual([Math.round(held.to.x), Math.round(held.to.y)]);
+  expect(await page.locator('.mkt-group-tiles.wl-drop-over').count(), 'the target band lights up under it').toBe(1);
+  await page.keyboard.press('Escape');
+  expect(await page.locator('.wl-ghost').count(), 'Escape cancels it like any other drag').toBe(0);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  expect(await rosterWrites(page), 'the cancelled drag writes nothing').toBe(writesAtEscape);
+  await page.evaluate(() => document.getSelection().removeAllRanges());
 
   // ── an in-band drop lands at the slot the pointer's POSITION chose ───────
   // A band is a GRID that wraps (owner request 2026-10-04), so the slot is decided in
