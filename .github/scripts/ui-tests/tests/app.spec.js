@@ -13384,7 +13384,8 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
       optCalls.push(Date.now());
       const a = optAnswers.shift();
       if (!a) return r.fulfill({ status: 503, headers: OCORS, contentType: 'application/json', body: '{}' });
-      return r.fulfill({ status: 200, headers: { ...OCORS, 'x-options-asof': a.asOf, 'x-options-target': a.asOf, 'x-options-done': String(a.n), 'x-options-total': String(a.n) }, contentType: 'application/octet-stream', body: gzipSync(JSON.stringify(a)) });
+      const { sweepDone, sweepTotal, ...wire } = a;   // a sweep still going behind the body served (the feed gathering the session again)
+      return r.fulfill({ status: 200, headers: { ...OCORS, 'x-options-asof': a.asOf, 'x-options-target': a.asOf, 'x-options-done': String(sweepDone ?? a.n), 'x-options-total': String(sweepTotal ?? a.n) }, contentType: 'application/octet-stream', body: gzipSync(JSON.stringify(wire)) });
     });
     await live.route(`${LIVE_BACKEND}/functions/v1/desk-layers`, r => {
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: { ...CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' } });
@@ -13477,7 +13478,7 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   await live.keyboard.press('Escape');
   await expect(live.locator('#layersDetailBackdrop')).toBeHidden();
   await live.locator('#layersKind [data-kind="options"]').click();
-  await expect(live.locator('#layersGrid .ly-oplban.is-wait')).toHaveText('The options feed does not gather the 2 to 3 month chain or the earnings dates yet, so no contract can be named. The feed change waits on its deploy.');
+  await expect(live.locator('#layersGrid .ly-oplban.is-wait')).toHaveText('The options feed has not gathered the 2 to 3 month chain or the earnings dates for this close, so no contract can be named.');
   await expect(live.locator('#layersGrid .ly-opl[data-pass="true"]'), 'no contract, so nothing passes').toHaveCount(0);
   for (const t of await live.locator('#layersGrid .ly-opl[data-fund] .ly-mv').allTextContents()) expect(t).toBe('no contract');
   // …and on a v3 body (v: 2) of the NEXT session, in the wire shape desk-options v3 writes: the plan chain's calls as
@@ -13504,12 +13505,27 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   await expect(spyLive.locator('.ly-mv')).toHaveText(/^\$90 call · /);
   await expect(spyLive.locator('.ly-chip--rule')).toHaveText(/^Held: the options quotes are of [A-Z][a-z]{2} \d+, \d{4}, not of the close the scores are of \([A-Z][a-z]{2} \d+, \d{4}\)$/);
   await expect(live.locator('#layersGrid .ly-opl[data-pass="true"]')).toHaveCount(0);
-  // …and the same body of the scores' own close: held by nothing (the page reads a body only when its close differs
-  // from the one it holds, so the held one is dropped first)
-  optAnswers.push(Object.assign({}, v3Body, { asOf: demo.asOf }));
-  await live.evaluate(() => { lyOpt = null; return lyOptPoll(); });
+  // …then a body of the scores' own close that an older version of the feed built (no plan chain: `v: 1`), and after it
+  // the SAME session's body built again with the plans. The feed replaces a session's body once its stocks have been
+  // gathered again, so the page must take a body whose `built` differs though its close does not (Codex P2, PR #406):
+  // the first says "not gathered", the second is held by nothing.
+  optAnswers.push({ ok: true, v: 1, asOf: demo.asOf, built: 'old', n: 2, missed: 1, stocks: v3Body.stocks.map(s => (s.missed ? s : { s: s.s, spot: s.spot, read: s.read, hist: [] })), idx: {}, sweepDone: 120, sweepTotal: 565 });
+  await live.evaluate(() => lyOptPoll());
   await expect.poll(() => optCalls.length).toBe(4);
+  // the feed is still gathering that session again behind the body it served: the page keeps to the fast pace, because
+  // each request moves the sweep one step
+  expect(await live.evaluate(() => lyOptLive.behind), 'a sweep still going is asked again at the fast pace').toBe(true);
+  await expect(live.locator('#layersGrid .ly-oplban.is-wait')).toHaveText(/^The options feed has not gathered the 2 to 3 month chain or the earnings dates for this close/);
+  await expect(spyLive.locator('.ly-mv')).toHaveText('no contract');
+  optAnswers.push(Object.assign({}, v3Body, { asOf: demo.asOf, built: 'new' }));
+  await live.evaluate(() => lyOptPoll());
+  await expect.poll(() => optCalls.length).toBe(5);
   await expect(live.locator('#layersGrid .ly-oplban.is-wait')).toHaveCount(0);
+  expect(await live.evaluate(() => lyOptLive.behind), 'the finished body of the session: the slow pace').toBe(false);
+  // the same body once more changes nothing
+  optAnswers.push(Object.assign({}, v3Body, { asOf: demo.asOf, built: 'new' }));
+  const heldBody = await live.evaluate(async () => { const was = lyOpt; await lyOptPoll(); return was === lyOpt; });
+  expect(heldBody, 'a body of the same close and the same build is not decoded again').toBe(true);
   await expect(spyLive).toHaveAttribute('data-pass', 'true');
   await expect(spyLive.locator('.ly-mv')).toHaveText(/^\$90 call · \d{1,2}\/\d{1,2}$/);
   await expect(spyLive.locator('.ly-chip--opt').nth(0)).toHaveText('One contract $1,160');

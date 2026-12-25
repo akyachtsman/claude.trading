@@ -10,11 +10,11 @@
    impliedVolatility, inTheMoney, ... }). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gunzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { loadEdge, loadData } from './lib.mjs';
 
-const NAMES = ['targetSession', 'settleMs', 'isTradingDay', 'daysBetween', 'expiryDate', 'parseChain', 'pickExpiries', 'readings', 'rowFor',
-  'parseIndex', 'upTo', 'atmPair', 'rosterFrom', 'buildPayload', 'isIn', 'EXPIRY', 'UNUSUAL', 'EXTRA_SYMS', 'INDEXES', 'yahooTicker', 'unusualSums',
+const NAMES = ['targetSession', 'settleMs', 'isTradingDay', 'daysBetween', 'expiryDate', 'parseChain', 'pickExpiries', 'readings', 'rowFor', 'keptRead',
+  'parseIndex', 'upTo', 'atmPair', 'rosterFrom', 'buildPayload', 'isIn', 'GEN', 'EXPIRY', 'UNUSUAL', 'EXTRA_SYMS', 'INDEXES', 'yahooTicker', 'unusualSums',
   'PLAN', 'pickPlanExpiry', 'planFrom', 'earnFrom'];
 const edge = (opts = {}) => loadEdge('desk-options', NAMES, opts);
 const page = () => loadData({ now: Date.parse('2026-12-09T02:00:00Z'), also: ['scripts/layers.js'] });
@@ -174,7 +174,7 @@ test('rowFor keeps a 60-session ring, replaces the session\'s own entry, and mar
   // missed: the quote's date is the next morning
   const late = e.parseChain(body('AAA', 100, '2026-12-09T14:35:00Z', ['2026-12-11'], chain('2026-12-11', 100)), T);
   const m = e.rowFor(T, late, [late.chain], { hist: [['2026-12-07', 1, 0.3, 500]] });
-  assert.deepEqual(J_(m), { last: T, missed: true, at: '2026-12-09', hist: [['2026-12-07', 1, 0.3, 500]] });
+  assert.deepEqual(J_(m), { last: T, missed: true, at: '2026-12-09', hist: [['2026-12-07', 1, 0.3, 500]], g: e.GEN });
   // a MISSED session keeps a full ring WHOLE: only a new entry makes room, so a ring short of HIST_KEEP has never lost one (Codex P2, PR #395)
   const full = e.rowFor(T, late, [late.chain], { hist: prevHist });
   assert.equal(full.missed, true); assert.equal(full.hist.length, 60); assert.equal(full.hist[0][0], prevHist[10][0], 'the newest 60 of the 70');
@@ -186,12 +186,15 @@ test('rowFor keeps a 60-session ring, replaces the session\'s own entry, and mar
 test('isIn: a row counts for the session once fetched after its settle, or two hours later whatever it got', () => {
   const e = edge();
   const s = e.settleMs(T);
+  const g = e.GEN;
   assert.equal(e.isIn(undefined, T), false);
-  assert.equal(e.isIn({ at: s - 1, last: T }, T), false);
-  assert.equal(e.isIn({ at: s + 1, last: T }, T), true);
-  assert.equal(e.isIn({ at: s + 1, last: '2026-12-07' }, T), false);
-  assert.equal(e.isIn({ at: s + 1, last: '' }, T), true);
-  assert.equal(e.isIn({ at: s + 2 * 3600_000, last: '2026-12-07' }, T), true);
+  assert.equal(e.isIn({ at: s - 1, last: T, g }, T), false);
+  assert.equal(e.isIn({ at: s + 1, last: T, g }, T), true);
+  assert.equal(e.isIn({ at: s + 1, last: '2026-12-07', g }, T), false);
+  assert.equal(e.isIn({ at: s + 1, last: '', g }, T), true);
+  assert.equal(e.isIn({ at: s + 2 * 3600_000, last: '2026-12-07', g }, T), true);
+  // a row an older generation wrote is never in, whatever it holds: it is gathered again, once
+  for (const old of [undefined, 0, g - 1]) for (const last of [T, '', '2026-12-07']) assert.equal(e.isIn({ at: s + 3 * 3600_000, last, g: old }, T), false);
 });
 
 test('the roster is desk-layers\' own EQUITY-in-dollars rows plus SPY and QQQ; parseIndex keeps dated closes', () => {
@@ -225,6 +228,62 @@ test('buildPayload carries only rows for the session: readings, MISSED stocks an
   assert.equal(p.ok, true); assert.equal(p.asOf, T); assert.equal(p.n, 1); assert.equal(p.missed, 1);
   assert.deepEqual(J_(p.stocks), [{ s: 'AAA', spot: 100, read: { cv: 1, pv: 2 }, hist: [[T, 2, 0.3, 3]] }, { s: 'BBB', missed: true, hist: [['2026-12-07', 1, 0.3, 5]] }]);
   assert.deepEqual(J_(p.idx), { '^VIX9D': [['2026-12-08', 14.2]] });
+  assert.equal(p.v, 1, 'a row an older generation read: the body does not claim the plan chain was gathered');
+});
+
+test('a new generation gathers an older one\'s rows again, once: a read session is never turned into a miss, and the body claims plans only when every stock has them', async () => {
+  const e = edge();
+  const near = e.parseChain(body('AAA', 100, CLOSE, ['2026-12-11'], chain('2026-12-11', 100)), T);
+  // the row v2 stored for T (no generation), gathered again by v3 while the chain is still of T: a fresh row, its ring entry replaced, not doubled
+  const v2row = { last: T, spot: 100, at: T, read: { cv: 9, pv: 9 }, hist: [['2026-12-07', 1, 0.3, 500], [T, 1, 0.3, 18]] };
+  const again = e.rowFor(T, near, [near.chain], v2row);
+  assert.equal(again.g, e.GEN); assert.equal('kept' in again, false);
+  assert.deepEqual(J_(again.hist.map((h) => h[0])), ['2026-12-07', T]);
+  assert.notDeepEqual(J_(again.read), v2row.read);
+  // …and after the chain has rolled on: the readings and the ring it had are KEPT, stamped, and marked as kept
+  const rolled = e.rowFor(T, { ...near, at: '2026-12-09' }, [near.chain], v2row);
+  assert.deepEqual(J_(rolled), { ...v2row, g: e.GEN, kept: true });
+  // a session it was NOT read for is a miss as before, and so is one that was already a miss
+  assert.equal(e.rowFor(T, { ...near, at: '2026-12-09' }, [near.chain], { last: '2026-12-07', read: {}, hist: [] }).missed, true);
+  assert.equal(e.rowFor(T, { ...near, at: '2026-12-09' }, [near.chain], { last: T, missed: true, hist: [] }).missed, true);
+  // the body: v 2 only when every stock read was gathered by this generation for the session
+  assert.equal(e.buildPayload(T, ['AAA'], new Map([['AAA', again]]), {}, 'x').v, 2);
+  assert.equal(e.buildPayload(T, ['AAA', 'BBB'], new Map([['AAA', again], ['BBB', rolled]]), {}, 'x').v, 1);
+  assert.equal(e.buildPayload(T, ['AAA', 'BBB'], new Map([['AAA', again], ['BBB', { last: T, missed: true, hist: [], g: e.GEN }]]), {}, 'x').v, 2, 'a missed stock claims nothing');
+
+  // a whole sweep over a session v2 had FINISHED: its body (no generation) is served while every stock is gathered again, then replaced
+  const st = bigStore(3);
+  for (const s of [...st.syms, 'SPY', 'QQQ']) st.store.set('options:y:' + s, { at: '2026-12-09T01:00:00Z', payload: { last: T, spot: 10, at: T, read: { cv: 1, pv: 1 }, hist: [['2026-12-05', 1.1, 0.3, 500], [T, 1, 0.3, 2]] } });
+  const oldBody = gzipSync(Buffer.from(JSON.stringify({ ok: true, v: 1, asOf: T, built: 'old', n: 5, missed: 0, stocks: [], idx: {} })));
+  st.store.set('options:body', { at: '2026-12-09T01:10:00Z', payload: { asOf: T, n: 5, built: 'old', gz: oldBody.toString('base64') } });
+  const e2 = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st.fetch });
+  const r1 = await e2.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  assert.equal(r1.status, 200); assert.equal(r1.headers.get('x-options-done'), '5'); assert.equal(r1.headers.get('x-options-asof'), T);
+  const fresh = JSON.parse(gunzipSync(Buffer.from(await r1.arrayBuffer())).toString('utf8'));
+  assert.equal(fresh.v, 2); assert.notEqual(fresh.built, 'old'); assert.equal(fresh.n, 5);
+  assert.equal(st.store.get('options:body').payload.g, e2.GEN);
+  for (const s of st.syms) { const row = st.store.get('options:y:' + s).payload; assert.equal(row.g, e2.GEN); assert.deepEqual(row.hist.map((h) => h[0]), ['2026-12-05', T], s + ': the session\'s ring entry replaced, not doubled'); }
+  // the next request serves that body as it is: nothing is gathered a third time
+  const before = st.posts.length;
+  const r2 = await e2.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  assert.equal(r2.headers.get('x-options-asof'), T); assert.equal(st.posts.length, before);
+
+  // …and a stock Yahoo no longer lists a chain for when it is gathered again keeps the session it was read for: it stays
+  // in the body, which then says v 1; a stock with no reading for the session is "no options" as before
+  const st3 = bigStore(3, () => null, (sym) => (sym === 'S001' || sym === 'S002' ? 404 : null));
+  for (const s of [...st3.syms, 'SPY', 'QQQ']) st3.store.set('options:y:' + s, { at: '2026-12-09T01:00:00Z', payload: { last: T, spot: 10, at: T, read: { cv: 1, pv: 1 }, hist: [['2026-12-05', 1.1, 0.3, 500], [T, 1, 0.3, 2]] } });
+  st3.store.set('options:y:S002', { at: '2026-12-09T01:00:00Z', payload: { last: '2026-12-05', spot: 10, at: '2026-12-05', read: { cv: 1, pv: 1 }, hist: [['2026-12-05', 1.1, 0.3, 500]] } });
+  const e3 = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st3.fetch });
+  const r3 = await e3.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const b3 = JSON.parse(gunzipSync(Buffer.from(await r3.arrayBuffer())).toString('utf8'));
+  const k1 = st3.store.get('options:y:S001').payload;
+  assert.equal(k1.last, T); assert.equal(k1.kept, true); assert.equal(k1.g, e3.GEN); assert.deepEqual(k1.read, { cv: 1, pv: 1 });
+  assert.deepEqual(k1.hist.map((h) => h[0]), ['2026-12-05', T]);
+  assert.equal(b3.stocks.some((x) => x.s === 'S001'), true, 'the stock read for the session stays in its body');
+  assert.equal(b3.n, 4); assert.equal(b3.v, 1);
+  const k2 = st3.store.get('options:y:S002').payload;
+  assert.equal(k2.last, ''); assert.equal(k2.err, 'no options'); assert.equal(b3.stocks.some((x) => x.s === 'S002'), false);
+  assert.deepEqual(J_(e3.keptRead({ last: T, missed: true, hist: [] }, T)), null);
 });
 
 /* ── one whole sweep against stubbed Yahoo and store, read back by the page ── */
@@ -263,7 +322,7 @@ test('a request sweeps the roster, stores rows, assembles a gzip body the page d
       if (like.startsWith('like.')) {
         const prefix = like.slice(5).replace(/\*$/, '');
         if (prefix === 'layers:y:') return json(layersRows);
-        return json([...store.entries()].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => ({ key: k, at: v.at, last: v.payload.last ?? null })));
+        return json([...store.entries()].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => ({ key: k, at: v.at, last: v.payload.last ?? null, g: v.payload.g ?? null })));
       }
       if (like.startsWith('in.(')) {
         const keys = like.slice(4, -1).split(',').map((s) => s.replace(/"/g, ''));
@@ -329,6 +388,7 @@ function bigStore(n, onRows = () => null, chainFor = null) {
     if (u.includes('/v7/finance/options/')) {
       const sym = decodeURIComponent(u.split('/v7/finance/options/')[1].split('?')[0]);
       const own = chainFor ? chainFor(sym, u) : null;
+      if (own === 404) return json({ optionChain: { result: [], error: { code: 'Not Found' } } }, 404);
       if (own) return json(own);
       // one expiry only: a single chain call a stock, the fast case Codex named
       return json(body(sym, 10, CLOSE, ['2026-12-11'], chain('2026-12-11', 10)));
@@ -343,7 +403,7 @@ function bigStore(n, onRows = () => null, chainFor = null) {
       if (like.startsWith('like.')) {
         const prefix = like.slice(5).replace(/\*$/, '');
         if (prefix === 'layers:y:') return json(layersRows);
-        return json([...store.entries()].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => ({ key: k, at: v.at, last: v.payload.last ?? null })));
+        return json([...store.entries()].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => ({ key: k, at: v.at, last: v.payload.last ?? null, g: v.payload.g ?? null })));
       }
       if (like.startsWith('in.(')) {
         const keys = like.slice(4, -1).split(',').map((x) => x.replace(/"/g, ''));
@@ -468,7 +528,7 @@ test('the plan chain rides beside the readings and changes none of them; a MISSE
   assert.deepEqual(J_(withPlan.er), ['2027-01-28', '2027-01-28', true]);
   const rolled = e.rowFor(T, { ...near, at: '2026-12-09' }, [near.chain], null, far);
   assert.equal(rolled.missed, true); assert.equal('plan' in rolled, false); assert.equal('er' in rolled, false);
-  // buildPayload passes both on, and a v2 row (neither) stays as it was
+  // buildPayload passes both on, and a row with no plan chain stays as it was
   const p = e.buildPayload(T, ['AAA', 'BBB'], new Map([['AAA', withPlan], ['BBB', without]]), {}, 'x');
   assert.equal(p.v, 2);
   assert.deepEqual(Object.keys(J_(p.stocks[0])).sort(), ['er', 'hist', 'plan', 'read', 's', 'spot']);

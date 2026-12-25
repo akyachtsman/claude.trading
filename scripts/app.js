@@ -11236,13 +11236,20 @@ async function lyOptPoll() {
   let r = null, fresh = false;
   try { r = await deskOptions(); } catch (e) { r = null; }
   lyOptPolling = false;
-  if (r && r.payload && (!lyOpt || lyOpt.asOf !== r.payload.asOf)) {
+  /* a body of the same session built again is another body: the feed replaces a session's body once its stocks have
+     been gathered again with what an older version left out (the plan chain), and `built` is what tells the two apart */
+  if (r && r.payload && (!lyOpt || lyOpt.asOf !== r.payload.asOf || lyOpt.built !== (r.payload.built || null))) {
     try { lyOpt = layersOptionsDecode(r.payload); fresh = true; if (lyData) layersOptionsApply(lyData, lyOpt); } catch (e) { console.warn('Options: the feed did not decode', e && e.message); }
   }
   const was = lyOptLive.ok;
   lyOptLive = { ok: !!r && !r.failed, answered: !!r, target: r ? r.target : lyOptLive.target, done: r ? r.done : null, total: r ? r.total : null };
   if (fresh || was !== lyOptLive.ok) lyOptPaint();
-  const behind = !lyOptLive.ok || !lyOpt || (r.target && lyOpt.asOf < r.target);
+  /* behind: also while the feed says its sweep of the session is unfinished though the body served is already of that
+     session — the feed gathering a session again (an older version's rows). Each request moves that sweep one step, so
+     the slow pace would leave the replacement hours away with one page driving it (Codex P2, PR #406). */
+  const gathering = !!r && r.total > 0 && r.done !== null && r.done < r.total;
+  const behind = !lyOptLive.ok || !lyOpt || (r.target && lyOpt.asOf < r.target) || gathering;
+  lyOptLive.behind = behind;
   lyOptSchedule(behind ? LY_OPT_POLL_BEHIND_MS : LY_OPT_POLL_CURRENT_MS);
 }
 /* A payload landing repaints what shows it: the not-yet list and an open write-up's Options market block, in place.
@@ -11657,7 +11664,7 @@ function renderLayersOptionsList(grid) {
       : state === 'ordinary' ? 'Ordinary weather: the rules go on.' : 'The weather could not be read today (' + (O.light.why || 'no reading') + '), so the greed rule is not checked.');
   box.appendChild(ban);
   if (O.gathered && O.stale) box.appendChild(el('p', 'ly-oplban is-wait', 'The options quotes are of ' + lyDay(O.optAsOf) + ' and the scores of ' + lyDay(O.asOf) + ': no contract passes until both are of the same close. The contracts below are for reference.'));
-  if (!O.gathered) box.appendChild(el('p', 'ly-oplban is-wait', 'The options feed does not gather the 2 to 3 month chain or the earnings dates yet, so no contract can be named. The feed change waits on its deploy.'));
+  if (!O.gathered) box.appendChild(el('p', 'ly-oplban is-wait', 'The options feed has not gathered the 2 to 3 month chain or the earnings dates for this close, so no contract can be named.'));
   const fh = el('h3', 'ly-colh', 'Index funds');
   fh.appendChild(el('span', 'ly-muted', ' · the default'));
   box.appendChild(fh);
