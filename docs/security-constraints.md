@@ -150,4 +150,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   (`function_edge_logs`: 5xx or `WORKER_RESOURCE_LIMIT` per function), then upstream
   Yahoo/Nasdaq reachability. Early-warning signals: the S14 canary failing in
   `qa-live.yml` and `cron.job_run_details` gaps. The IBKR Flex token expires
-  **2027-06-14** (renew in Client Portal → update the `IBKR_FLEX_TOKEN` function secret).
+  about **2027-12-24** (renewed 2026-12-24 for 1 year, the longest IBKR allows; renew in
+  Client Portal → update the `IBKR_FLEX_TOKEN` function secret). Sign of an expired token: the
+  Accounts panel reads STALE and the `desk-ibkr-sync` log says `Flex SendRequest 1012: Token has
+  expired`, while `cron.job_run_details` still says succeeded (it records only the request).
