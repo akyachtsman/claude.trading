@@ -821,169 +821,19 @@ function wbSlotPressKey(e) {
   window.addEventListener('keydown', wbSlotPressKey);
 }
 
+/* wbSlotRow builds one row of the symbol column: the editor when this slot is being edited (wbSlotEditor),
+   else the slot's button with its click and key rules (wbSlotButton) and its × (wbSlotDel). */
 function wbSlotRow(i, sym, data) {
   const row = el('div', 'wb-rail-row');
   row.dataset.slot = String(i);
 
-  if (i === wbEditSlot) {
-    const inp = document.createElement('input');
-    inp.type = 'text';
-    inp.className = 'wb-slot-input';
-    /* NOT the validator's 10: maxLength caps the RAW value before any handler
-       runs, so a 10-cap truncates a pasted " ABCDEFGHIJ " to nine characters —
-       which can be a real but DIFFERENT instrument. WL_SYM_RE stays the
-       authority after trimming. */
-    inp.maxLength = 24;
-    inp.autocomplete = 'off';
-    inp.spellcheck = false;
-    inp.setAttribute('aria-label', 'Symbol slot ' + (i + 1));
-    inp.value = wbEditDraft;
-    inp.addEventListener('input', () => { wbEditDraft = inp.value; });
-    /* This input's outcome, once the owner has decided it. Enter saved, Escape
-       abandoned — either way the deferred blur below must not act a second time,
-       or Escape's abandon would be undone by a blur that saves. */
-    let settled = false;
-    const save = () => { const next = inp.value.trim().toUpperCase(); setWbSlot(i, next); return next; };
-    /* Close THIS ROW ONLY, swapping its input back for a button, instead of
-       rebuilding the whole rail. That is not a micro-optimisation, it is the fix
-       for a failure that only appears on a slower machine (CI, all three
-       viewports): a blur commit is deferred a tick, and if that tick lands
-       BEFORE the pending click is delivered, a full rebuild detaches the button
-       the owner is mid-click on and the click event is never dispatched at all.
-       The result was no editor anywhere — clicking from one slot's editor to
-       another simply did nothing. Replacing one row leaves every other node,
-       including the one being clicked, exactly where it was. */
-    const closeRow = () => {
-      const row = document.querySelector('.wb-rail-manual [data-slot="' + i + '"]');
-      if (!row || !row.parentNode) return;
-      /* Carry FOCUS onto the button that replaces the input. A keyboard user
-         pressing Enter here would otherwise be dropped to the document the
-         moment their edit succeeded — and this column is a single tab stop, so
-         Arrow and F2 stay dead until they tab all the way back in (Codex P2).
-         renderWbSidebar's own restore cannot cover this: it snapshots a focused
-         `.wb-slot` BUTTON, and what is focused at this instant is the INPUT. */
-      const hadIt = row.contains(document.activeElement);
-      row.parentNode.replaceChild(wbSlotRow(i, readWbSticky().syms[i] || '', data), row);
-      if (!hadIt) return;
-      const btn = document.querySelector('.wb-rail-manual [data-slot="' + i + '"] .wb-slot');
-      if (btn) keepPageStill(() => btn.focus({ preventScroll: true }));
-    };
-    /* ENTER: save, close, and chart. Charting is a SEPARATE act from saving, and
-       the save happens either way — the owner chose that a slot keeps whatever
-       they typed even when it does not resolve, so a bad entry is never
-       discarded or rewritten. Blur does NOT chart (see below): the owner who
-       clicked away has moved on, and charting behind them fights the click. */
-    wbEditorSettle = () => {
-      if (settled || wbEditSlot !== i) return;
-      settled = true;                       /* the deferred blur below now does nothing */
-      save();                               /* the same save Enter and blur make; no charting — attention has moved */
-      wbEditSlot = -1; wbEditDraft = '';
-    };
-    const commit = () => {
-      if (settled || wbEditSlot !== i) return;
-      settled = true;
-      const next = save();
-      wbEditSlot = -1; wbEditDraft = '';
-      /* Close the row BEFORE charting, always, and never depend on the lookup to
-         repaint. wbLoadSymbol is async and only repaints VIA wbPick on success,
-         so leaving the input up while it runs left a logically-settled editor on
-         screen whose handlers reject every later Enter, Escape and blur — inert
-         until something else happened to repaint. Demo mode, a no-data reply and
-         an unreachable proxy all take that path, so this was reachable simply by
-         typing a ticker under `?demo=1` (Codex P2). */
-      closeRow();
-      if (next && WL_SYM_RE.test(next)) wbLoadSymbol(next);
-    };
-    inp.addEventListener('keydown', ev => {
-      if (ev.key === 'Enter') { ev.preventDefault(); commit(); }
-      else if (ev.key === 'Escape') {              /* abandon, keep what was stored */
-        ev.preventDefault();
-        settled = true;
-        wbEditSlot = -1; wbEditDraft = '';
-        renderWbSidebar(data);
-        /* Same reason as closeRow above: the render finds no input to restore
-           focus to, because Escape just removed the only one. Put the owner back
-           on the slot they were editing rather than on the document. */
-        const btn = document.querySelector('.wb-rail-manual [data-slot="' + i + '"] .wb-slot');
-        if (btn) keepPageStill(() => btn.focus({ preventScroll: true }));
-      }
-    });
-    /* Blur keeps what was typed — clicking away from a half-typed slot must not
-       silently drop it. Deferred a tick, because the interesting cases all
-       resolve in the task AFTER the blur, and there are THREE of them. Telling
-       them apart is the whole job here; treating any two alike loses data or
-       fights the owner, and both mistakes were measured on the way to this.
+  if (i === wbEditSlot) { wbSlotEditor({ data, i, row, sym }); return row; }
+  wbSlotButton({ data, i, row, sym });
+  wbSlotDel({ i, row, sym });
+  return row;
+}
 
-       1. The input is STILL CONNECTED — an ordinary blur. The owner clicked the
-          chart, or tabbed away. Commit normally.
-       2. DETACHED and this slot is STILL the one being edited — a repaint the
-          owner did not cause. renderWbSidebar tears the input out, which FIRES
-          BLUR, so renderCharts (every animation frame of a chart drag, every 60s
-          poll) would otherwise save half a ticker, chart it and close the editor
-          mid-word. A newer input already holds the draft and the focus, so this
-          stale closure must do NOTHING. The wbEditSlot guard inside commit
-          cannot see this case — the slot is still open and this closure still
-          names it, so the guard passes.
-       3. DETACHED and ANOTHER slot is now being edited — the owner clicked
-          straight from this slot to that one, and that slot's openEditor
-          re-rendered before this timer ran. Save what was typed, but do NOT
-          chart it: their attention has moved, and charting an abandoned slot
-          would fight the click they just made. Case 3 is why the isConnected
-          check alone is not enough — it reads like case 2 and is the opposite,
-          and clicking slot to slot is ordinary use, not an edge case. */
-    inp.addEventListener('blur', () => {
-      setTimeout(() => {
-        if (settled) return;
-        if (inp.isConnected) {          /* case 1 — an ordinary blur */
-          settled = true;
-          save();
-          wbEditSlot = -1; wbEditDraft = '';
-          closeRow();
-          return;
-        }
-        if (wbEditSlot === i) {
-          /* Case 2 — this slot is still the one being edited, so a repaint tore
-             the input out. But a repaint that PRESERVED focus and one caused by
-             navigation that TOOK focus look identical from here, and they are
-             opposites (Codex P2). renderWbSidebar only restores focus when the
-             dying input had it, so the live input for this slot holding focus is
-             exactly the "background repaint" case: leave it alone. If focus went
-             elsewhere — the owner clicked an already-loaded roster name, which
-             repaints synchronously — this is a real blur, and treating it as a
-             repaint left the draft unwritten and lost on the next reload. */
-          const live = document.querySelector('.wb-rail-manual [data-slot="' + i + '"] .wb-slot-input');
-          if (live && document.activeElement === live) return;
-          settled = true;
-          save();
-          wbEditSlot = -1; wbEditDraft = '';
-          closeRow();
-          return;
-        }
-        settled = true;                 /* case 3 — another slot took over */
-        save();
-        closeRow();
-      }, 0);
-    });
-    row.appendChild(inp);
-    /* A stored stock can be removed from its own EDITOR too (Codex P2, PR #320). A stored value that fails WL_SYM_RE (`!!`, a typo a slot keeps) opens its editor on
-       the FIRST tap — there is nothing to chart — and that replaces the row the touched-row × lived on, so on a phone the only way out was to empty the text, which
-       leaves a hole. Same overlay, same delegated click handler (`wbSlotDelClick`), and the same arming: not tappable for WB_SLOT_DEL_ARM_MS, because the second tap
-       of a double-tap lands exactly here. `mousedown` is cancelled so the press cannot blur the input — a blur closes and REPLACES this row before the click lands, and
-       the click would never be delivered. An empty slot has nothing to remove. */
-    if (sym) {
-      const x = el('button', 'wb-slot-del wb-slot-del--edit', '×');
-      x.type = 'button';
-      x.tabIndex = -1;
-      x.title = 'Remove ' + sym;
-      x.setAttribute('aria-label', 'Remove ' + sym + ' from the list');
-      x.addEventListener('mousedown', ev => ev.preventDefault());
-      setTimeout(() => x.classList.add('is-armed'), WB_SLOT_DEL_ARM_MS);
-      row.appendChild(x);
-      inp.classList.add('has-del');
-    }
-    return row;
-  }
-
+function wbSlotButton({ data, i, row, sym }) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'wb-side-btn wb-slot' + (sym ? '' : ' wb-slot--empty');
@@ -1031,67 +881,7 @@ function wbSlotRow(i, sym, data) {
     wbFocusSlotEditor(i);
   };
 
-  b.addEventListener('click', ev => {
-    /* The release that ends a DRAG is still delivered as a click on the slot the press began on; it is
-       not one (see wbDragEnd). A wandering click that came back to its own place is let through. */
-    if (b === wbSlotDragClickBtn) {
-      const fresh = Date.now() - wbSlotDragClickAt < WB_SLOT_DRAG_CLICK_MS;
-      wbSlotDragClickBtn = null;            /* one-shot: the next click on this slot is a real one */
-      if (fresh) return;
-    }
-    const now = Date.now();
-    /* POINTER clicks pair; keyboard ones never do. Enter/Space on a focused
-       button fires a synthetic click with detail 0, so two activations inside
-       the window — or Enter simply auto-repeating while held — were read as a
-       double-click and opened the editor. That contradicts F2 being THE keyboard
-       edit gesture, and makes an ordinary repeated activation silently editable
-       (Codex P2). */
-    const byPointer = ev.detail > 0;
-    /* Keyed by slot INDEX, not by this node: charting rebuilds the rail, so the
-       second click of a pair usually lands on a REPLACEMENT button. That is
-       exactly the case a `dblclick` listener cannot see.
-       Running this on `click` and not on `pointerdown` is deliberate. A
-       pointerdown version was built while chasing the CI failure above and is
-       REJECTED: it could not be falsified in any case once `closeRow` stopped
-       the blur from rebuilding the rail, and unlike an inert guard it changes
-       real behaviour — acting on press rather than release removes the
-       press-drag-away-to-cancel affordance every button has, and its
-       preventDefault suppresses focus. Unproven complexity that alters
-       interaction is worse than none. */
-    const again = byPointer && wbSlotClick.i === i && now - wbSlotClick.at <= WB_SLOT_DBL_MS;
-    /* BOTH halves must be pointer clicks, so a keyboard activation neither
-       starts a pair nor continues one. Gating only the check above was half a
-       fix (Codex P2, round 5): the synthetic keyboard click still RECORDED
-       itself, so pressing Enter on a filled slot and then clicking it within the
-       window opened the editor instead of charting. A keyboard activation is
-       navigation like any other, so it also breaks a pair already pending. */
-    wbSlotClick = byPointer ? { i, at: now } : { i: -1, at: 0 };
-    setWbSlotTab(i);                    /* Tab comes back to the slot last worked on */
-    /* Mark the row as the one last tapped — IN PLACE, because tapping a stock that cannot be charted repaints nothing, so the class has to be moved by hand. The
-       state (`wbSlotTouched`) rebuilds it on every later repaint. */
-    if (sym) {
-      const mark = wbSlotTouched = { i, sym, armed: false };
-      for (const r of document.querySelectorAll('.wb-rail-manual .wb-rail-row.is-touched')) r.classList.remove('is-touched', 'is-armed');
-      row.classList.add('is-touched');
-      /* Armed only if this is STILL the touched row when the edit window is over: a re-index (push, delete, move) nulls the state, and another tap replaces it. */
-      setTimeout(() => {
-        if (wbSlotTouched !== mark) return;
-        mark.armed = true;
-        const r = document.querySelector('.wb-rail-manual .wb-rail-row.is-touched');
-        if (r) r.classList.add('is-armed');
-      }, WB_SLOT_DEL_ARM_MS);
-    }
-    /* NOTHING CHARTABLE ⇒ open the editor. An empty slot has nothing to chart,
-       and neither does one holding a draft that fails WL_SYM_RE — a slot keeps
-       whatever was typed even when it does not resolve (owner ruling), so `!!`
-       is a state the owner can reach and then click. Charting it anyway sent
-       quote-proxy a value the client already knew was not a ticker, while the
-       Enter path and the restore queue both declined it (Codex P2, round 6).
-       Opening the editor is also the useful answer rather than merely the cheap
-       one: it puts the bad text in front of them, selected, to correct. */
-    if (again || !chartable) { openEditor(); return; }
-    wbLoadSymbol(sym);
-  });
+  b.addEventListener('click', ev => wbSlotClicked(ev, { b, chartable, i, openEditor, row, sym }));
   /* F2 is the KEYBOARD path to the editor, and it is not a nicety: a
      double-click is pointer-only, and Enter/Space on a focused button fires
      `click`, which CHARTS a filled slot rather than editing it — so without
@@ -1101,49 +891,116 @@ function wbSlotRow(i, sym, data) {
      edit-in-place key (spreadsheets, file managers), and because every other
      plausible key already means something here. An EMPTY slot needs no
      shortcut — its plain click opens the editor already. */
-  b.addEventListener('keydown', ev => {
-    if (ev.key === 'F2') { ev.preventDefault(); openEditor(); return; }
-    /* Keyboard parity for the drag (an arrangement only a mouse can make is not one everyone can):
-       Alt+Up / Alt+Down move this stock one place; Insert opens a slot above this row and puts the
-       caret in it — the only way to push one in BETWEEN stocks; the entry box on top of the column pushes one in at the TOP, wbPushSymbol). */
-    if (ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) {
-      ev.preventDefault();
-      if (sym) wbCommitMove(i, ev.key === 'ArrowUp' ? i - 1 : i + 1);
-      return;
-    }
-    if (ev.key === 'Insert') { ev.preventDefault(); wbInsertAndEdit(i); return; }
-    /* Delete / Backspace remove this stock (owner 2026-10-10) — the keyboard path to the hover ×, and the same keys the watchlist tiles use. preventDefault so
-       Backspace never navigates back. An EMPTY slot has nothing to remove: the key is simply left alone there. */
-    if (ev.key === 'Delete' || ev.key === 'Backspace') {
-      /* Prevented BEFORE the empty-slot check: a browser that maps Backspace on a non-editable control to history navigation would otherwise leave the dashboard
-         on an empty slot, where the key is a no-op (Codex P2, PR #320). */
-      ev.preventDefault();
-      if (!sym) return;
-      /* ONE physical keypress deletes AT MOST ONE stock. A held key auto-repeats `keydown`, the delete repaints the rail and puts focus back on the same index, so
-         every repeat would land on the successor and erase the list stock by stock, with no confirmation and no Undo (Codex P1, PR #320). Same rule the dialogs
-         apply to Escape. */
-      if (!ev.repeat) wbDeleteSlot(i);
-      return;
-    }
-    /* Arrow/Home/End move the roving stop. Focus is applied WITHOUT scrolling
-       the page, the same rule everything else in this rail follows; the slot is
-       brought into view inside its own scroller instead. */
-    const to = ev.key === 'ArrowDown' ? i + 1
-      : ev.key === 'ArrowUp' ? i - 1
-      : ev.key === 'Home' ? 0
-      : ev.key === 'End' ? WB_SLOTS - 1
-      : -1;
-    if (to < 0 || to >= WB_SLOTS) return;
-    ev.preventDefault();
-    setWbSlotTab(to);
-    const next = document.querySelector('.wb-rail-manual [data-slot="' + to + '"] .wb-slot');
-    if (!next) return;
-    keepPageStill(() => {
-      next.focus({ preventScroll: true });
-      next.scrollIntoView({ block: 'nearest' });
-    });
-  });
+  b.addEventListener('keydown', ev => wbSlotKeyed(ev, { i, openEditor, sym }));
   row.appendChild(b);
+}
+
+function wbSlotKeyed(ev, { i, openEditor, sym }) {
+  if (ev.key === 'F2') { ev.preventDefault(); openEditor(); return; }
+  /* Keyboard parity for the drag (an arrangement only a mouse can make is not one everyone can):
+     Alt+Up / Alt+Down move this stock one place; Insert opens a slot above this row and puts the
+     caret in it — the only way to push one in BETWEEN stocks; the entry box on top of the column pushes one in at the TOP, wbPushSymbol). */
+  if (ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) {
+    ev.preventDefault();
+    if (sym) wbCommitMove(i, ev.key === 'ArrowUp' ? i - 1 : i + 1);
+    return;
+  }
+  if (ev.key === 'Insert') { ev.preventDefault(); wbInsertAndEdit(i); return; }
+  /* Delete / Backspace remove this stock (owner 2026-10-10) — the keyboard path to the hover ×, and the same keys the watchlist tiles use. preventDefault so
+     Backspace never navigates back. An EMPTY slot has nothing to remove: the key is simply left alone there. */
+  if (ev.key === 'Delete' || ev.key === 'Backspace') {
+    /* Prevented BEFORE the empty-slot check: a browser that maps Backspace on a non-editable control to history navigation would otherwise leave the dashboard
+       on an empty slot, where the key is a no-op (Codex P2, PR #320). */
+    ev.preventDefault();
+    if (!sym) return;
+    /* ONE physical keypress deletes AT MOST ONE stock. A held key auto-repeats `keydown`, the delete repaints the rail and puts focus back on the same index, so
+       every repeat would land on the successor and erase the list stock by stock, with no confirmation and no Undo (Codex P1, PR #320). Same rule the dialogs
+       apply to Escape. */
+    if (!ev.repeat) wbDeleteSlot(i);
+    return;
+  }
+  /* Arrow/Home/End move the roving stop. Focus is applied WITHOUT scrolling
+     the page, the same rule everything else in this rail follows; the slot is
+     brought into view inside its own scroller instead. */
+  const to = ev.key === 'ArrowDown' ? i + 1
+    : ev.key === 'ArrowUp' ? i - 1
+    : ev.key === 'Home' ? 0
+    : ev.key === 'End' ? WB_SLOTS - 1
+    : -1;
+  if (to < 0 || to >= WB_SLOTS) return;
+  ev.preventDefault();
+  setWbSlotTab(to);
+  const next = document.querySelector('.wb-rail-manual [data-slot="' + to + '"] .wb-slot');
+  if (!next) return;
+  keepPageStill(() => {
+    next.focus({ preventScroll: true });
+    next.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function wbSlotClicked(ev, { b, chartable, i, openEditor, row, sym }) {
+  /* The release that ends a DRAG is still delivered as a click on the slot the press began on; it is
+     not one (see wbDragEnd). A wandering click that came back to its own place is let through. */
+  if (b === wbSlotDragClickBtn) {
+    const fresh = Date.now() - wbSlotDragClickAt < WB_SLOT_DRAG_CLICK_MS;
+    wbSlotDragClickBtn = null;            /* one-shot: the next click on this slot is a real one */
+    if (fresh) return;
+  }
+  const now = Date.now();
+  /* POINTER clicks pair; keyboard ones never do. Enter/Space on a focused
+     button fires a synthetic click with detail 0, so two activations inside
+     the window — or Enter simply auto-repeating while held — were read as a
+     double-click and opened the editor. That contradicts F2 being THE keyboard
+     edit gesture, and makes an ordinary repeated activation silently editable
+     (Codex P2). */
+  const byPointer = ev.detail > 0;
+  /* Keyed by slot INDEX, not by this node: charting rebuilds the rail, so the
+     second click of a pair usually lands on a REPLACEMENT button. That is
+     exactly the case a `dblclick` listener cannot see.
+     Running this on `click` and not on `pointerdown` is deliberate. A
+     pointerdown version was built while chasing the CI failure above and is
+     REJECTED: it could not be falsified in any case once `closeRow` stopped
+     the blur from rebuilding the rail, and unlike an inert guard it changes
+     real behaviour — acting on press rather than release removes the
+     press-drag-away-to-cancel affordance every button has, and its
+     preventDefault suppresses focus. Unproven complexity that alters
+     interaction is worse than none. */
+  const again = byPointer && wbSlotClick.i === i && now - wbSlotClick.at <= WB_SLOT_DBL_MS;
+  /* BOTH halves must be pointer clicks, so a keyboard activation neither
+     starts a pair nor continues one. Gating only the check above was half a
+     fix (Codex P2, round 5): the synthetic keyboard click still RECORDED
+     itself, so pressing Enter on a filled slot and then clicking it within the
+     window opened the editor instead of charting. A keyboard activation is
+     navigation like any other, so it also breaks a pair already pending. */
+  wbSlotClick = byPointer ? { i, at: now } : { i: -1, at: 0 };
+  setWbSlotTab(i);                    /* Tab comes back to the slot last worked on */
+  /* Mark the row as the one last tapped — IN PLACE, because tapping a stock that cannot be charted repaints nothing, so the class has to be moved by hand. The
+     state (`wbSlotTouched`) rebuilds it on every later repaint. */
+  if (sym) {
+    const mark = wbSlotTouched = { i, sym, armed: false };
+    for (const r of document.querySelectorAll('.wb-rail-manual .wb-rail-row.is-touched')) r.classList.remove('is-touched', 'is-armed');
+    row.classList.add('is-touched');
+    /* Armed only if this is STILL the touched row when the edit window is over: a re-index (push, delete, move) nulls the state, and another tap replaces it. */
+    setTimeout(() => {
+      if (wbSlotTouched !== mark) return;
+      mark.armed = true;
+      const r = document.querySelector('.wb-rail-manual .wb-rail-row.is-touched');
+      if (r) r.classList.add('is-armed');
+    }, WB_SLOT_DEL_ARM_MS);
+  }
+  /* NOTHING CHARTABLE ⇒ open the editor. An empty slot has nothing to chart,
+     and neither does one holding a draft that fails WL_SYM_RE — a slot keeps
+     whatever was typed even when it does not resolve (owner ruling), so `!!`
+     is a state the owner can reach and then click. Charting it anyway sent
+     quote-proxy a value the client already knew was not a ticker, while the
+     Enter path and the restore queue both declined it (Codex P2, round 6).
+     Opening the editor is also the useful answer rather than merely the cheap
+     one: it puts the bad text in front of them, selected, to correct. */
+  if (again || !chartable) { openEditor(); return; }
+  wbLoadSymbol(sym);
+}
+
+function wbSlotDel({ i, row, sym }) {
   /* The × that removes this stock (owner 2026-10-10). A SIBLING of the slot button, after it, shown only on hover / focus (and, where there is no hover, on
      the row last tapped — `wbSlotTouched`, see .wb-slot-del), out of the tab order (the column is ONE tab stop; the keyboard path is Delete / Backspace on the slot) and without
      a listener of its own (`wbSlotDelClick` is delegated on the rail). An EMPTY slot has nothing to remove and gets none. */
@@ -1159,11 +1016,198 @@ function wbSlotRow(i, sym, data) {
       if (wbSlotTouched.armed) row.classList.add('is-armed');
     }
   }
-  return row;
 }
 
+/* The slot being edited: its input, the three ways an edit ends (Enter, Escape, a blur), and the × beside it. */
+function wbSlotEditor({ data, i, row, sym }) {
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.className = 'wb-slot-input';
+  /* NOT the validator's 10: maxLength caps the RAW value before any handler
+     runs, so a 10-cap truncates a pasted " ABCDEFGHIJ " to nine characters —
+     which can be a real but DIFFERENT instrument. WL_SYM_RE stays the
+     authority after trimming. */
+  inp.maxLength = 24;
+  inp.autocomplete = 'off';
+  inp.spellcheck = false;
+  inp.setAttribute('aria-label', 'Symbol slot ' + (i + 1));
+  inp.value = wbEditDraft;
+  inp.addEventListener('input', () => { wbEditDraft = inp.value; });
+  /* This input's outcome, once the owner has decided it. Enter saved, Escape
+     abandoned — either way the deferred blur below must not act a second time,
+     or Escape's abandon would be undone by a blur that saves. */
+  let settled = false;
+  const save = () => { const next = inp.value.trim().toUpperCase(); setWbSlot(i, next); return next; };
+  /* Close THIS ROW ONLY, swapping its input back for a button, instead of
+     rebuilding the whole rail. That is not a micro-optimisation, it is the fix
+     for a failure that only appears on a slower machine (CI, all three
+     viewports): a blur commit is deferred a tick, and if that tick lands
+     BEFORE the pending click is delivered, a full rebuild detaches the button
+     the owner is mid-click on and the click event is never dispatched at all.
+     The result was no editor anywhere — clicking from one slot's editor to
+     another simply did nothing. Replacing one row leaves every other node,
+     including the one being clicked, exactly where it was. */
+  const closeRow = () => {
+    const row = document.querySelector('.wb-rail-manual [data-slot="' + i + '"]');
+    if (!row || !row.parentNode) return;
+    /* Carry FOCUS onto the button that replaces the input. A keyboard user
+       pressing Enter here would otherwise be dropped to the document the
+       moment their edit succeeded — and this column is a single tab stop, so
+       Arrow and F2 stay dead until they tab all the way back in (Codex P2).
+       renderWbSidebar's own restore cannot cover this: it snapshots a focused
+       `.wb-slot` BUTTON, and what is focused at this instant is the INPUT. */
+    const hadIt = row.contains(document.activeElement);
+    row.parentNode.replaceChild(wbSlotRow(i, readWbSticky().syms[i] || '', data), row);
+    if (!hadIt) return;
+    const btn = document.querySelector('.wb-rail-manual [data-slot="' + i + '"] .wb-slot');
+    if (btn) keepPageStill(() => btn.focus({ preventScroll: true }));
+  };
+  /* ENTER: save, close, and chart. Charting is a SEPARATE act from saving, and
+     the save happens either way — the owner chose that a slot keeps whatever
+     they typed even when it does not resolve, so a bad entry is never
+     discarded or rewritten. Blur does NOT chart (see below): the owner who
+     clicked away has moved on, and charting behind them fights the click. */
+  wbEditorSettle = () => {
+    if (settled || wbEditSlot !== i) return;
+    settled = true;                       /* the deferred blur below now does nothing */
+    save();                               /* the same save Enter and blur make; no charting — attention has moved */
+    wbEditSlot = -1; wbEditDraft = '';
+  };
+  const commit = () => {
+    if (settled || wbEditSlot !== i) return;
+    settled = true;
+    const next = save();
+    wbEditSlot = -1; wbEditDraft = '';
+    /* Close the row BEFORE charting, always, and never depend on the lookup to
+       repaint. wbLoadSymbol is async and only repaints VIA wbPick on success,
+       so leaving the input up while it runs left a logically-settled editor on
+       screen whose handlers reject every later Enter, Escape and blur — inert
+       until something else happened to repaint. Demo mode, a no-data reply and
+       an unreachable proxy all take that path, so this was reachable simply by
+       typing a ticker under `?demo=1` (Codex P2). */
+    closeRow();
+    if (next && WL_SYM_RE.test(next)) wbLoadSymbol(next);
+  };
+  inp.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter') { ev.preventDefault(); commit(); }
+    else if (ev.key === 'Escape') {              /* abandon, keep what was stored */
+      ev.preventDefault();
+      settled = true;
+      wbEditSlot = -1; wbEditDraft = '';
+      renderWbSidebar(data);
+      /* Same reason as closeRow above: the render finds no input to restore
+         focus to, because Escape just removed the only one. Put the owner back
+         on the slot they were editing rather than on the document. */
+      const btn = document.querySelector('.wb-rail-manual [data-slot="' + i + '"] .wb-slot');
+      if (btn) keepPageStill(() => btn.focus({ preventScroll: true }));
+    }
+  });
+  /* Blur keeps what was typed — clicking away from a half-typed slot must not
+     silently drop it. Deferred a tick, because the interesting cases all
+     resolve in the task AFTER the blur, and there are THREE of them. Telling
+     them apart is the whole job here; treating any two alike loses data or
+     fights the owner, and both mistakes were measured on the way to this.
+
+     1. The input is STILL CONNECTED — an ordinary blur. The owner clicked the
+        chart, or tabbed away. Commit normally.
+     2. DETACHED and this slot is STILL the one being edited — a repaint the
+        owner did not cause. renderWbSidebar tears the input out, which FIRES
+        BLUR, so renderCharts (every animation frame of a chart drag, every 60s
+        poll) would otherwise save half a ticker, chart it and close the editor
+        mid-word. A newer input already holds the draft and the focus, so this
+        stale closure must do NOTHING. The wbEditSlot guard inside commit
+        cannot see this case — the slot is still open and this closure still
+        names it, so the guard passes.
+     3. DETACHED and ANOTHER slot is now being edited — the owner clicked
+        straight from this slot to that one, and that slot's openEditor
+        re-rendered before this timer ran. Save what was typed, but do NOT
+        chart it: their attention has moved, and charting an abandoned slot
+        would fight the click they just made. Case 3 is why the isConnected
+        check alone is not enough — it reads like case 2 and is the opposite,
+        and clicking slot to slot is ordinary use, not an edge case. */
+  inp.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (settled) return;
+      if (inp.isConnected) {          /* case 1 — an ordinary blur */
+        settled = true;
+        save();
+        wbEditSlot = -1; wbEditDraft = '';
+        closeRow();
+        return;
+      }
+      if (wbEditSlot === i) {
+        /* Case 2 — this slot is still the one being edited, so a repaint tore
+           the input out. But a repaint that PRESERVED focus and one caused by
+           navigation that TOOK focus look identical from here, and they are
+           opposites (Codex P2). renderWbSidebar only restores focus when the
+           dying input had it, so the live input for this slot holding focus is
+           exactly the "background repaint" case: leave it alone. If focus went
+           elsewhere — the owner clicked an already-loaded roster name, which
+           repaints synchronously — this is a real blur, and treating it as a
+           repaint left the draft unwritten and lost on the next reload. */
+        const live = document.querySelector('.wb-rail-manual [data-slot="' + i + '"] .wb-slot-input');
+        if (live && document.activeElement === live) return;
+        settled = true;
+        save();
+        wbEditSlot = -1; wbEditDraft = '';
+        closeRow();
+        return;
+      }
+      settled = true;                 /* case 3 — another slot took over */
+      save();
+      closeRow();
+    }, 0);
+  });
+  row.appendChild(inp);
+  /* A stored stock can be removed from its own EDITOR too (Codex P2, PR #320). A stored value that fails WL_SYM_RE (`!!`, a typo a slot keeps) opens its editor on
+     the FIRST tap — there is nothing to chart — and that replaces the row the touched-row × lived on, so on a phone the only way out was to empty the text, which
+     leaves a hole. Same overlay, same delegated click handler (`wbSlotDelClick`), and the same arming: not tappable for WB_SLOT_DEL_ARM_MS, because the second tap
+     of a double-tap lands exactly here. `mousedown` is cancelled so the press cannot blur the input — a blur closes and REPLACES this row before the click lands, and
+     the click would never be delivered. An empty slot has nothing to remove. */
+  if (sym) {
+    const x = el('button', 'wb-slot-del wb-slot-del--edit', '×');
+    x.type = 'button';
+    x.tabIndex = -1;
+    x.title = 'Remove ' + sym;
+    x.setAttribute('aria-label', 'Remove ' + sym + ' from the list');
+    x.addEventListener('mousedown', ev => ev.preventDefault());
+    setTimeout(() => x.classList.add('is-armed'), WB_SLOT_DEL_ARM_MS);
+    row.appendChild(x);
+    inp.classList.add('has-del');
+  }
+}
+
+/* renderWbSidebar rebuilds the rail in this order: note what the old rail held (focus, selection, scroll:
+   wbRailRemember), empty it, draw the three columns (wbRailPositions, wbRailManual, wbRailRoster), then put
+   back what was noted (wbRailRestore). */
 function renderWbSidebar(data) {
   const nav = document.getElementById('wbSidebar');
+  const held = wbRailRemember({ nav });
+  while (nav.firstChild) nav.removeChild(nav.firstChild);
+
+  /* `lists` stays — the ROSTER picker below is built from it. What went is the
+     by-symbol Map of every watchlist ROW that used to sit beside it: it existed
+     solely to source a day-% for names the charts sweep does not carry, and the
+     day-% is gone. renderCharts rebuilds this rail on every animation frame of a
+     chart drag, so leaving it would have scanned every row of every list and
+     allocated a Map per frame for a feature that no longer renders (Codex P3). */
+  const lists = (wlState.payload && wlState.payload.lists) || [];
+  /* THREE columns since 2026-10-12 (POSITIONS | SYMBOL | ROSTER), each with ONE head row of the same height, so the positions label, the entry box and the roster picker sit on the same line. Two columns until then: the entry box (left) and the roster picker (right) sit on the same line (owner
+     2026-10-09, with a screenshot: "align everything nicely so that the radar will line up with the second column and not expand the two
+     columns"). The picker used to be a FULL-WIDTH header over both columns (Codex P2, 2026-08-25: inside a 68px column its collapsed label had ~45px
+     of text room, so the longer list names truncated); it is the roster column's head again and a name that does not fit is cut with an ellipsis,
+     the whole name staying in its tooltip and in the open menu. No SYMBOL / ROSTER title rows: the entry box says what the left column takes and the
+     picker names the list in the right one. */
+  const cols = el('div', 'wb-rail-cols');
+  const column = (cls) => { const c = el('div', 'wb-rail-col ' + cls); cols.appendChild(c); return c; };
+  nav.appendChild(cols);
+  wbRailPositions({ column });
+  wbRailManual({ column, data });
+  wbRailRoster({ column, data, lists });
+  wbRailRestore({ held, nav });
+}
+
+function wbRailRemember({ nav }) {
   /* Focus and caret belong to the live node, so unlike the draft text they
      cannot be held in module state — they are read off the OUTGOING input here
      and reapplied to the incoming one at the end. Without this, typing in the
@@ -1224,25 +1268,11 @@ function renderWbSidebar(data) {
   const selRange = dying
     ? { start: dying.selectionStart, end: dying.selectionEnd, dir: dying.selectionDirection }
     : null;
-  while (nav.firstChild) nav.removeChild(nav.firstChild);
+  return { dyingBtn, dyingPosKey, dyingRosterBtn, entryHadFocus, entrySel, hadFocus, posScroll, rEntryHadFocus,
+    rEntrySel, rosterScroll, selRange, slotScroll };
+}
 
-  /* `lists` stays — the ROSTER picker below is built from it. What went is the
-     by-symbol Map of every watchlist ROW that used to sit beside it: it existed
-     solely to source a day-% for names the charts sweep does not carry, and the
-     day-% is gone. renderCharts rebuilds this rail on every animation frame of a
-     chart drag, so leaving it would have scanned every row of every list and
-     allocated a Map per frame for a feature that no longer renders (Codex P3). */
-  const lists = (wlState.payload && wlState.payload.lists) || [];
-  /* THREE columns since 2026-10-12 (POSITIONS | SYMBOL | ROSTER), each with ONE head row of the same height, so the positions label, the entry box and the roster picker sit on the same line. Two columns until then: the entry box (left) and the roster picker (right) sit on the same line (owner
-     2026-10-09, with a screenshot: "align everything nicely so that the radar will line up with the second column and not expand the two
-     columns"). The picker used to be a FULL-WIDTH header over both columns (Codex P2, 2026-08-25: inside a 68px column its collapsed label had ~45px
-     of text room, so the longer list names truncated); it is the roster column's head again and a name that does not fit is cut with an ellipsis,
-     the whole name staying in its tooltip and in the open menu. No SYMBOL / ROSTER title rows: the entry box says what the left column takes and the
-     picker names the list in the right one. */
-  const cols = el('div', 'wb-rail-cols');
-  const column = (cls) => { const c = el('div', 'wb-rail-col ' + cls); cols.appendChild(c); return c; };
-  nav.appendChild(cols);
-
+function wbRailPositions({ column }) {
   /* ── column 0 — positions (read-only; see wbPositionsState) ────────────── */
   const posState = wbPositionsState();
   const pos = column('wb-rail-pos');
@@ -1255,7 +1285,9 @@ function renderWbSidebar(data) {
   pos.appendChild(pHead);
   if (posState.note) pos.appendChild(el('p', 'wb-rail-empty', posState.note));
   for (const d of posState.list) pos.appendChild(wbPosBtn(d));
+}
 
+function wbRailManual({ column, data }) {
   /* ── column A — symbol ─────────────────────────────────────────────────── */
   /* The entry box, then 100
      PERMANENT SLOTS the owner edits in place (owner ruling 2026-08-26: "I want
@@ -1286,7 +1318,9 @@ function renderWbSidebar(data) {
   const stored = readWbSticky().syms;
   for (let i = 0; i < WB_SLOTS; i++) slots.appendChild(wbSlotRow(i, stored[i] || '', data));
   manual.appendChild(slots);
+}
 
+function wbRailRoster({ column, data, lists }) {
   /* ── column B — roster ─────────────────────────────────────────────────── */
   const roster = column('wb-rail-roster');
   const rHead = el('div', 'wb-rail-head');
@@ -1345,7 +1379,11 @@ function renderWbSidebar(data) {
   }
   if (!syms.length) roster.appendChild(el('p', 'wb-rail-empty', 'This list has no symbols.'));
   for (const sym of syms) roster.appendChild(wbRosterRow(sym, editTitle));
+}
 
+function wbRailRestore({ held, nav }) {
+  const { dyingBtn, dyingPosKey, dyingRosterBtn, entryHadFocus, entrySel, hadFocus, posScroll, rEntryHadFocus,
+    rEntrySel, rosterScroll, selRange, slotScroll } = held;
   /* Restored before the focus block below, so a focus() that does scroll the
      list finds it already where the owner left it. Clamped by the browser to
      the new scrollHeight, which is what we want if the list got shorter. */
