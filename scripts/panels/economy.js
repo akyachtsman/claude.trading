@@ -652,40 +652,69 @@ function econNotLiveWhy(r, now) {
     : 'CNBC sent no usable real-time quote for this row') + '; this is the latest official reading';
 }
 
+/* One row of the panel. What its parts share is worked out once (`s`): whether there is a reading at all, whether it is
+   stale or NEW, and — against one reading of the clock — the state of its live print or futures price. */
 function econRow(r, chartsMatch) {
-  const dec = econDec(r);
   const missing = r.status === 'missing' || !Number.isFinite(fmtToNum(r.value));
-  const stale = r.status === 'stale';
-  const isNew = econRowIsNew(r);
-  const li = el('li', 'econ-row' + (missing ? ' is-missing' : '') + (stale ? ' is-stale' : '') + (isNew ? ' is-new' : ''));
+  const now = Date.now();
+  const s = {
+    missing, now, stale: r.status === 'stale', isNew: econRowIsNew(r),
+    liveState: missing ? '' : econLiveState(r, now), crudeState: missing ? '' : econCrudeState(r, now),
+  };
+  const li = el('li', 'econ-row' + (missing ? ' is-missing' : '') + (s.stale ? ' is-stale' : '') + (s.isNew ? ' is-new' : ''));
   li.dataset.id = String(r.id);
   li.dataset.status = String(r.status || 'ok');
   li.dataset.cadence = String(r.cadence || '');
+  li.appendChild(econRowInfo(li, r, s));
+  const chart = el('div', 'econ-chart'), chartTip = econRowChart(chart, r, s, chartsMatch);
+  li.appendChild(chart);
+  li.title = econRowWhy(r, s, chartTip);
+  if (s.isNew) {
+    const ack = () => econAck([String(r.id)]);
+    li.addEventListener('pointerenter', ack);
+    li.addEventListener('click', ack);
+  }
+  return li;
+}
 
+/* The value block: label, value and change, the date line with its tags, and the source line. */
+function econRowInfo(li, r, s) {
   const info = el('div', 'econ-info');
   /* the label gets the whole line to itself — a tag beside "Unemployment" truncated it */
   info.appendChild(el('div', 'econ-label', String(r.label || r.id)));
 
   const figs = el('div', 'econ-figs');
   figs.appendChild(el('span', 'econ-val', econValueText(r)));
-  /* the change: its arrow in the usual muted ink and ONLY the digits after it green (up) or red (down) — owner 2026-10-02: "only the digit
-     after the up pointer and the digit after the down pointer", never the value; a real zero or an unknown change stays neutral. The text
-     is still "▼ 0.10" end to end (textContent), the arrow is still there for anyone who cannot tell the colours apart. */
+  figs.appendChild(econRowDelta(r, s.missing));
+  info.appendChild(figs);
+  info.appendChild(econRowSub(li, r, s));
+  const srcText = s.missing ? '' : econSourceLabel(r);   /* no reading, no source to credit */
+  if (srcText) info.appendChild(el('div', 'econ-src', 'Source: ' + srcText));
+  return info;
+}
+
+/* the change: its arrow in the usual muted ink and ONLY the digits after it green (up) or red (down) — owner 2026-10-02: "only the digit
+   after the up pointer and the digit after the down pointer", never the value; a real zero or an unknown change stays neutral. The text
+   is still "▼ 0.10" end to end (textContent), the arrow is still there for anyone who cannot tell the colours apart. */
+function econRowDelta(r, missing) {
   const dText = missing ? '—' : econDeltaText(r), dEl = el('span', 'econ-delta'), dm = /^([▲▼=]) (.+)$/.exec(dText);
   if (dm) {
     const dn = fmtToNum(r.delta);
     dEl.append(dm[1] + ' ', el('span', 'econ-delta-n' + (dm[1] === '▲' && dn > 0 ? ' up' : dm[1] === '▼' && dn < 0 ? ' down' : ''), dm[2]));
   } else dEl.textContent = dText;
-  figs.appendChild(dEl);
-  info.appendChild(figs);
-  /* the date the reading is FOR — the honest signal: a yield is a daily RATE (Treasury's 3:30 pm ET snapshot, posted late in the
-     afternoon, or FRED's a business day later), never intraday — with the row's tag (NEW / STALE / NO DATA) beside it */
+  return dEl;
+}
+
+/* the date the reading is FOR — the honest signal: a yield is a daily RATE (Treasury's 3:30 pm ET snapshot, posted late in the
+   afternoon, or FRED's a business day later), never intraday — with the row's tag (NEW / STALE / NO DATA) beside it.
+   Marks the row itself too (`data-live`, `data-crude`, `data-notlive`). */
+function econRowSub(li, r, s) {
+  const { missing, liveState, crudeState } = s;
   const sub = el('div', 'econ-sub');
   /* a LIVE row (the yields, 2026-10-01) names the Pacific CLOCK of its quote when that is today, the date otherwise, and says
      LIVE while the quote is fresh, LAST once it has stopped moving with the bond session CLOSED (after the bell, a weekend) —
      and NOT LIVE, in a solid chip, whenever the session is OPEN and there is no fresh quote: the owner wants to KNOW when CNBC
      is not giving real time (no fallback stands in; the row keeps its official reading, its date and its own source) */
-  const now = Date.now(), liveState = missing ? '' : econLiveState(r, now), crudeState = missing ? '' : econCrudeState(r, now);
   sub.appendChild(el('span', 'econ-date', missing ? '—' : r.crude ? econCrudeWhen(r) : r.live ? econLiveWhen(r) : econDateLabel(r.asOf, r.cadence)));
   if (r.live) li.dataset.live = '1';
   if (r.crude) li.dataset.crude = crudeState;
@@ -695,16 +724,16 @@ function econRow(r, chartsMatch) {
      shut, and the solid NOT LIVE chip when the market is open and no new price has come */
   if (crudeState === 'delayed' || crudeState === 'last') sub.appendChild(el('span', 'econ-tag', crudeState === 'delayed' ? 'DELAYED' : 'LAST'));
   else if (crudeState === 'notlive') { sub.appendChild(el('span', 'econ-tag econ-nolive', 'NOT LIVE')); li.dataset.notlive = '1'; }
-  if (isNew) sub.appendChild(el('span', 'econ-new', 'NEW'));
-  if (stale) sub.appendChild(el('span', 'econ-tag', 'STALE'));
+  if (s.isNew) sub.appendChild(el('span', 'econ-new', 'NEW'));
+  if (s.stale) sub.appendChild(el('span', 'econ-tag', 'STALE'));
   else if (missing) sub.appendChild(el('span', 'econ-tag', 'NO DATA'));
-  info.appendChild(sub);
-  const srcText = missing ? '' : econSourceLabel(r);   /* no reading, no source to credit */
-  if (srcText) info.appendChild(el('div', 'econ-src', 'Source: ' + srcText));
-  li.appendChild(info);
+  return sub;
+}
 
-  /* the chart, to the RIGHT of the value block. On 1D the yields draw CNBC's intraday bars and every other row says it has none. */
-  const chart = el('div', 'econ-chart');
+/* the chart, to the RIGHT of the value block. On 1D the yields draw CNBC's intraday bars and every other row says it has none.
+   Fills `chart` and returns the chart's clause for the row's tooltip. */
+function econRowChart(chart, r, s, chartsMatch) {
+  const { missing } = s;
   let chartTip = '';
   if (econTf === '1d') chartTip = econIntradayChart(chart, r, missing);
   else {
@@ -736,10 +765,13 @@ function econRow(r, chartsMatch) {
     open.setAttribute('aria-haspopup', 'dialog');
     chart.appendChild(open);
   }
-  li.appendChild(chart);
+  return chartTip;
+}
 
-  /* every fact in the tooltip too, including what is not on the row: where the number came from */
-  const why = [
+/* every fact in the tooltip too, including what is not on the row: where the number came from */
+function econRowWhy(r, s, chartTip) {
+  const { missing, stale, now, liveState, crudeState } = s, dec = econDec(r);
+  return [
     (r.label || r.id) + ' ' + (missing ? 'unavailable' : econValueText(r)),
     liveState === 'notlive' ? 'NOT LIVE — ' + econNotLiveWhy(r, now) : '',
     crudeState === 'notlive' ? 'NOT LIVE — no new price for ' + Math.round((now - r.crude.ts) / 60000) + ' min while the futures market is open; this is the last price the quote feed sent' : '',
@@ -765,11 +797,4 @@ function econRow(r, chartsMatch) {
     chartTip,
     stale ? 'STALE' + (Number.isFinite(fmtToNum(r.staleSec)) ? ' — last good reading ' + Math.round(r.staleSec / 60) + ' min ago' : '') : '',
   ].filter(Boolean).join(' · ');
-  li.title = why;
-  if (isNew) {
-    const ack = () => econAck([String(r.id)]);
-    li.addEventListener('pointerenter', ack);
-    li.addEventListener('click', ack);
-  }
-  return li;
 }
