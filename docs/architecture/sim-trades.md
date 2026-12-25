@@ -20,4 +20,32 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   switch `DESK_SIM_LIVE` (`scripts/config.js`) is ON since; false takes the panel out of live with no deploy. Option prices come from
   `quote-proxy`, which takes an OCC contract since v21 (2026-11-16, below). A trade's DAILY bars (only the closes before a week,
   month or year began) are read once per New York day, its price (`info`) on every poll (dashboard review E5, 2026-12-09:
-  `simQuote`'s `seriesDay`; a forced or failed read asks again; S85). Nothing in it is money the owner holds; never put a real holding in a fixture.
+  `simQuote`'s `seriesDay`; a forced or failed read asks again; S85). The simulation is no money the owner holds; never put a real holding in a fixture.
+- **Real positions against the limits** (owner 2026-12-25: "use the simulated training as that panel and include real trades and simulated
+  trades", "an indicator that says this is simulated versus real money", "alerts and red boxes around the position ... updated during
+  trading hours"; rules file section 4, "Positions against the limits", ruling T, rules v30). The panel's title is **Trades**. On the Open
+  tab it lists the positions of IBKR's import (`DESK.data.accounts[].positions`, the same read the Accounts panel draws) above the simulated
+  trades: a real position is a `.sim-pos` row (a `div`, it opens nothing) marked `REAL`, a simulated trade stays the `.sim-row` button and is
+  marked `SIM`; `#simTabs [data-kind]` shows All, Real or Sim (`simKind`, `sim_kind_v1`). `simRealState()` builds the rows (`simRealRows`),
+  prices them (`simRealNow`: the poll's price, else the import's value, "as imported"), sums the account (`simRealNav`) and checks each
+  position (`simLimitCheck`) and the account (`simLimitAccount`); all five are pure, in `scripts/sim.js`, and every number of the reading is
+  `LAYERS_RULES.limits` and its `watch`. A row's `data-alert` is its worst state (`stop`, `over`, `near`, `target`, `outside`, `holds`,
+  `unread`) and draws its box; each line carries a worded `.sim-flag` (EXIT, OVER, NEAR, TARGET, OUTSIDE). `#simAlerts` above the tabs holds
+  the account's lines. A simulated stock BUY is read against the same stop (`simTradeAlert`), and a simulated call at its line, past its
+  clock or at its target gets the same box. `#simSum` stays the simulation's total and says so ("Sim · Today"): real money is summed on the
+  Accounts panel. The real symbols ride the panel's own poll (`simRefreshQuotes`: one `info` call a symbol, no bars; 60 s while the session
+  is open, 15 min otherwise). Not read, because the import carries open positions with value and result only: purchase dates (no 21-session
+  clock on a real position), parts of an index holding, closed real trades.
+
+## Load-bearing rules
+
+- Real positions are drawn only while `simOn()`, from `simAccounts()`: the demo's accounts in demo, in live only what the accounts door
+  answered (`DESK.privateAsOf`). A demo page forced live lists and prices none of the demo's (S85); Lock clears them (`renderSim`'s locked
+  branch empties `#simList` and `#simAlerts`; S89).
+- The demo never prices a real row from the demo's bars: the demo accounts' values are their own snapshot.
+- No real holding, balance or held ticker enters the repo: fixtures and tests use invented positions (`ZZQ…`) and the index funds.
+- The alert red (`--sim-alert`) is a STATUS: a box and the fill of a worded flag, never the ink of a figure; profit and loss keep
+  `--sim-gain` / `--sim-loss`. A state is always said in a word as well.
+- A position with no cost in the import is `unread`, never judged on a made-up 0; a price that cannot be read leaves the last one read or the
+  import's value, said on the row.
+- A new limit or threshold is a number in `LAYERS_RULES.limits`, changed with the rules file (the scoring master), never a literal in the panel.

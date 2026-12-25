@@ -34,6 +34,8 @@
    LAYERS_LIMITS_RECORD is the replay behind them), shown in the panel's head with each strategy's exit. With them, on
    his "go ahead and make a decision as you recommend": a stock's call needs a bid/ask gap under `spreadMaxStock`, and
    a fund whose call was sold at its line takes no new call for `wait` sessions (layersOptionsCheck). No score changed.
+   v30 (2026-12-25, the owner's ask for alerts on his positions): `limits.watch` says how a held position is read
+   against the limits (sim.js simLimitCheck, simLimitAccount; the Trades panel). No score changed.
 
    Plain functions, no DOM: scripts/panels/strategies.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -49,7 +51,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v29',                 /* the rules file version these numbers come from */
+  version: 'v30',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -180,7 +182,12 @@ const LAYERS_RULES = Object.freeze({
      account money only when one contract costs no more than that, and a single stock's call never is (paper only).
      `cap`: the most invested across the three; nothing is borrowed. The dashboard knows no account's size: these
      are words on the page, and nothing here sizes or places a trade. */
-  limits: { drop: 15, index: 30, indexHalf: 0.5, indexKeep: 21, indexStop: 7, indexBack: 10, stocks: { n: 3, each: 5, stop: 5, clock: 21 }, call: 0.5, cap: 50 },
+  limits: { drop: 15, index: 30, indexHalf: 0.5, indexKeep: 21, indexStop: 7, indexBack: 10, stocks: { n: 3, each: 5, stop: 5, clock: 21 }, call: 0.5, cap: 50,
+    /* How a held position is read against the limits (owner's ask of 2026-12-25 for alerts on his positions; rules
+       v30; sim.js simLimitCheck / simLimitAccount). `near`: a position within this many points of its stop is said
+       to be near it; `nearLine`: the same for a call and its line; `most`: the dip the owner accepts at most on a
+       position (his words of 2026-12-24: 5%, 7% at most); `indexFunds`: the holdings counted as the index. */
+    watch: { near: 2, nearLine: 10, most: 7, indexFunds: ['SPY', 'VOO', 'IVV'] } },
   rules: {
     r3: { low: 30, high: 80 },
     run: { move: 0.015, window: 60, lowAge: 10, near: 0.08, kBuyMax: 30, kSellMin: 70 },

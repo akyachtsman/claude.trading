@@ -29,7 +29,7 @@ first, then edit. When you change behaviour, update the matching topic file (and
 | Morning scan and weekday emails | [`morning-scan.md`](morning-scan.md) | `tools/watchlist-scan.mjs` (`crossings`, `scanSymbol`, `dropFormingBar`, `redStreak`, `TICKER_RE`), the Routine and its prompt, `--pane`, exit codes 2/3 |
 | Page shell and config | [`page-and-config.md`](page-and-config.md) | `index.html` (asset order, the shared `?v=` token), `scripts/config.js` (`DESK_ACCOUNTS`, `DESK_DB`, the live switches), the layout of `scripts/core/`, `scripts/panels/` and `scripts/shell/` |
 | Strategies Chart, Trading signals, evidence cards | [`strategies-and-signals.md`](strategies-and-signals.md) | `scripts/layers.js`, `scripts/layers-worker.js`, `LAYERS_RULES`, `ly*`, `#layersPanel`, `#sigPanel` / `sg*`, `#layersTip` / `layersPic*` (S82, S83, S86); the rules master is `specs/layers-heat-map/LAYERS_HEAT_MAP.md` |
-| Simulated trades | [`sim-trades.md`](sim-trades.md) | `scripts/sim.js`, `.sim-*`, `#simPanel`, `desk_028`, `DESK_SIM_LIVE` (S85) |
+| Trades: simulated trades and real positions against the limits | [`sim-trades.md`](sim-trades.md) | `scripts/sim.js`, `.sim-*`, `#simPanel`, `desk_028`, `DESK_SIM_LIVE` (S85); `.sim-pos`, `#simAlerts`, `simLimitCheck`, `sim_kind_v1` (S89) |
 | The desk lock | [`desk-lock.md`](desk-lock.md) | `#deskLockScreen`, `#deskLockBtn`, `deskLockNow`, `deskLockArm`, `DESK_UNLOCK_MS` (S60) |
 | The panel strip | [`panel-strip.md`](panel-strip.md) | `#panelStrip`, `wirePanelStrip`, `stripUpdate`, `STRIP_PANELS` (S87) |
 | `desk-layers` and `desk-options` | [`layers-and-options-feeds.md`](layers-and-options-feeds.md) | `supabase/functions/desk-layers`, `supabase/functions/desk-options`, their deploy records |

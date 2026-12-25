@@ -23,7 +23,7 @@ const J_ = (x) => JSON.parse(JSON.stringify(x));   /* arrays made inside the pag
 test('the letter maxima add up to 100 a side, and the table is frozen', () => {
   const d = load();
   const R = d.LAYERS_RULES;
-  assert.equal(R.version, 'v29');
+  assert.equal(R.version, 'v30');
   assert.equal(Object.values(R.max).reduce((a, b) => a + b, 0), 100);
   assert.ok(Object.isFrozen(R));
   assert.deepEqual([...d.LAYERS_LETTERS].join(''), 'ABCDEFGHIJK');
@@ -51,7 +51,7 @@ test('no hold-back (ruling I, 2026-12-09): the verdict is the lean itself whatev
 test('horizon rules: the letter split sums to 100 per horizon, G/H/K are zero at 1W and 1M, the layer weights sum to 100', () => {
   const d = load();
   const H = d.LAYERS_RULES.horizons;
-  assert.equal(d.LAYERS_RULES.version, 'v29');
+  assert.equal(d.LAYERS_RULES.version, 'v30');
   assert.deepEqual(J_(H.order), ['w1', 'm1', 'm3', 'm6']);
   assert.deepEqual(J_(H.sessions), { w1: 5, m1: 21, m3: 63, m6: 126 });
   for (const h of H.order) {
@@ -172,7 +172,7 @@ test('layersTierMeasure counts cases, hits and excess over SPY per horizon and t
   const d = load();
   const inp = d.buildDemoLayersInput(new d.Date());
   const m = d.layersTierMeasure(inp, d.LAYERS_RULES, { stride: 60 });
-  assert.equal(m.version, 'v29'); assert.equal(m.stride, 60);
+  assert.equal(m.version, 'v30'); assert.equal(m.stride, 60);
   assert.ok(m.cuts >= 3 && m.from === inp.market.spy.t[120] && m.to < '2026-11-13', JSON.stringify([m.cuts, m.from, m.to]));
   for (const h of ['w1', 'm1', 'm3', 'm6']) {
     const cells = m.per[h], total = [-2, -1, 0, 1, 2].reduce((s, t) => s + cells[t].n, 0);
@@ -1152,7 +1152,7 @@ test('LAYERS_RULES.horizons.options: shadow is on, every horizon\'s split sums t
   assert.deepEqual(J_(O.split.m6), J_(O.split.m3));
   assert.deepEqual(J_(O.max), { flow: 4, unusual: 3, skew: 3 });
   assert.deepEqual([H.layers.w1.options, H.layers.m1.options, H.layers.m3.options, H.layers.m6.options], [30, 20, 10, 5]);
-  assert.equal(d.LAYERS_RULES.version, 'v29');
+  assert.equal(d.LAYERS_RULES.version, 'v30');
 });
 
 test('layersOptionsRows: Flow against the stock\'s own average, the level alone while it has none, a thin day not read', () => {
@@ -1440,7 +1440,11 @@ test('the rule\'s numbers are the ruled ones (rulings P, R and S): funds, the ga
 // ── the account limits (owner ruling S, 2026-12-25; rules v29) ────────────────
 test('the account limits are the ruled ones (ruling S), add up to their ceiling, and their record is frozen', () => {
   const d = load(), M = d.LAYERS_RULES.limits, REC = d.LAYERS_LIMITS_RECORD;
-  assert.deepEqual(J_(M), { drop: 15, index: 30, indexHalf: 0.5, indexKeep: 21, indexStop: 7, indexBack: 10, stocks: { n: 3, each: 5, stop: 5, clock: 21 }, call: 0.5, cap: 50 });
+  const { watch, ...ruled } = J_(M);
+  assert.deepEqual(ruled, { drop: 15, index: 30, indexHalf: 0.5, indexKeep: 21, indexStop: 7, indexBack: 10, stocks: { n: 3, each: 5, stop: 5, clock: 21 }, call: 0.5, cap: 50 });
+  /* how a held position is read against them (ruling T, rules v30): near a stop inside it, the most he accepts at or past it */
+  assert.deepEqual(watch, { near: 2, nearLine: 10, most: 7, indexFunds: ['SPY', 'VOO', 'IVV'] });
+  assert.ok(watch.near < M.stocks.stop && watch.near < M.indexStop && watch.most >= M.stocks.stop && watch.nearLine < d.LAYERS_RULES.optionsPlan.optLine * 100);
   /* the ceiling is the index limit plus the stock allowance, rounded up over the two calls: 30 + 3 × 5 + 2 × 0.5 = 46 */
   const sum = M.index + M.stocks.n * M.stocks.each + d.LAYERS_RULES.optionsPlan.funds.length * M.call;
   assert.equal(sum, 46); assert.ok(sum <= M.cap && M.cap <= 100);

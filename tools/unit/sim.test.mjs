@@ -430,3 +430,137 @@ test('simLineStatus: once a part is sold at the target, the rest is sold if the 
   const old = d.simLineStatus(v2, { openedDay: O, today: '2026-12-31', und: { price: 108, series: und }, opt: { price: 9 }, partDay: '2026-12-30' });
   assert.equal(old.floor, null); assert.equal(old.hit, null);
 });
+
+// ── held positions against the account limits (owner 2026-12-25: "alerts and red boxes around the position"; rules v30) ──
+// Every position here is invented: no real holding enters a fixture.
+const ACCT = (positions, nav = 100000, key = '1') => ({ key, label: 'Acct ' + key, nav, positions });
+const POS = (sym, qty, mkt, unrl, dayPct = null) => ({ sym, qty, mkt, dayPct, unrl });
+
+test('simRealRows: every account\'s positions with their cost (value less the unrealized result); unreadable rows are left out', () => {
+  const d = load();
+  const rows = J_(d.simRealRows([ACCT([POS('ZZQA', 100, 9300, -700, -1.2), POS('SPY   270115C00700000', 2, 1900, 1000), POS('!!', 5, 10, 1), POS('ZZQB', 0, 0, 0)]),
+    ACCT([POS('ZZQA', -10, -500, 50)], 50000, '2'), null, { key: '3' }]));
+  assert.deepEqual(rows.map(r => [r.id, r.kind, r.under, r.qty, r.mult, r.mkt, r.basis, r.dayPct]), [
+    ['real:1:ZZQA', 'stock', 'ZZQA', 100, 1, 9300, 10000, -1.2],
+    ['real:1:SPY270115C00700000', 'option', 'SPY', 2, 100, 1900, 900, null],
+    ['real:2:ZZQA', 'stock', 'ZZQA', -10, 1, -500, -550, null]]);
+  assert.equal(d.simRealRows([ACCT([{ sym: 'ZZQA', qty: 1, mkt: null, unrl: null }])])[0].basis, null, 'no value, no cost: never a made-up 0');
+  assert.deepEqual(J_(d.simRealRows(null)), []);
+});
+
+test('simRealNow: the price read moves the value and the result; with none the snapshot stands and says so', () => {
+  const d = load();
+  const [st, op, sh] = d.simRealRows([ACCT([POS('ZZQA', 100, 9300, -700), POS('SPY270115C00700000', 2, 1900, 1000), POS('ZZQS', -10, -500, 50)])]);
+  assert.deepEqual(J_(d.simRealNow(st, { price: 94, prev: 95 })), { live: true, price: 94, value: 9400, pnl: -600, pct: -6, day: -100, dayPct: (94 / 95 - 1) * 100 });
+  assert.deepEqual(J_(d.simRealNow(st, null)), { live: false, price: null, value: 9300, pnl: -700, pct: -7, day: null, dayPct: null });
+  assert.deepEqual(J_(d.simRealNow(st, { err: 'no price' })), J_(d.simRealNow(st, null)), 'a failed read is the snapshot, never a 0');
+  const o = d.simRealNow(op, { price: 4.5, prev: 9 });
+  assert.equal(o.value, 900); assert.equal(o.pnl, 0); assert.equal(o.pct, 0);   /* 2 contracts × 100 × 4.50 against 900 paid */
+  const s = d.simRealNow(sh, { price: 60, prev: 50 });
+  assert.equal(s.value, -600); assert.equal(s.pnl, -50); assert.ok(Math.abs(s.pct - (-50 / 550 * 100)) < 1e-6);   /* a short loses as the price rises */
+  assert.ok(s.dayPct < 0, 'and its day is a loss on an up day');
+});
+
+test('simRealNav: the snapshots\' value moved by what the priced positions moved; null with no value at all', () => {
+  const d = load();
+  const accts = [ACCT([POS('ZZQA', 100, 9300, -700)]), ACCT([POS('ZZQB', 10, 1000, 0)], 50000, '2')];
+  const rows = d.simRealRows(accts);
+  const nows = [{ row: rows[0], now: d.simRealNow(rows[0], { price: 90 }) }, { row: rows[1], now: d.simRealNow(rows[1], null) }];
+  assert.equal(d.simRealNav(accts, nows), 150000 - 300);
+  assert.equal(d.simRealNav([{ key: '1', positions: [] }], []), null);
+});
+
+test('simLimitCheck: a stock against its 5% stop and its 5% size; the index fund against 7% and 30%', () => {
+  const d = load();
+  const ck = (pos, q, nav = 100000) => { const [r] = d.simRealRows([ACCT([pos], nav)]); return J_(d.simLimitCheck(r, d.simRealNow(r, q), nav)); };
+  const states = c => c.lines.map(l => l.k + ':' + l.state);
+  /* 100 shares bought at 100 */
+  let c = ck(POS('ZZQA', 100, 9600, -400));                       /* down 4.0%: 1.0 point above the stop */
+  assert.equal(c.group, 'stock'); assert.equal(c.state, 'over'); assert.deepEqual(states(c), ['exit:near', 'size:over']);   /* 9.6% of the account */
+  assert.equal(c.lines[0].text, 'Near its stop: 1.0 points above the 5% stop');
+  assert.equal(c.lines[1].text, '9.6% of the account: over the 5% a position');
+  c = ck(POS('ZZQA', 100, 9600, -400), null, 1000000);
+  assert.equal(c.state, 'near'); assert.deepEqual(states(c), ['exit:near']);
+  c = ck(POS('ZZQA', 100, 9600, -400), { price: 95 }, 1000000);    /* the price read: exactly 5.0% under cost is the stop */
+  assert.equal(c.state, 'stop'); assert.equal(c.lines[0].text, 'Past its 5% stop: down 5.0% from cost: sell');
+  c = ck(POS('ZZQA', 100, 9600, -400), { price: 92.9 }, 1000000);
+  assert.equal(c.lines[0].text, 'Past its 5% stop: down 7.1% from cost, past the 7% you accept at most: sell');
+  c = ck(POS('ZZQA', 100, 9600, -400), { price: 97.1 }, 1000000);  /* 2.1 points above: holds */
+  assert.equal(c.state, 'holds'); assert.equal(c.lines[0].text, 'Holds: 2.1 points above its 5% stop');
+  /* the index fund: 7% under cost, 30% of the account */
+  c = ck(POS('SPY', 100, 9400, -600), null, 1000000);
+  assert.equal(c.group, 'index'); assert.equal(c.state, 'near'); assert.equal(c.lines[0].text, 'Near its stop: 1.0 points above the 7% stop');
+  c = ck(POS('VOO', 100, 9300, -700), null, 20000);
+  assert.deepEqual(states(c), ['exit:stop', 'size:over']); assert.equal(c.lines[1].text, '47% of the account: over the 30% index limit');
+  assert.equal(c.lines[0].text, 'Past its 7% stop: down 7.0% from cost: sell');
+  c = ck(POS('IVV', 100, 9600, -400), null, 40000);
+  assert.equal(c.state, 'holds'); assert.deepEqual(states(c), ['exit:holds']);   /* 3.0 points above the stop; 24% is inside 30% */
+  /* a short, and a row with no cost */
+  c = ck(POS('ZZQS', -10, -500, 50), null, 1000000);
+  assert.equal(c.state, 'outside'); assert.deepEqual(states(c), ['exit:holds', 'outside:outside']);
+  c = ck({ sym: 'ZZQN', qty: 5, mkt: 500, unrl: null }, null, 1000000);
+  assert.equal(c.state, 'unread'); assert.equal(c.lines[0].text, 'Its exit is not read: the snapshot gives no cost for it');
+});
+
+test('simLimitCheck: a call against its line, its target and its stake; a put, a short call and a call on a single stock are outside the rules', () => {
+  const d = load();
+  const ck = (pos, q, nav = 1000000) => { const [r] = d.simRealRows([ACCT([pos], nav)]); return J_(d.simLimitCheck(r, d.simRealNow(r, q), nav)); };
+  const states = c => c.lines.map(l => l.k + ':' + l.state);
+  const SPYC = 'SPY   270115C00700000';   /* IBKR's padded form; 1 contract bought at 10.00 = 1,000 */
+  let c = ck(POS(SPYC, 1, 1000, 0), { price: 5 });
+  assert.equal(c.group, 'option'); assert.equal(c.state, 'stop'); assert.equal(c.lines[0].text, 'At its line: the option is down 50% from cost, the line is 50%: sell');
+  c = ck(POS(SPYC, 1, 1000, 0), { price: 5.9 });
+  assert.equal(c.state, 'near'); assert.equal(c.lines[0].text, 'Near its line: down 41% from cost, 9 points above the 50% line');
+  c = ck(POS(SPYC, 1, 1000, 0), { price: 6.1 });
+  assert.equal(c.state, 'holds');
+  c = ck(POS(SPYC, 1, 1000, 0), { price: 20 });
+  assert.equal(c.state, 'target'); assert.equal(c.lines[0].text, 'Target reached: the option is up 100% from cost: sell a quarter, then more or hold by your own call');
+  c = ck(POS(SPYC, 1, 1000, 0), { price: 19.9 });
+  assert.equal(c.state, 'holds');
+  c = ck(POS(SPYC, 1, 1000, 0), { price: 9 }, 100000);     /* paid 1,000 of 100,000 = 1%: over the 0.5% a call, whatever it is worth now */
+  assert.deepEqual(states(c), ['exit:holds', 'size:over']); assert.equal(c.lines[1].text, 'Stake 1% of the account: over the 0.5% a call');
+  c = ck(POS(SPYC, 1, 1000, 0), { price: 9 }, 200000);
+  assert.deepEqual(states(c), ['exit:holds'], 'exactly 0.5% is inside');
+  c = ck(POS('QQQ270115P00500000', 1, 1000, 0), { price: 20 });
+  assert.deepEqual(states(c), ['exit:holds', 'outside:outside'], 'a put has a line but no target');
+  assert.equal(c.lines[1].text, 'A put: your options rules buy calls only');
+  c = ck(POS(SPYC, -1, -1000, 0), { price: 12 });
+  assert.equal(c.state, 'outside'); assert.deepEqual(states(c), ['outside:outside']); assert.equal(c.lines[0].text, 'A call sold short: your options rules buy calls only');
+  c = ck(POS('ZZQA270115C00050000', 1, 1000, 0), { price: 9 });
+  assert.equal(c.lines[1].text, 'A call on a single stock: your rules keep these as paper trades');
+});
+
+test('simLimitAccount: the ceiling, the number of single stocks, the index against its limit and the weather', () => {
+  const d = load();
+  const run = (positions, nav, light) => {
+    const accts = [ACCT(positions, nav)], rows = d.simRealRows(accts);
+    const checked = rows.map(row => { const now = d.simRealNow(row, null); return { row, now, check: d.simLimitCheck(row, now, nav) }; });
+    return J_(d.simLimitAccount(checked, nav, light));
+  };
+  const four = [POS('ZZQA', 100, 10000, 0), POS('ZZQB', 100, 10000, 0), POS('ZZQC', 100, 10000, 0), POS('ZZQD', 100, 10000, -600), POS('SPY', 10, 11000, 0), POS('SPY270115C00700000', 1, 500, 0)];
+  let a = run(four, 100000, { state: 'ordinary' });
+  assert.equal(a.invested, 51.5); assert.equal(a.nStocks, 4); assert.equal(a.index, 11);
+  assert.deepEqual(a.lines.map(l => [l.k, l.state, l.text]), [
+    ['cap', 'over', 'Invested 52%: over your 50% ceiling'],
+    ['stocks', 'over', '4 single stocks: your limit is 3'],
+    ['index', 'holds', 'Index 11%, limit 30% · ordinary weather: today\'s size 15%']]);
+  assert.deepEqual(a.counts, { stop: 1, over: 3, near: 0, target: 0, outside: 0, holds: 2, unread: 0 });
+  a = run(four.slice(0, 3).concat([POS('SPY', 10, 11000, 0), POS('SPY270115C00700000', 1, 500, 0)]), 100000, { state: 'greed' });
+  assert.deepEqual(a.lines.map(l => [l.k, l.state, l.text]), [
+    ['cap', 'holds', 'Invested 42%, ceiling 50%'],
+    ['stocks', 'holds', '3 single stocks, limit 3'],
+    ['index', 'holds', 'Index 11%, limit 30% · greed weather: add nothing new'],
+    ['calls', 'holds', 'Greed weather: no new call']]);
+  a = run([POS('VOO', 10, 31000, 0)], 100000, { state: 'fear' });
+  assert.deepEqual(a.lines.map(l => [l.k, l.state, l.text]), [
+    ['cap', 'holds', 'Invested 31%, ceiling 50%'], ['stocks', 'holds', '0 single stocks, limit 3'],
+    ['index', 'over', 'Index 31%: over the 30% limit · fear weather: up to the full 30%, in parts']]);
+  a = run([POS('ZZQA', 100, 10000, 0)], 100000, null);
+  assert.equal(a.lines[2].text, 'Index 0%, limit 30% · no weather read');
+  assert.equal(a.lines[1].text, '1 single stock, limit 3');
+  a = run([POS('ZZQA', 100, 10000, 0)], null, null);
+  assert.deepEqual(a.lines.map(l => [l.k, l.state]), [['cap', 'unread'], ['stocks', 'holds']], 'no account value: the shares are not read, never made up');
+  /* a short counts by its size toward the ceiling, and is no single-stock position */
+  a = run([POS('ZZQS', -100, -30000, 0), POS('ZZQA', 100, 30000, 0)], 100000, null);
+  assert.equal(a.invested, 60); assert.equal(a.nStocks, 1);
+});

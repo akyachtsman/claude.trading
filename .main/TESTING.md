@@ -138,3 +138,4 @@ Full record: `docs/testing/sandboxed-local-runs.md`.
 | S86 | Trading signals |
 | S87 | The panel strip; panels start beside Markets and News; heatmap read only when open |
 | S88 | An Economy chart opens big: crosshair, zoom, its own span; closing leaves the panel as it was |
+| S89 | Real positions beside the simulated trades: REAL or SIM, boxed and flagged past a limit, re-read on the poll |

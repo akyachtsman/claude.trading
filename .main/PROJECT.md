@@ -53,6 +53,11 @@ Full list and the rules around each: [SECURITY.md](SECURITY.md).
   of 5%, 0.5% a call on SPY and QQQ, never more than 50% invested, each with its exit. The owner ruled the worst
   drop (about 15%) and its split; the ceiling, the 7% index stop, the 21-session wait after a call sold at its line
   and the 3% gap for a stock's call were decided on his go-ahead and wait on his review (rules file, ruling S).
+- The Trades panel reads the real positions of IBKR's import against those limits (ruling T, rules v30, 2026-12-25).
+  Decided to build it and waiting on his review: every account read together, SPY/VOO/IVV as the index and every
+  other holding as a single stock, "near" at 2 points from a stop. Not read, for want of data in the import: purchase
+  dates (the 21-session clocks) and closed real trades; adding them changes `desk-ibkr-sync` and its table, which
+  needs his approval.
 - `NYSE_HOLIDAYS` (and `BOND_ONLY_HOLIDAYS`) end in 2027: extend before 2028.
 - The IBKR Flex token expires about 2027-12-24 (renewed 2026-12-24 for 1 year): renew in Client Portal, then update the `IBKR_FLEX_TOKEN` secret and `IBKR_TOKEN_EXPIRES` in `scripts/config.js`.
 - The options lean runs in shadow until a 30-session record (~2027-01-22; 500 cases and 52% a side)
