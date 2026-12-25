@@ -429,7 +429,9 @@
   .area-layers { min-width: 0; margin-block: 0.5in; margin-inline: calc(0.5in - var(--space-4)); }
   /* Since 2026-11-15 the Layers panel (the Strategies Chart) shares ONE row with the Simulated trades panel: the row
      carries the inset, the panels inside it carry none. */
-  .ly-row { min-width: 0; margin-block: 0.5in; margin-inline: calc(0.5in - var(--space-4)); }
+  /* The top margin carries one extra --space-4: an empty row that sat above this one until 2026-12-25 kept the top
+     band's bottom margin from collapsing into it, and removing that row must not move the page. */
+  .ly-row { min-width: 0; margin-block: calc(0.5in + var(--space-4)) 0.5in; margin-inline: calc(0.5in - var(--space-4)); }
   .ly-row > .area-layers { margin: 0; }
 
   /* ── Accounts: the LAST block on the page, cards side by side ──────────────
