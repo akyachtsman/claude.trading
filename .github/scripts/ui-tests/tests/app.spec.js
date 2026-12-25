@@ -14030,7 +14030,7 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   await expect(lbox.locator('tr').filter({ hasText: /^Option target/ })).toHaveText(new RegExp('^Option target\\s*' + dbl.replace('.', '\\.') + ' \\(double the '));
   await expect(lbox.locator('tr').filter({ hasText: /^Stock target/ })).toContainText(up10 + ' (10% over ' + oSym + ' at ');
   await expect(lbox.locator('tr').filter({ hasText: /^At the target/ })).toContainText('Sell a quarter at whichever target comes first, then more or hold by your own call.');
-  await expect(lbox.locator('tr').filter({ hasText: /^At the target/ }), 'a part sale cannot be recorded yet, and the box says so').toContainText('A simulated trade closes whole');
+  await expect(lbox.locator('tr').filter({ hasText: /^At the target/ }), 'where the part is sold, or that one contract has none').toContainText(/Sell part of it below: the rest stays open\.|One contract cannot be sold in parts\./);
   await page.keyboard.press('Escape');
   await expect(page.locator('#simDetailBackdrop')).toBeHidden();
   // the stock at its line: the row says so, in the accent and not the loss ink
@@ -14076,6 +14076,18 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   await lineRow.click();
   await expect(page.locator('#simDetailBody .sim-linebox')).toHaveAttribute('data-state', 'target');
   await expect(page.locator('#simDetailBody .sim-linebox .sim-linenow')).toContainText('Sell a quarter, then more or hold by your own call');
+  // at its target with nothing sold yet, "Sell how many" starts at the rule's quarter (desk_030); all of it closes the trade
+  const tq = await page.evaluate(({ sym }) => { const t = simTrades.find(x => x.sym === sym && x.snap && x.snap.line && !x.closedAt); return { qty: t.qty, part: simPartQty(t.qty, t.snap.line.part) }; }, { sym: kept.sym });
+  if (tq.part) {
+    await expect(page.locator('#simExitQty')).toHaveValue(String(tq.part));
+    await expect(page.locator('#simCloseBtn')).toHaveText('Sell ' + tq.part + ' of ' + tq.qty);
+    await expect(page.locator('#simPartHint')).toContainText('A quarter of ' + tq.qty + ' is ' + tq.part + '.');
+    await page.locator('#simExitQty').fill(String(tq.qty));
+    await expect(page.locator('#simCloseBtn')).toHaveText('Close trade');
+  } else {
+    await expect(page.locator('#simExitQty'), 'one contract cannot be sold in parts').toHaveCount(0);
+    await expect(lbox.locator('tr').filter({ hasText: /^At the target/ })).toContainText('One contract cannot be sold in parts.');
+  }
   await page.keyboard.press('Escape');
   await expect(page.locator('#simDetailBackdrop')).toBeHidden();
   // the option at double the price paid reaches it too, when the stock has not
@@ -14105,6 +14117,45 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   await expect(page.locator('#simList .sim-row').filter({ hasText: oSym }).filter({ hasText: /Call/ }).locator('.sim-linel')).toHaveText('Closed on day 0 of 21, inside its line and its clock');
   await page.locator('#simTabs [data-tab="open"]').click();
   await page.locator('#layersKind [data-kind="stocks"]').click();
+
+  // Part sales (desk_030, owner 2026-12-25): "Sell how many" starts at all of it; fewer sells a PART, which becomes a
+  // closed trade of its own with the trade's entry and opening time, while the rest stays open.
+  await page.locator('#simTabs [data-tab="open"]').click();
+  const psale = await page.evaluate(() => { const t = simTrades.find(x => !x.closedAt && x.partOf == null && Number.isInteger(x.qty) && x.qty >= 8 && simParsed(x).kind === 'stock'); return t ? { id: t.id, qty: t.qty } : null; });
+  expect(psale, 'the demo holds an open stock trade to sell part of').not.toBeNull();
+  const psRest = page.locator(`#simList .sim-row[data-id="${psale.id}"]`);
+  await psRest.click();
+  const psQty = page.locator('#simExitQty'), psBtn = page.locator('#simCloseBtn');
+  await expect(psQty, 'all of it unless said otherwise').toHaveValue(String(psale.qty));
+  await expect(psBtn).toHaveText('Close trade');
+  await expect(page.locator('#simPartHint')).toHaveText('Fewer than all ' + psale.qty + ' sells a part: it becomes a closed trade of its own and the rest stays open.');
+  await psQty.fill('0');
+  await psBtn.click();
+  await expect(page.locator('#simDetailErr')).toHaveText('Sell a whole number from 1 to ' + psale.qty + '.');
+  await expect(page.locator('#simDetailBackdrop'), 'nothing was sold').toBeVisible();
+  await psQty.fill('3');
+  await expect(psBtn).toHaveText('Sell 3 of ' + psale.qty);
+  await psBtn.click();
+  await expect(page.locator('#simDetailBackdrop')).toBeHidden();
+  const psSplit = await page.evaluate(id => { const t = simTrades.find(x => x.id === id), parts = simTrades.filter(x => x.partOf === id);
+    return { qty: t.qty, open: !t.closedAt, parts: parts.map(x => ({ qty: x.qty, closed: !!x.closedAt, entry: x.entry === t.entry, opened: x.openedAt === t.openedAt, exit: x.exit > 0, own: x.id !== id })) }; }, psale.id);
+  expect(psSplit, 'the trade keeps the rest; the part is a closed trade of its own').toEqual({ qty: psale.qty - 3, open: true, parts: [{ qty: 3, closed: true, entry: true, opened: true, exit: true, own: true }] });
+  await expect(psRest.locator('.sim-side'), 'what is left, and how many were sold out of it').toHaveText(new RegExp('^(BUY|SELL) ' + (psale.qty - 3) + ' · 3 sold$'));
+  await psRest.click();
+  await expect(page.locator('#simDetailBody')).toContainText('3 shares in 1 sale, each on the Closed tab');
+  await expect(psQty, 'what is left').toHaveValue(String(psale.qty - 3));
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#simDetailBackdrop')).toBeHidden();
+  await page.locator('#simTabs [data-tab="closed"]').click();
+  const psPart = page.locator('#simList .sim-row').filter({ has: page.locator('.sim-side', { hasText: /· part$/ }) });
+  await expect(psPart).toHaveCount(1);
+  await expect(psPart.locator('.sim-side')).toHaveText(/^(BUY|SELL) 3 · part$/);
+  await psPart.click();
+  await expect(page.locator('#simDetailBody')).toContainText('Sold out of a larger trade; the rest of it is its own row.');
+  await expect(psQty, 'a closed part has nothing left to sell').toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#simDetailBackdrop')).toBeHidden();
+  await page.locator('#simTabs [data-tab="open"]').click();
 
   // the demo's made-up trades never outlive the mode they were made for: this page forced live (the way S68 and
   // others do) drops them and prices nothing through the real quote feed (WebKit raised six CORS page errors when
@@ -14214,6 +14265,11 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
       if (fn === 'desk_sim_list') return ok(listOk ? { ok: true, trades: simRows } : { ok: false });
       if (fn === 'desk_sim_open') { simRows = [...simRows, { ...ROW, id: 8, sym: body.p_sym, side: body.p_side, qty: body.p_qty, entry: body.p_entry, snap: body.p_snap }]; return ok({ ok: true, id: 8 }); }
       if (fn === 'desk_sim_close') { simRows = simRows.map(t => (t.id === body.p_id ? { ...t, closed_at: '2026-11-14T15:00:00+00:00', exit: body.p_exit } : t)); return ok({ ok: true }); }
+      if (fn === 'desk_sim_close_part') {   // desk_030: the part is a new closed row pointing at its trade, which keeps the rest
+        const t = simRows.find(x => x.id === body.p_id);
+        simRows = [...simRows.map(x => (x.id === body.p_id ? { ...x, qty: x.qty - body.p_qty } : x)), { ...t, id: 9, qty: body.p_qty, closed_at: '2026-11-14T15:00:00+00:00', exit: body.p_exit, exit_snap: body.p_exit_snap, part_of: t.id }];
+        return ok({ ok: true, id: 9 });
+      }
       if (fn === 'desk_sim_remove') { simRows = simRows.filter(t => t.id !== body.p_id); return ok({ ok: true }); }
       return ok({ ok: false });
     });
@@ -14247,6 +14303,17 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   expect(doors[0].body).toEqual({ pin: 'stub-pin', p_sym: 'ZZQB', p_side: 'sell', p_qty: 3, p_mult: 1, p_entry: 42.5, p_note: 'n', p_snap: { buy: 40 } });
   await live.evaluate(() => renderSim());
   await expect(live.locator('#simList .sim-row')).toHaveCount(2);
+
+  // a part sale goes through its own door with the exact argument names desk_030 declares, then reads the list again:
+  // the trade keeps the rest, and the part comes back as a closed row that names it
+  doors.length = 0;
+  expect(await live.evaluate(() => simClosePart('7', 4, 60, { buy: 66 }).then(o => o.ok))).toBe(true);
+  expect(doors.map(d => d.fn)).toEqual(['desk_sim_close_part', 'desk_sim_list']);
+  expect(doors[0].body).toEqual({ pin: 'stub-pin', p_id: 7, p_qty: 4, p_exit: 60, p_exit_snap: { buy: 66 } });
+  expect(await live.evaluate(() => simTrades.filter(t => t.sym === 'ZZQA').map(t => ({ id: t.id, qty: t.qty, exit: t.exit, partOf: t.partOf, closed: !!t.closedAt }))))
+    .toEqual([{ id: '7', qty: 6, exit: null, partOf: null, closed: false }, { id: '9', qty: 4, exit: 60, partOf: '7', closed: true }]);
+  expect(await live.evaluate(() => simPartsOf(simTrades.find(t => t.id === '7')))).toEqual({ sold: 4, n: 1 });
+  expect(await live.evaluate(() => simRemoveTrade('9').then(o => o.ok)), 'a part is removed like any trade').toBe(true);
 
   doors.length = 0;
   expect(await live.evaluate(() => simCloseTrade('7', 55, { buy: 70 }).then(o => o.ok))).toBe(true);
