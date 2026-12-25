@@ -10841,14 +10841,15 @@ function econCrudeIntradayChart(chart, r, missing) {
    panel's span, so closing it leaves the dashboard as it was. The data is the panel's own — the rows, CNBC's bars, the futures' bars —
    and only a desk-econ span the panel is not showing is asked for (econBigLoad). Real data or nothing, as everywhere. */
 const ECON_BIG_MIN = 4;   /* the fewest points a zoom may leave */
-/* got: span → { at, out } (out null = that request failed); win: the zoom's first and last point key; cur: the key of the point being read;
+/* got: span → { at, out, okAt, failed }: the last attempt, the last GOOD reply and when it landed, and whether the last attempt failed;
+   busy: the spans being asked for, a new object at each opening (econBigLoad); win: the zoom's first and last point key; cur: the key of the point being read;
    drag: the index a mouse drag began at; sig: what is drawn, so a poll that changes nothing leaves the crosshair alone */
-const econBig = { id: '', tf: '', got: {}, busy: '', win: null, cur: null, drag: null, sig: '', pts: [], row: null, bars: false };
+const econBig = { id: '', tf: '', got: {}, busy: {}, win: null, cur: null, drag: null, sig: '', pts: [], row: null, bars: false };
 const econBigEl = id => document.getElementById('econBig' + id);
 const econHasBars = id => Object.hasOwn(ECON_LIVE, id) || Object.hasOwn(ECON_CRUDE, id);
 
 function openEconBig(id, opener) {
-  Object.assign(econBig, { id, tf: econTf === '1d' && !econHasBars(id) ? econRange : econTf, got: {}, busy: '', win: null, cur: null, drag: null, sig: '' });
+  Object.assign(econBig, { id, tf: econTf === '1d' && !econHasBars(id) ? econRange : econTf, got: {}, busy: {}, win: null, cur: null, drag: null, sig: '' });
   econBigChrome();
   openModal(econBigEl('Backdrop'), { initialFocus: econBigEl('CloseBtn'), restoreFocusTo: opener, onDismiss: closeEconBig });
   econBigSync();   /* after it opens: the chart is laid out from its real box */
@@ -10893,40 +10894,53 @@ function econBigLoad() {
   const { id, tf } = econBig, view = econBarsView(tf);
   if (view && Object.hasOwn(ECON_LIVE, id) && tf !== econTf && Date.now() - view.store.at > ECON_LIVE_FAST_S * 1000) econBarsFetch(false, tf).catch(() => {});
   if (tf === '1d' || Object.hasOwn(ECON_CRUDE, id) || (econState.shown && econState.shown.range === tf)) return;
-  const g = econBig.got[tf];
-  if (econBig.busy === tf || (g && Date.now() - g.at < (g.out ? econState.refreshSec : ECON_RETRY_S) * 1000)) return;
-  econBig.busy = tf;
+  const g = econBig.got[tf], busy = econBig.busy;
+  /* one request per span at a time, however the spans are switched meanwhile */
+  if (busy[tf] || (g && Date.now() - g.at < (g.failed ? ECON_RETRY_S : econState.refreshSec) * 1000)) return;
+  busy[tf] = true;
   deskEcon(tf).catch(() => null).then(out => {
-    if (econBig.busy === tf) econBig.busy = '';
-    if (econBig.id !== id) return;
-    const ok = out && Array.isArray(out.rows) && (!out.range || out.range === tf);
-    econBig.got[tf] = { at: Date.now(), out: ok ? out : g ? g.out : null };   /* a failed refresh keeps the last good reply */
+    if (econBig.id !== id || econBig.busy !== busy) return;   /* closed, or closed and opened again: this answers an earlier window */
+    delete busy[tf];
+    const now = Date.now(), ok = out && Array.isArray(out.rows) && (!out.range || out.range === tf);
+    econBig.got[tf] = ok ? { at: now, out, okAt: now, failed: false } : { out: null, okAt: 0, ...g, at: now, failed: true };   /* a failed refresh keeps the last good reply, and says so */
     renderAfterFetch(econBigSync);
   });
+}
+/* Why the readings on screen are not a fresh reply, or ''. */
+function econBigAged(row) {
+  const own = econState.shown && econState.shown.range === econBig.tf, g = own ? { failed: econState.failed, okAt: econState.landedAt } : econBig.got[econBig.tf];
+  if (g && g.failed) return 'The last refresh failed; these readings were fetched ' + fmtShortDate(ptDateKey(new Date(g.okAt))) + ', ' + fmtClockBare(new Date(g.okAt).toISOString()) + ' PT.';
+  return row.status === 'stale' ? 'The source could not be refreshed; these are its last good readings.' : '';
 }
 /* { row, pts, bars, note, why }: what the window's span has to draw. `why` is the sentence shown when that is nothing. */
 function econBigData() {
   const { id, tf } = econBig, now = Date.now(), demo = DESK.mode === 'demo', fut = Object.hasOwn(ECON_CRUDE, id);
   const clean = pts => (Array.isArray(pts) ? pts : []).filter(p => Array.isArray(p) && Number.isFinite(fmtToNum(p[1])));
-  let note = '';
+  let note = '', aged = '';
+  /* a futures row that has aged out (econCrudeRows) takes its chart with it, on every span */
+  const held = fut && !demo ? econCrudeRows(now, tf).find(r => r.id === id) : null;
+  if (fut && !demo && (!held || held.status === 'missing')) return { pts: [], why: held ? 'No chart: ' + held.why + '.' : 'Loading…' };
   if (tf === '1d' || (tf === '1w' && econHasBars(id))) {
-    const wk = tf === '1w', held = econCrude.m[id] || {};
-    const e = !fut ? econBarsFor(id, tf) : { pts: demo ? buildDemoCrudeBars(id, now, wk) : (wk ? held.week : held.pts) || [], detail: 'the quote feed sent no intraday prices' };
+    const wk = tf === '1w', m = econCrude.m[id] || {};
+    const e = !fut ? econBarsFor(id, tf) : demo ? { pts: buildDemoCrudeBars(id, now, wk) }
+      : { pts: (wk ? m.week : m.pts) || [], why: m.why, detail: m.why ? m.detail : 'the quote feed sent no intraday prices' };
     if (e && e.pts.length >= 2) return { pts: e.pts, bars: true, note: e.why ? 'The last refresh failed (' + e.detail + '); these are the last good prices.' : '' };
     if (!wk) return { pts: [], why: e ? 'No 1-day chart: ' + e.detail + '.' : 'Loading…' };
     note = e ? 'Daily closes: the 5-day prices are unavailable (' + e.detail + ').' : 'Daily closes while the 5-day prices load.';
   }
   let row = null;
-  if (fut && !demo) row = econCrudeRows(now, tf).find(r => r.id === id);
-  else {
+  if (held) {
+    row = held;
+    if (row.crude.histWhy) aged = row.crude.histWhy[0].toUpperCase() + row.crude.histWhy.slice(1) + '.';
+  } else {
     const p = econBigPayload(), r = p && p.rows.find(x => x.id === id);
     if (!p) return { pts: [], why: econBig.got[tf] ? 'This span is unavailable right now. Trying again shortly.' : 'Loading…' };
-    if (r) row = econLiveRow(r, now);
+    if (r) { row = econLiveRow(r, now); if (!demo) aged = econBigAged(r); }
   }
   const pts = clean(row && row.points);
-  if (pts.length < 2) return { pts: [], why: 'There are no readings to draw for this span.' };
+  if (pts.length < 2) return { pts: [], why: aged && held ? aged : 'There are no readings to draw for this span.' };
   if (row.pointsNote) note = 'Shows ' + String(row.pointsNote).replace(' - ', ', ') + '.';
-  return { pts, bars: false, note };
+  return { pts, bars: false, note: [note, aged].filter(Boolean).join(' ') };
 }
 /* One reading's date, in full: a bar carries its Pacific clock, a monthly reading names its month. */
 function econBigWhen(key) {

@@ -719,8 +719,10 @@ width); **S56** guards the live 10Y.
   - It draws with the row's own `econPlot` (`big`: more tick labels, a finer path); header figures are clones of the row's.
   - `econBig` holds the window's OWN span and zoom. It never writes `econTf`, `econRange` or `econ_tf_v1`.
   - Data: `econBigData`. The panel's payload when it shows the same span, else `econBigLoad` asks `desk-econ` for
-    that span (kept for `refreshInSec`, a failure retried after `ECON_RETRY_S`); bars through `econBarsFetch(force, tf)`,
-    futures through `econCrudeRows(now, range)`. Same honesty as the rows: a refusal is a sentence, never a chart.
+    that span (kept for `refreshInSec`; one request a span at a time, answers to an earlier opening dropped; a failure keeps the
+    last good reply, is named in the note with its time, and is retried after `ECON_RETRY_S`); bars through `econBarsFetch(force, tf)`,
+    futures through `econCrudeRows(now, range)`. Same honesty as the rows: a refusal is a sentence, never a chart;
+    a failed futures refresh is named, and past the row's keep window every span's chart goes with the row.
   - `econBigSync` runs after every repaint, redraws only when the data differs, and never during a drag.
   - A mouse drag zooms (4 readings at least); a finger only reads (`touch-action: pan-y`), so phones zoom with − / +.
     `.econ-hit` is a `slider`: arrows walk the readings, `+` / `-` zoom.

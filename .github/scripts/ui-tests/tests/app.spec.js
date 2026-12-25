@@ -14789,6 +14789,67 @@ test('S88: an Economy chart opens big, reads and zooms, and closing it leaves th
   await expect(page.locator('.econ-big-empty'), 'CNBC refusing is named').toHaveText('No 1-day chart: HTTP 403.');
   await span('1w').click();
   await expect(page.locator('#econBigNote'), 'a week without bars is the daily closes, and says so').toContainText('Daily closes: the 5-day prices are unavailable (HTTP 403).');
+
+  // 11. 1Y → 5Y → 1Y before anything answers is ONE 1Y request, and a refresh that fails keeps the chart, says so, and is retried in a minute
+  await page.evaluate(() => {
+    window.__open = [];
+    window.deskEcon = (range) => { window.__calls.push(range); return new Promise((ok, no) => window.__open.push({ range, ok: () => ok({ ...buildDemoEcon(range), generatedAt: new Date().toISOString() }), no: () => no(new Error('HTTP 502')) })); };
+    econBig.got = {};
+  });
+  await calls();
+  for (const tf of ['1y', '5y', '1y']) await span(tf).click();
+  expect(await calls(), 'one request a span, whatever the clicks').toEqual(['1y', '5y']);
+  await page.evaluate(() => window.__open.splice(0).forEach((r) => r.ok()));
+  const line = page.locator('#econBigChart .econ-line'), note = page.locator('#econBigNote');
+  await expect(line).toHaveCount(1);
+  await expect(note).toHaveText('');
+  const later = (s) => page.evaluate((sec) => { econBig.got['1y'].at -= sec * 1000; econBigSync(); }, s);
+  await later(3601 * 24);
+  expect(await calls(), 'an aged reply is refreshed').toEqual(['1y']);
+  await page.evaluate(() => window.__open.splice(0).forEach((r) => r.no()));
+  await expect(note).toHaveText(/^The last refresh failed; these readings were fetched [A-Z][a-z]{2} \d+, \d\d:\d\d PT\.$/);
+  await expect(line, 'the last good readings stay').toHaveCount(1);
+  await later(30);
+  expect(await calls(), 'not before a minute').toEqual([]);
+  await later(31);
+  expect(await calls(), 'and then again').toEqual(['1y']);
+  // closed and opened again: the earlier window's reply is not this one's
+  await page.locator('#econBigCloseBtn').click();
+  await open('ust10y');
+  await span('1y').click();
+  expect(await calls()).toEqual(['1y']);
+  await page.evaluate(() => window.__open[1].ok());
+  await expect(line).toHaveCount(1);
+  await page.evaluate(async () => { window.__open[0].no(); await new Promise((r) => setTimeout(r, 50)); econBigSync(); });
+  await expect(note, 'a late refusal of an old request changes nothing').toHaveText('');
+  await expect(line).toHaveCount(1);
+  await page.locator('#econBigCloseBtn').click();
+
+  // 12. the futures: a failed refresh is named while the prices are still usable, and past the keep window the chart goes with the row
+  await page.evaluate(() => {
+    const now = Date.now(), wk = buildDemoCrudeBars('wti', now, true), pts = buildDemoCrudeBars('wti', now);
+    econCrude.landedAt = now;
+    econCrude.m.wti = { price: pts[pts.length - 1][1], ts: now, pts, week: wk, fetchedAt: now, why: 'intraday', detail: 'HTTP 502', prevClose: 60, daily: buildDemoEcon('5y').rows.find((r) => r.id === 'wti').points, dailyAt: now, dailyWhy: 'HTTP 504' };
+    econCrudeRepaint();
+  });
+  await open('wti');
+  for (const tf of ['1d', '1w']) {
+    await span(tf).click();
+    await expect(line).toHaveCount(1);
+    await expect(note, `${tf}: the failure is named`).toHaveText('The last refresh failed (HTTP 502); these are the last good prices.');
+  }
+  await span('6m').click();
+  await expect(line).toHaveCount(1);
+  await expect(note, 'and the history\'s own failure').toContainText('The last refresh of the 1W–5Y history failed (HTTP 504)');
+  await page.evaluate(() => { econCrude.m.wti.fetchedAt -= 24 * 3600000; econCrudeRepaint(); });
+  for (const tf of ['1d', '1w', '6m']) {
+    await span(tf).click();
+    await expect(page.locator('.econ-big-empty'), `${tf}: expired prices are not drawn`).toHaveText('No chart: HTTP 502.');
+    await expect(line).toHaveCount(0);
+  }
+  await page.locator('#econBigCloseBtn').click();
+  await open('ust10y');
+
   // the rows are rebuilt while the window is up: the focus still finds the row's new button
   await page.evaluate(() => renderEcon(econState.shown));
   await page.locator('#econBigCloseBtn').click();
