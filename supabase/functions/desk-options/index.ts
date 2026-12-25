@@ -324,7 +324,6 @@ export function readings(chains: Chain[], spot: number): Read {
    only ever loses an entry to make room for one, so a ring short of HIST_KEEP has never lost one and its first entry is
    the first session the feed read the stock — what the options lean's record (tools/options-lean-measure.mjs) relies on
    to count a short ring's head (Codex P2, PR #395; v1 trimmed a missed stock's ring to HIST_KEEP − 1). */
-// deno-lint-ignore no-explicit-any
 /* A stock gathered again for a session it was already READ for (an older generation's row) whose chain can no longer
    be read for that session: it has rolled on, or Yahoo now lists none. The readings it has are kept, and its ring with
    them, stamped with this generation and marked `kept` — a re-gather never turns a read session into a miss or drops
@@ -333,6 +332,7 @@ export function readings(chains: Chain[], spot: number): Read {
 export function keptRead(prev: any, target: string): Record<string, unknown> | null {
   return prev && prev.last === target && !prev.missed && prev.read && typeof prev.read === 'object' ? { ...prev, g: GEN, kept: true } : null;
 }
+// deno-lint-ignore no-explicit-any
 export function rowFor(target: string, parsed: Parsed, chains: Chain[], prev: any, planChain: Chain | null = null): Record<string, unknown> {
   const kept: HistRow[] = (Array.isArray(prev?.hist) ? prev.hist : [])
     .filter((h: unknown) => Array.isArray(h) && ISO_RE.test(String(h[0])) && String(h[0]) !== target);
@@ -473,7 +473,16 @@ async function getCrumb(): Promise<Auth> {
 }
 const chainUrl = (sym: string, auth: Auth, date?: number) =>
   `https://query1.finance.yahoo.com/v7/finance/options/${encodeURIComponent(yahooTicker(sym))}?${date ? `date=${date}&` : ''}crumb=${encodeURIComponent(auth.crumb)}`;
-/* One chain request: the parsed body, 'none' for a 404 (no such symbol or no options), null
+/* Yahoo's answer for a symbol it lists NO option chain for: a 200 whose `result` is empty and whose `error` is null
+   (AES and TECH, measured 2026-12-24; an unknown symbol is a 404). That is an answer — "no options" — and not a
+   failure to ask: taken for one, the stock was asked again on every request, never counted in, and the session's body
+   was never assembled (the live body stood at 2026-12-11 for it). An empty result WITH an error is still a failure. */
+export function isNoChain(json: unknown): boolean {
+  // deno-lint-ignore no-explicit-any
+  const oc = (json as any)?.optionChain;
+  return !!oc && typeof oc === 'object' && Array.isArray(oc.result) && oc.result.length === 0 && (oc.error === null || oc.error === undefined);
+}
+/* One chain request: the parsed body, 'none' for a 404 or an empty answer (no such symbol or no options), null
    when Yahoo could not be asked (retried next step). A 401 drops the crumb for the next try. */
 async function getChain(sym: string, target: string, auth: Auth, date?: number): Promise<Parsed | 'none' | null> {
   const res = await fetch(chainUrl(sym, auth, date), { headers: { ...UA, cookie: auth.cookie }, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }).catch(() => null);
@@ -483,6 +492,7 @@ async function getChain(sym: string, target: string, auth: Auth, date?: number):
   if (!res.ok) return null;
   const json = await res.json().catch(() => null);
   if (!json) return null;
+  if (isNoChain(json)) return 'none';
   const parsed = parseChain(json, target);
   return parsed || null;
 }
