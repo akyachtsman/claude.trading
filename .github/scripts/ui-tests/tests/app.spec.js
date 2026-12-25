@@ -14230,8 +14230,8 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
 
 // S86 — Trading signals (owner 2026-11-17: INVEST's 10 AM "Trading this week" email as a panel, "keep a history of 1 year",
 // "I don't want to use a toggle to flip through the different days"). On the demo: the panel sits between the Strategies
-// Chart row and the charts; ONE list, newest week first, each week headed like the email ("This week: 2 LONG, 3 SHORT")
-// with its LONG and SHORT lists; the rows are exactly layersSignalHistory() over the demo input (the rules themselves are
+// Chart row and the charts; ONE list, newest week first, each week headed like the email ("This week: 2 LONG, 3 DON'T BUY")
+// with its LONG and "Don't buy this now" lists (the SELL rules warn, never a cue to short: owner ruling Q, 2026-12-24); the rows are exactly layersSignalHistory() over the demo input (the rules themselves are
 // tools/unit/layers.test.mjs); "Jump to week" scrolls the list to that week and follows a scroll; the side and rule
 // filters narrow it; a ticker charts the stock; nothing scrolls sideways. Live it rides on the Strategies Chart's feed (S83).
 // Since 2026-12-09 (owner: "Can you make it close? The switch off and on.") the body starts COLLAPSED behind a Show / Hide
@@ -14268,23 +14268,36 @@ test('S86: the Trading signals panel lists a year of rule signals, newest week f
   // 2. The rows are the history, in its order; every week from the latest back, newest first, headed with its counts.
   const want = await page.evaluate(() => {
     const h = layersSignalHistory(buildDemoLayersInput(new Date()));
-    return { rows: h.rows.map(r => r.sym + '|' + r.d + '|' + r.rule), weeks: layersSignalWeeks(h).map(w => [w.week, w.long.length, w.short.length]), asOf: h.asOf };
+    return { rows: h.rows.map(r => r.sym + '|' + r.d + '|' + r.rule), weeks: layersSignalWeeks(h).map(w => [w.week, w.long.length, w.warn.length]), asOf: h.asOf };
   });
   expect(want.rows.length, 'a year of demo signals').toBeGreaterThan(50);
   expect(want.weeks.length, 'about a year of weeks').toBeGreaterThanOrEqual(50);
   const drawn = await page.evaluate(() => [...document.querySelectorAll('#sigList .sig-week')].map(s => ({
     week: s.dataset.week, head: s.querySelector('.sig-wh').textContent,
     long: [...s.querySelectorAll('.sig-col--long .sig-row')].map(r => r.dataset.sym + '|' + r.dataset.d + '|' + r.dataset.rule),
-    short: [...s.querySelectorAll('.sig-col--short .sig-row')].map(r => r.dataset.sym + '|' + r.dataset.d + '|' + r.dataset.rule),
+    warn: [...s.querySelectorAll('.sig-col--warn .sig-row')].map(r => r.dataset.sym + '|' + r.dataset.d + '|' + r.dataset.rule),
     nums: [...s.querySelectorAll('.sig-row')].map(r => r.value),
   })));
-  expect(drawn.map(w => [w.week, w.long.length, w.short.length]), 'every week, newest first').toEqual(want.weeks);
+  expect(drawn.map(w => [w.week, w.long.length, w.warn.length]), 'every week, newest first').toEqual(want.weeks);
   for (let i = 1; i < drawn.length; i++) expect(drawn[i - 1].week > drawn[i].week).toBe(true);
-  expect(drawn[0].head, 'the newest week reads like the email').toBe('This week: ' + want.weeks[0][1] + ' LONG, ' + want.weeks[0][2] + ' SHORT');
-  expect(drawn[1].head).toMatch(/^Week of [A-Z][a-z]{2} \d{1,2}(, \d{4})?: \d+ LONG, \d+ SHORT$/);
-  const all = drawn.flatMap(w => [...w.long, ...w.short]);
+  expect(drawn[0].head, 'the newest week reads like the email').toBe('This week: ' + want.weeks[0][1] + ' LONG, ' + want.weeks[0][2] + ' DON\'T BUY');
+  expect(drawn[1].head).toMatch(/^Week of [A-Z][a-z]{2} \d{1,2}(, \d{4})?: \d+ LONG, \d+ DON'T BUY$/);
+  const all = drawn.flatMap(w => [...w.long, ...w.warn]);
   expect(all.slice().sort(), 'exactly the history\'s rows').toEqual(want.rows.slice().sort());
-  for (const w of drawn) expect(w.nums, w.week + ': numbered 1… across LONG then SHORT, like the email').toEqual(w.nums.map((_, i) => i + 1));
+  for (const w of drawn) expect(w.nums, w.week + ': numbered 1… across LONG then the warnings, like the email').toEqual(w.nums.map((_, i) => i + 1));
+  // The SELL rules are a warning (ruling Q): no SHORT anywhere on the panel, amber and never the SELL red.
+  await expect(page.locator('#sigList .sig-col--warn .sig-ch').first()).toHaveText(/^Don't buy this now · \d+$/);
+  expect(await panel.evaluate(p => p.textContent + [...p.querySelectorAll('[title], [aria-label]')].map(n => n.title + ' ' + n.getAttribute('aria-label')).join(' ')),
+    'the panel never says SHORT').not.toMatch(/\bshort\b/i);
+  const warnRow = page.locator('#sigList .sig-row--warn').first();
+  expect(await warnRow.evaluate(li => {
+    const ink = n => getComputedStyle(li).getPropertyValue(n).trim(), probe = document.createElement('i');
+    li.append(probe);
+    const rgb = c => { probe.style.color = c; return getComputedStyle(probe).color; };
+    const got = [getComputedStyle(li.querySelector('.sig-tk')).color, rgb(ink('--ly-warn-ink')), rgb(ink('--ly-sell-ink'))];
+    probe.remove();
+    return [got[0] === got[1], got[0] !== got[2]];
+  }), 'a warning wears its amber, not the SELL red').toEqual([true, true]);
   const first = page.locator('#sigList .sig-row').first();
   await expect(first).toHaveText(/^[A-Z.\-]+ · \$[\d,]+\.\d{2} · rule [123] · (Mon|Tue|Wed|Thu|Fri) \d{1,2}\/\d{1,2} · %K \d{1,3}$/);
   await expect(page.locator('#sigCount')).toHaveText(want.rows.length + ' signals in ' + want.weeks.length + ' weeks');
@@ -14301,6 +14314,12 @@ test('S86: the Trading signals panel lists a year of rule signals, newest week f
     await expect(tip).toContainText('13-week %K');
     await expect(tip.locator('svg.ly-pic'), 'the %K strip and the closes around the signal').toHaveCount(2);
     await expect(tip.locator('svg.ly-pic .ly-mark'), 'the signal day marked on both').toHaveCount(2);
+    await page.mouse.move(1, 1);
+    await expect(tip).toBeHidden();
+    await warnRow.hover();
+    await expect(tip, 'a warning says what it is').toContainText('Don\'t buy this now');
+    await expect(tip).toContainText('not a cue to short');
+    await expect(tip).toContainText('Rule ' + (await warnRow.getAttribute('data-rule')) + ' warning');
     await page.mouse.move(1, 1);
     await expect(tip).toBeHidden();
     await page.mouse.click(1, 1);
@@ -14328,17 +14347,17 @@ test('S86: the Trading signals panel lists a year of rule signals, newest week f
   await page.evaluate(() => { const l = document.getElementById('sigList'); l.scrollTop = 0; l.dispatchEvent(new Event('scroll')); });
   await expect(pick).toHaveValue(want.weeks[0][0]);
 
-  // 4. Filters: LONG only, SHORT only, one rule; All brings everything back.
+  // 4. Filters: LONG only, DON'T BUY only, one rule; All brings everything back.
   await page.locator('#sigSide button[data-side="LONG"]').click();
   await expect(page.locator('#sigSide button[data-side="LONG"]')).toHaveAttribute('aria-pressed', 'true');
-  expect(await page.locator('#sigList .sig-row--short').count()).toBe(0);
+  expect(await page.locator('#sigList .sig-row--warn').count()).toBe(0);
   expect(await page.locator('#sigList .sig-row--long').count()).toBe(want.weeks.reduce((a, w) => a + w[1], 0));
-  await expect(page.locator('#sigList .sig-wh').first(), 'the heading counts what is shown').toHaveText('This week: ' + want.weeks[0][1] + ' LONG, 0 SHORT');
+  await expect(page.locator('#sigList .sig-wh').first(), 'the heading counts what is shown').toHaveText('This week: ' + want.weeks[0][1] + ' LONG, 0 DON\'T BUY');
   await expect(page.locator('#sigCount')).toHaveText(want.weeks.reduce((a, w) => a + w[1], 0) + ' signals in ' + want.weeks.length + ' weeks');
-  await page.locator('#sigSide button[data-side="SHORT"]').click();
+  await page.locator('#sigSide button[data-side="WARN"]').click();
   expect(await page.locator('#sigList .sig-row--long').count()).toBe(0);
   expect(await page.evaluate(() => [...document.querySelectorAll('#sigList .sig-week')].every(s => [...s.querySelectorAll('.sig-row')].every((r, i) => r.value === i + 1))),
-    'a SHORT-only list numbers from 1').toBe(true);
+    'a warnings-only list numbers from 1').toBe(true);
   await page.locator('#sigSide button[data-side="all"]').click();
   await page.locator('#sigRule').selectOption('1');
   const r1 = await page.evaluate(() => [...document.querySelectorAll('#sigList .sig-row')].map(r => r.dataset.rule));

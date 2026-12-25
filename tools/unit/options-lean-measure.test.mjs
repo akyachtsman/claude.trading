@@ -83,7 +83,7 @@ test('measureOptionsLean: a stock whose puts dried up and ran leans up and hits,
   assert.equal(leanWord({ n: 600, hits: 300, sum: -6 }, rules), '600 cases, 50.0% hit, -0.01 pts avg excess — no measured edge');
   assert.equal(leanWord(null, rules), 'no cases');
   const txt = report(rec, rules);
-  assert.match(txt, /^Options lean record \(rules v25\): sessions 2026-10-01 to 2026-11-04 \(40 with ring entries, up to 3 stocks read\)/);
+  assert.match(txt, /^Options lean record \(rules v26\): sessions 2026-10-01 to 2026-11-04 \(40 with ring entries, up to 3 stocks read\)/);
   assert.match(txt, /1 week \(5 sessions; split flow 40 \/ unusual 35 \/ skew 25\):/);
   assert.match(txt, new RegExp('flow {5}BUY: ' + w.rows.flow.buy.n + ' cases, 100\\.0% hit'));
 });

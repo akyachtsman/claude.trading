@@ -61,16 +61,17 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
 - **Trading signals** (owner 2026-11-17: INVEST's 10 AM "Trading this week" email as a panel, "keep a history of 1 year", no toggle to flip
   through days; `layersSignalHistory` / `layersSignalWeeks` in `scripts/layers.js`, the `sg*` block in `scripts/app.js`, `.sig-*` in
   `styles/layout.css`; `#sigPanel`, full width between the Strategies Chart row and the Stochastic charts) — ONE list, newest week first, a
-  week headed like the email (`This week: 8 LONG, 5 SHORT`) with its LONG and SHORT lists side by side, each row `APP · $399.32 · rule 3 ·
-  Tue 11/17 · %K 31`; "Jump to week", LONG/SHORT and rule filters; a ticker charts the stock. **The rows are the Strategies Chart's own
+  week headed like the email (`This week: 8 LONG, 5 DON'T BUY`) with its LONG and "Don't buy this now" lists side by side, each row `APP · $399.32 · rule 3 ·
+  Tue 11/17 · %K 31`; "Jump to week", LONG / DON'T BUY and rule filters; a ticker charts the stock. **The rows are the Strategies Chart's own
   `layersRuleAt` run on every session of the last year — never a second copy of a rule** — over the same input (demo:
   `buildDemoLayersInput`; live: the `desk-layers` payload, the panel hidden until it has served one, its lamp and stamp the Strategies
   Chart's). **The body starts COLLAPSED behind a Show / Hide switch in the head (`#sigToggle`, `#sigBody`; owner 2026-12-09:
   "Can you make it close? The switch off and on."), remembered per browser (`sig_open_v1`) like the heatmap's; the title, lamp
   and stamp stay, and the rows are still rendered while closed (the input is already in memory), so Show costs no work.** Scope: the scored stocks plus the watchlist ETFs (`etfs`), each ticker once, no `^` index; a past day is its final close
   (finished sessions only, so today's rows appear after 16:15 ET — INVEST's 10 AM live check is NOT in it). The history starts where the
-  13-week %K can be read for half the tickers, at most a year back (`since`, named on the panel). Green and red are LONG and SHORT, the
-  Strategies Chart's own inks (ruling A's scope). **For a full year `desk-layers` v2 keeps 370 sessions (was 300) and sends the watchlist
+  13-week %K can be read for half the tickers, at most a year back (`since`, named on the panel). Green is LONG, the
+  Strategies Chart's own BUY ink (ruling A's scope); amber (`--ly-warn-ink`) is the warning. **The SELL rules (rule 2, rule 3 SELL) are a warning
+  not to buy, never a cue to short (owner ruling Q, 2026-12-24; side `WARN`): never bring back SHORT.** **For a full year `desk-layers` v2 keeps 370 sessions (was 300) and sends the watchlist
   ETFs' bars** — **v2 DEPLOYED 2026-11-17** (owner: "Deploy it now"; record under `desk-layers` below). It serves the body it already
   holds until the next session's sweep, so the full year and the ETFs first show after the 2026-11-18 close.
   Guarded by `tools/unit/layers.test.mjs` (the history equals `layersRuleAt` everywhere and the week's dots), `desk-layers.test.mjs` (the
