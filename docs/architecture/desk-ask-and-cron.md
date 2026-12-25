@@ -1,6 +1,6 @@
 # Assistant, IBKR sync and scheduled asks
 
-`desk-ask` (agentic assistant: PIN, cron-secret, or — since 2026-10-04 — an OPEN question), `desk-ibkr-sync`, `desk-cron-ask` and the retired `desk-brief` (`supabase/functions/`, `app.js` Ask panel; scenarios S15-S19, S29, S32, S33, S59, S60, S69).
+`desk-ask` (agentic assistant: PIN, cron-secret, or — since 2026-10-04 — an OPEN question), `desk-ibkr-sync`, `desk-cron-ask` (`supabase/functions/`, `app.js` Ask panel; scenarios S15-S19, S29, S32, S33, S59, S60, S69).
 
 ## The model tier — owner, 2026-10-14
 
@@ -28,8 +28,6 @@
 **Deploy order and rollback (owner approval at each step, per CLAUDE.md).** (1) apply `desk_021`, run `tools/ask-model-tier-verify.sql` (one DO block that always rolls back) and an anon-key REST probe of the table and both RPCs; (2) deploy `desk-ask` (`verify_jwt` OFF; the live version was v28 on 2026-10-14); (3) merge the client; (4) the Haiku gate. The Supabase MCP may HOLD the probe's `execute_sql` call: it holds any statement containing a destructive keyword (see the `desk_020` note below), and the probe necessarily contains `delete` and `truncate` — they are the denials it probes (on 2026-10-14 it ran without a hold). If it is held, run the same text in the dashboard SQL editor or have the owner confirm the hold; do not reword the keywords away. Rollback: set the row (instant, no deploy), or redeploy the pre-change `desk-ask` (it never reads the table, so the table can stay), or drop the table and functions (the `-- revert:` line).
 
 **Verified how.** `node tools/ask-gate-check.mjs --mutants` (29 checks; 60 mutants — 32 of them for the tier, 7 for the words of a reply; the tier ones: the row never read, the secret beating the row, an allow-list skipped, a cache in the isolate, a fatal read, two reads, a read before the door or before the cap, the model re-read on every turn of the loop, a browser user-agent, every PIN admin, `!is_test`, a visitor told, cron not admin, no `tierSource`, the requested model reported, the users read dropping `is_test`, a wrong tier column or row, no timeout, an untrimmed secret, a refusal without proof, a visitor shown the provider's words). The fake database honours `select=`, `is_test=` and `id=` the way PostgREST does, so a wrong column or filter in `desk-ask` is seen. `tools/ask-model-tier-verify.sql` against a scratch Postgres 16 that mirrors the live roles and default privileges (61 steps, one of them a positive control that the `authenticated` role can be assumed — without it every denial for that role would pass on a failed `SET ROLE`; the probe found a real bug in the first draft, `PERFORM` sets `FOUND`, and a later review found it tied to a never-used row, so it now also passes after the owner has used the switch) and `python3 tools/ask-model-tier-sql-mutants.py` (31 single- or two-edit mutants of the migration: 30 failed by the probe — one of them because the migration then fails to apply — and a Haiku seed caught by the harness's own check that a fresh row holds the decided Opus 5.5 seed, which the probe cannot assert once the owner has used the switch; an infrastructure failure is reported as an ERROR, never counted as a catch; needs a scratch cluster — the recipe is in its header; `tools/ask-model-tier-sql-stub.sql` is the stub). S69 on desktop, phone width and a Chromium run of the tablet project's iPad descriptor (810px; WebKit cannot launch in the sandbox, so the real `tablet` and `iphone` projects are CI's) and `python3 tools/ask-model-tier-client-mutants.py` (62 client mutants, each caught, on those three projects). QA round 1 (an independent ui-tester) found the owner's answers squeezed to a 0px box at tablet width — the switch row is drawn inside the stacked panel's fixed budget — and a keyboard-focus loss after a save; both are fixed and now asserted by S69 and mutated by the client harness. The first full CI run on the final code (real Chromium and the WebKit-engine projects the sandbox cannot launch) then found what no local run could: S69's focus-return check failed once on three projects because the page decided "focus was lost" by looking for `<body>`, which older Chromium reports the instant a focused control is disabled and the other engines do not (they keep naming the dead control until the next rendering update) — a real keyboard-focus bug, not a test fault; `paintTier` now treats a disabled or hidden control of this switch as lost too, S69 emulates the other engines' behaviour, and a client mutant restores the old check. Round 3 passed with four non-blocking findings, all taken: the thread slid its newest line (the proof line) out of view by 19px whenever the switch row's note changed (`paintTier` now keeps a thread that was at its end at its end, and leaves one the owner scrolled up alone), the error line did not wrap a long unbroken provider path (a sideways page scroll at phone width), the chosen model was indistinguishable in Windows High Contrast (an underline), and the options gave no hover feedback. The coverage review added: the shared sweep helper `blockRosterWrites` now also answers `desk_set_ask_model` with a refusal and counts it apart, so a live sweep can never move the production tier whatever credential it runs with; the real `deskAsk` is asserted to hand `model` and `tierSource` through whole; a failed question never shows a visitor the model tag; `ask-gate-check` proves that no open question turned away at the cap reads the tier and that one question keeps one model across its turns; the SQL harness pins the seed; the probe has a positive control for the `authenticated` role. `node tools/ask-model-parity.mjs --selftest` (18 cases, each asserting an outcome; the checker itself was mutated by hand — 14 of 15 caught, the survivor, ignoring the SQL `''` quote escape, is equivalent — and that hand run is not committed). The SQL is exercised against the LIVE database when the migration is applied, not in CI; `ask-gate-check` is not run by CI (no workflow references it) — recorded, not changed.
-
-**Exempt:** `desk-brief` hard-codes `BRIEF_MODEL || 'claude-opus-4-8'`; it was retired 2026-07-23 and does not read the tier.
 
 ## A replayed answer names its model — owner, 2026-10-15 (`desk_022`)
 
@@ -302,9 +300,9 @@ Asked back before building (both answers the owner's): Ask = **open + a daily ca
   (The scheduled twice-daily AI brief — `desk-brief`,
   its `desk-brief-evening`/`desk-brief-morning` cron jobs, and the dashboard
   panel that rendered it — was retired 2026-07-23, owner request: Ask-the-desk
-  already covers the same ground on demand. The edge function and
-  `desk_ai_briefs` table are left in place, unscheduled, in case the feature
-  returns.)
+  already covers the same ground on demand. The `desk_ai_briefs` table is left
+  in place; the function's source was removed 2026-12-25 and is in git history,
+  last at `supabase/functions/desk-brief/index.ts`.)
 
 ## From `CLAUDE.md` (moved verbatim 2026-12-13)
 
@@ -337,8 +335,8 @@ The map summary and load-bearing rules that `CLAUDE.md` carried for this topic u
     `cron.alter_job(job_id := 5, active := false)`, resumed with `active := true` once a schedule is saved, and until then a
     saved schedule does NOT fire). The
     scheduled `desk-brief` was retired 2026-07-23 and is NOT deployed (`list_edge_functions`
-    2026-11-04: 11 functions, none named `desk-brief`); only its source is kept, under the
-    versioned-source rule, and redeploying it would need the owner.
+    2026-11-04: 11 functions, none named `desk-brief`); its source left the repo 2026-12-25
+    (git history has it), and bringing it back would need the owner.
     → details: `docs/architecture/desk-ask-and-cron.md`
 
 ### Load-bearing rules

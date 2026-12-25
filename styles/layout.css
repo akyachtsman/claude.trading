@@ -60,8 +60,7 @@
      into one hairline). Widening for a full-page panel lives in
      styles/legacy.css under .wl-strip. */
   /* Watchlists lead the page (owner request 2026-07-29) — the panel sits
-     between the masthead and the top band, OUTSIDE .layout, so it carries its
-     own bottom margin instead of inheriting that grid's gap. */
+     between the masthead and the top band, so it carries its own bottom margin. */
   .area-watchlist { margin-bottom: var(--space-4); }
   /* wrap rather than overflow: the desk must never scroll sideways, so when the
      three columns don't fit they stack instead of spilling. */
@@ -402,14 +401,6 @@
      go up to the newsreel"). Accounts + brief/ask sit in the top band;
      heat/charts span that full left width below. (Equity-curves panel removed
      2026-07-16 — the per-account card sparklines cover the trend.) */
-  /* Lower band: heatmap (left) + Ask-the-desk (right); the owner-editable widget
-     row spans beneath (accounts + news moved up to .top-boxes 2026-07-18). */
-  /* Lower band is now just the widget frames + Ask-the-desk side by side (owner
-     request 2026-07-18: Ask next to the FRED frame). The heatmap moved out below
-     the charts (full-width). */
-  .layout { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: flex-start; }
-  .widget-strip  { display: none; }
-  .acct-widgets-wrap { flex: 0 1 auto; min-width: 0; }
   .col-rail { flex: 0 1 360px; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
   /* heatmap: full-width below the charts, SAME footprint as the stochastic panel
      (owner request 2026-07-18) — identical half-inch inset all around; the SVG
@@ -427,7 +418,7 @@
   #newsList:focus-visible { outline: 2px solid var(--color-accent-bright); outline-offset: -2px; }
 
   /* Charts break out of the centered column to the full viewport width — a
-     sibling of .layout inside the full-bleed shell (owner ruling 2026-07-16). */
+     child of the full-bleed shell (owner ruling 2026-07-16). */
   /* Half-inch breathing margin all around so the panel sits within the screen
      with a true 0.5in gap on every side (owner request 2026-07-18, was 0.25in);
      the JS-set canvas height keeps the whole panel inside one viewport. The
@@ -438,7 +429,9 @@
   .area-layers { min-width: 0; margin-block: 0.5in; margin-inline: calc(0.5in - var(--space-4)); }
   /* Since 2026-11-15 the Layers panel (the Strategies Chart) shares ONE row with the Simulated trades panel: the row
      carries the inset, the panels inside it carry none. */
-  .ly-row { min-width: 0; margin-block: 0.5in; margin-inline: calc(0.5in - var(--space-4)); }
+  /* The top margin carries one extra --space-4: an empty row that sat above this one until 2026-12-25 kept the top
+     band's bottom margin from collapsing into it, and removing that row must not move the page. */
+  .ly-row { min-width: 0; margin-block: calc(0.5in + var(--space-4)) 0.5in; margin-inline: calc(0.5in - var(--space-4)); }
   .ly-row > .area-layers { margin: 0; }
 
   /* ── Accounts: the LAST block on the page, cards side by side ──────────────
@@ -556,21 +549,6 @@
   .chart-data summary:focus-visible { outline: 2px solid var(--color-accent-bright); outline-offset: 2px; }
 
   .ml-auto { margin-left: auto; }
-
-  /* market widgets: embedded third-party (TradingView + FRED) widgets, each
-     isolated in its own sandboxed iframe so their code never touches the desk. */
-  .widget-strip { min-width: 0; }
-  .widget-strip:empty { display: none; }
-  .widget-strip .widget-frame { height: 78px; }
-  .widget-frame { width: 100%; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface); display: block; }
-  /* Calendar + FRED: bare hairline frames in a compact left-packed row directly
-     under the account cards — no panel, no caption (owner mock, 2026-07-16).
-     Per-widget width arrives as --widget-w from the spec (owner-editable). */
-  .acct-widgets { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: var(--space-4); margin-top: var(--space-4); align-items: flex-start; }
-  .acct-widgets .widget-frame { width: var(--widget-w, 260px); box-shadow: var(--shadow-sm); }
-  /* no widgets rendered (e.g. config unreachable) → hide the row + its stamp */
-  .acct-widgets:empty { display: none; }
-  .acct-widgets:empty + .stamp { display: none; }
 
   /* Markets window (owner request 2026-07-20) — a compact markets tab like a
      trading app: region tabs, index tiles, a normalized multi-index % chart with
@@ -1122,12 +1100,7 @@
     .top-boxes > .col-rail .ask-thread { max-height: 320px; }
   }
   @media (max-width: 1160px) {
-    /* single column: widgets stretch, Ask drops below them (.layout is flex-wrap).
-       The wrapper needs a full basis too, else it keeps its content-sized width
-       and the stretched frames stay narrower than the full-width Ask rail below
-       (Codex #130 P2). */
-    .acct-widgets-wrap { flex-basis: 100%; }
-    .acct-widgets .widget-frame { width: 100%; }
+    /* single column: Ask takes the full width */
     .col-rail { flex-basis: 100%; }
   }
 

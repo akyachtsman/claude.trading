@@ -49,9 +49,8 @@ Files are under `scripts/panels/` unless a folder is given.
 | `desk-layers`, `desk-options` | `layers-and-options-feeds.md`; the `desk-layers` load-bearing rule is in `strategies-and-signals.md` |
 | Deploying an edge function (approval, `verify_jwt` flags, every deploy record and rollback target) | `deploy-records.md` |
 | `supabase/migrations/` (which were applied how, revert lines, probes) | `migrations.md` |
-| `config/*.json` rosters; `config/widgets.json` (empty) | `config-and-widgets.md` |
+| `config/*.json` rosters; the third-party embeds (removed) | `config-and-widgets.md` |
 | `tools/` (gate checks, probes, mutant harnesses, `tools/unit/`) and `specs/` | `tools-and-specs.md` |
 | The morning scan (`tools/watchlist-scan.mjs`; paused) | `morning-scan.md` |
-| The 10 AM trading-signal push (`tools/signal-alert.mjs`; dropped, unused) | `signal-alert.md` |
 | The stochastic investing doctrine | `strategies/` |
 | One-page orientation | `README.md` |

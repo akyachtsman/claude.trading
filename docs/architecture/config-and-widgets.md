@@ -1,6 +1,6 @@
 # Owner-editable config and retired widgets
 
-`config/news-feeds.json`, `config/chart-watchlist.json`, `config/map-filters.json` and `config/widgets.json` (third-party embeds retired 2026-08-07, machinery dormant).
+`config/news-feeds.json`, `config/chart-watchlist.json`, `config/map-filters.json` and the third-party embeds (retired 2026-08-07; their loader, markup and `config/widgets.json` removed 2026-12-25 — what follows about them is history).
 
 - `config/news-feeds.json` / `config/chart-watchlist.json` /
   `config/map-filters.json` — owner-editable rosters read by the edge
@@ -59,8 +59,7 @@
   length and only a fetch/parse failure falls back to `WIDGET_DEFAULTS`. And the
   file is a **bare JSON array**, so like `chart-watchlist.json` it can carry no
   `_note` — there is nowhere to put one without a loader change. The machinery
-  below is intact and dormant; re-adding an entry brings a widget back with no
-  code change.
+  below was removed 2026-12-25 (git history has it, last in `scripts/app.js`).
   Historical, and still the contract if one returns: a roster of embedded
   third-party
   widgets from TWO providers — **TradingView** (economic calendar) and **FRED**
@@ -96,11 +95,11 @@ The map summary and load-bearing rules that `CLAUDE.md` carried for this topic u
   40, cached 1 hour.
   → details: `docs/architecture/config-and-widgets.md`
 - `config/widgets.json` — **EMPTY as of 2026-08-07 (owner ruling)**: the desk runs NO
-  third-party vendor JS and carries zero iframes; an empty array now means "none". The embed
-  machinery (`loadWidgets()`) is intact and dormant.
+  third-party vendor JS and carries zero iframes. The embed machinery (`loadWidgets()`), its markup and
+  the file itself were removed 2026-12-25.
   → details: `docs/architecture/config-and-widgets.md`
 
 ### Load-bearing rules
 
-- `config/chart-watchlist.json` is a bare JSON array (no `_note`), deduped, capped at 40, cached 1 hour; an EMPTY `config/widgets.json` array means "none", not "use the defaults". → `config-and-widgets.md`
+- `config/chart-watchlist.json` is a bare JSON array (no `_note`), deduped, capped at 40, cached 1 hour. → `config-and-widgets.md`
 

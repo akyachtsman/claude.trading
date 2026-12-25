@@ -21,7 +21,7 @@ The user's standing rulings, the rule alone. Panel-specific rulings live with th
 - Ask the desk's open (no-PIN) path is off (`OPEN_ASK_DAILY_CAP=0`).
 - The user picks the model that answers Ask the desk; the database row is the gate.
 - The live yields have no fallback source: CNBC or NOT LIVE.
-- The desk runs no vendor JS and no iframes (`config/widgets.json` is `[]`).
+- The desk runs no vendor JS and no iframes (the embed loader and `config/widgets.json` were removed 2026-12-25).
 - The Strategies Chart's rules file (`specs/layers-heat-map/LAYERS_HEAT_MAP.md`) is the only master;
   the owner rules on the scoring (INVEST, which wrote it, was closed 2026-11-18); code.TRADE writes a
   change only on his ruling.
