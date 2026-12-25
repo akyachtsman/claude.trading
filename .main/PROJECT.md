@@ -58,7 +58,7 @@ Full list and the rules around each: [SECURITY.md](SECURITY.md).
   Options side names contracts. Both feeds sweep only while a page is open, and the Options side needs the options
   quotes and the scores of the same close. Its target (ruling R, 2026-12-25): a quarter sold at
   the option up 100% or the stock up 10%, the rest the owner's call. Part sales of a simulated trade are `desk_030`
-  (`desk_sim_close_part`; owner's OK 2026-12-25), applied after its pull request merges. The call spread is not built
+  (`desk_sim_close_part`; owner's OK 2026-12-25), applied live 2026-12-25 (version `20261225043129`, probe 48 of 48). The call spread is not built
   and not ruled.
 - The Ask model tier: Haiku 5.5 still to prove on a fetch, a quote-plus-technicals question, a
   ✓Verify question and the SC1/SC2 cycle across all three models.
