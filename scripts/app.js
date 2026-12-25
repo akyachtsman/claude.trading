@@ -11316,7 +11316,8 @@ function lyPlanBlock(sym, x) {
       plan.fallCost == null ? 'the chain has no strike high enough to read it' : 'of this call, read off its own chain'
         + (plan.fallCost > P.cost[1] ? ' · over ' + P.cost[1] + '%: the option\'s line comes before the stock\'s' : plan.fallCost < P.cost[0] ? ' · under ' + P.cost[0] + '%: the stock\'s line comes first' : ' · the two lines sit close together'));
     lyOptRow(b, 'The target', 'stock ' + fmtUsd(plan.stockTarget) + ' or option ' + fmtUsd(plan.optTarget), 'at whichever comes first, sell ' + simPartWords(P.target.part) + ': ' + sym + ' ' + Math.round(P.target.stock * 100) + '% over ' + fmtUsd(plan.spot)
-      + ', or the option at ' + (P.target.opt === 1 ? 'double' : (1 + P.target.opt) + '×') + ' its price. Then sell more or hold by your own call; the rest stays on the line and the clock.');
+      + ', or the option at ' + (P.target.opt === 1 ? 'double' : (1 + P.target.opt) + '×') + ' its price. Then sell more or hold by your own call; the rest stays on the line and the clock'
+      + (P.target.rest > 0 ? ', and once a part is sold it is sold if the option falls back to ' + (P.target.rest === 1 ? 'the price paid' : Math.round(P.target.rest * 100) + '% of the price paid') : '') + '.');
     lyOptRow(b, 'A ' + Math.round(P.target.stock * 100) + '% rise pays', plan.riseGain == null ? '—' : (plan.riseEst ? 'about ' : '') + Math.round(plan.riseGain) + '%',
       plan.riseGain == null ? 'the chain could not be read for it' : (plan.riseEst ? 'on this call, estimated: the chain gathered has no strike low enough to read it exactly' : 'on this call, read off its own chain')
         + (plan.riseGain < P.target.opt * 100 ? ' · under ' + Math.round(P.target.opt * 100) + '%: the stock\'s target comes before the option\'s' : ' · the option\'s target comes first'));
@@ -11561,7 +11562,7 @@ function lyCalText() {
     const P = LAYERS_RULES.optionsPlan;
     return 'Options rules, for paper trading: a call ' + P.expiry.min + ' to ' + P.expiry.max + ' days out, struck about ' + Math.round(P.below * 100) + '% under the price. Sell when the option is down '
       + Math.round(P.optLine * 100) + '% or the stock ' + Math.round(P.fall * 100) + '%, whichever comes first, and by the ' + P.clock + 'st session. When the option is up ' + Math.round(P.target.opt * 100) + '% or the stock ' + Math.round(P.target.stock * 100)
-      + '%, sell ' + simPartWords(P.target.part) + ', then more or hold by your own call. No new call in greed weather; never a put. The list reads the 1-month tier whatever horizon is showing.';
+      + '%, sell ' + simPartWords(P.target.part) + ', then more or hold by your own call.' + (P.target.rest > 0 ? ' Once a part is sold, the rest is sold if the option falls back to the price paid.' : '') + ' No new call in greed weather; never a put. The list reads the 1-month tier whatever horizon is showing.';
   }
   const h = lyState.h, w = lyWeights(h), M = LAYERS_RULES.horizons;
   let t = 'At ' + lyHzName(h) + ' the score weighs the stock ' + lyWPct(w.stock) + ', its sector ' + lyWPct(w.sector) + ' and the market ' + lyWPct(w.macro);
@@ -11651,7 +11652,7 @@ function lyOplRow(x) {
     add('opt', 'One contract ' + lyOplMoney(plan.cost), 'The mid of ' + fmtUsd(plan.bid) + ' bid and ' + fmtUsd(plan.ask) + ' ask, × 100 shares');
     add('opt', 'Line ' + fmtUsd(plan.stockLine) + ' or option ' + fmtUsd(plan.optLine), 'Sell when the stock is 5% under its price or the option is at half its price, whichever comes first');
     if (plan.fallCost != null) add('opt', '5% fall costs ' + Math.round(plan.fallCost) + '%', 'What a 5% fall in the stock takes off this call, read off its own chain');
-    add('opt', 'Target ' + fmtUsd(plan.stockTarget) + ' or option ' + fmtUsd(plan.optTarget), 'Sell ' + simPartWords(LAYERS_RULES.optionsPlan.target.part) + ' when the stock is 10% over its price or the option at double its price, whichever comes first; then more or hold by your own call');
+    add('opt', 'Target ' + fmtUsd(plan.stockTarget) + ' or option ' + fmtUsd(plan.optTarget), 'Sell ' + simPartWords(LAYERS_RULES.optionsPlan.target.part) + ' when the stock is 10% over its price or the option at double its price, whichever comes first; then more or hold by your own call' + (LAYERS_RULES.optionsPlan.target.rest > 0 ? '. Once a part is sold, the rest is sold if the option falls back to the price paid' : ''));
   }
   for (const f of ck.fails) add('rule', 'Held: ' + f.text.replace(/\d{4}-\d{2}-\d{2}/g, d => lyDay(d)), 'This step of the options rules holds it back');
   b.setAttribute('aria-label', sym + ', ' + (st ? st.name : x.name) + ', ' + (plan.ok ? lyOplStrike(plan.strike) + ' call expiring ' + lyDay(plan.exp) + ', one contract ' + lyOplMoney(plan.cost) : 'no contract')
@@ -12878,7 +12879,7 @@ const simParsed = tr => simParseSym(tr.sym) || { kind: 'stock', sym: tr.sym, und
 /* A trade's snapshot holds two things: the Strategies Chart readings of its stock when it was opened (absent for a
    ticker the chart does not score, a fund among them) and, for a bought call, its line and clock (owner ruling P). */
 const simSnapOf = t => (t && t.snap && t.snap.asOf ? t.snap : null);
-const simLineOf = t => (t && t.snap && t.snap.line && (t.snap.line.v === 1 || t.snap.line.v === 2) ? t.snap.line : null);   /* v 2 carries the target (ruling R) */
+const simLineOf = t => (t && t.snap && t.snap.line && [1, 2, 3].includes(t.snap.line.v) ? t.snap.line : null);   /* v 2 carries the target (ruling R), v 3 the floor of the rest too (rules v28) */
 /* Where the trade stands against its line and its clock (simLineStatus): an open trade as of today on the prices the
    panel holds; a closed one as of the day it closed, on its exit price and the bars up to that day. */
 function simLineState(t) {
@@ -12889,11 +12890,14 @@ function simLineState(t) {
   /* a closed row also reads what was stored with its exit (simExitSnap); simLineStatus checks the kind and the day */
   const stored = k => (t.closedAt && t.exitSnap && t.exitSnap[k] && typeof t.exitSnap[k] === 'object' ? t.exitSnap[k] : null);
   const seen = simSeenMap().get(key) || stored('cross') || null, seenT = simSeenMap().get(key + SIM_SEEN_T) || stored('tgt') || null;
-  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series, seriesDay: oq.seriesDay }, und: { series: uq.series, seriesDay: uq.seriesDay }, seen, seenT, closed: true });
-  const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen, seenT });
+  const partDay = simFirstPartDay(t);   /* the floor of the rest counts from the first part sale (rules v28) */
+  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series, seriesDay: oq.seriesDay }, und: { series: uq.series, seriesDay: uq.seriesDay }, seen, seenT, partDay, closed: true });
+  const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen, seenT, partDay });
   /* the first crossing of a line is kept: a later poll that finds the price back above it must not unsay "sell" */
   const first = st && st.hits.find(h => h.which !== 'clock');
-  if (first && (!seen || first.on < seen.on)) { simSeenMap().set(key, { which: first.which, on: first.on, at: first.at }); simSeenSave(); }
+  /* (a kept crossing of another kind on the same day gives way to the one that now ranks first: a kept `floor` whose
+     part sale was since removed no longer counts, and must not stand in the way of a real crossing) */
+  if (first && (!seen || first.on < seen.on || (first.on === seen.on && first.which !== seen.which))) { simSeenMap().set(key, { which: first.which, on: first.on, at: first.at }); simSeenSave(); }
   /* and so is the first reach of the target (ruling R): a price that falls back must not unsay "sell a part" */
   const firstT = st && st.tHits[0];
   if (firstT && (!seenT || firstT.on < seenT.on)) { simSeenMap().set(key + SIM_SEEN_T, { which: firstT.which, on: firstT.on, at: firstT.at }); simSeenSave(); }
@@ -12903,7 +12907,7 @@ function simLineState(t) {
    has no door that rewrites an open trade, so this is a device's memory, not the trade's: another device finds a
    crossing again from the daily bars, which hold every day's low but the opening day's. */
 const SIM_SEEN_KEY = 'sim_line_seen_v1', SIM_SEEN_T = ':t';   /* a trade's target is kept beside its line, under its id + ':t' */
-const SIM_SEEN_KINDS = ['stock', 'gap', 'option', 'tstock', 'tgap', 'toption'];
+const SIM_SEEN_KINDS = ['stock', 'gap', 'option', 'floor', 'tstock', 'tgap', 'toption'];   /* `floor`: the rest fell back to its cost (rules v28) */
 let simSeen = null;
 const simSeenKey = t => (DESK.mode === 'demo' ? 'demo:' : '') + t.id;
 function simSeenMap() {
@@ -13000,6 +13004,13 @@ async function simClosePart(id, qty, exit, exitSnap) {
   const out = await deskSimClosePart(simPin(), id, qty, exit, exitSnap);
   if (out.ok) await simLoad();
   return out;
+}
+/* The New York day of the first part sold out of a trade (null when none was): from then on the rest of a trade at
+   its target is sold if the option falls back to the price paid (rules v28; simLineStatus's `partDay`). */
+function simFirstPartDay(t) {
+  let first = null;
+  for (const x of simTrades) if (x.partOf != null && String(x.partOf) === String(t.id)) { const at = Date.parse(x.closedAt); if (Number.isFinite(at) && (first == null || at < first)) first = at; }
+  return first == null ? null : simNyDay(new Date(first));
 }
 /* How many shares or contracts have been sold out of a trade in parts, and in how many sales. */
 function simPartsOf(t) {
@@ -13256,7 +13267,7 @@ function openSimDetail(id, opener) {
     if (line.to > 0) {   /* the target (owner ruling R): a trade opened before it carries none */
       lr('Option target', simPx(line.to) + ' (double the ' + simPx(Number(t.entry)) + ' paid)');
       lr('Stock target', line.ts == null ? 'not set: ' + p.under + ' had no price when the trade was opened' : simPx(line.ts) + ' (10% over ' + p.under + ' at ' + simPx(line.u) + ' when opened)');
-      lr('At the target', 'Sell ' + simPartWords(line.part) + ' at whichever target comes first, then more or hold by your own call. The rest stays on its line and its clock.' + (t.closedAt ? '' : t.qty >= 2 ? ' Sell part of it below: the rest stays open.' : ' One ' + unit + ' cannot be sold in parts.'));
+      lr('At the target', 'Sell ' + simPartWords(line.part) + ' at whichever target comes first, then more or hold by your own call. The rest stays on its line and its clock' + (line.f > 0 ? ', and once a part is sold it is sold if the option falls back to the ' + simPx(line.f) + ' paid' : '') + '.' + (t.closedAt ? '' : t.qty >= 2 ? ' Sell part of it below: the rest stays open.' : ' One ' + unit + ' cannot be sold in parts.'));
     }
     lt.appendChild(lb); lw.appendChild(lt);
     body.appendChild(lw);
@@ -13358,7 +13369,8 @@ function simFormLine() {
   const line = simLineFor(entry, simForm.under === p.under ? simForm.underPx : NaN, simNyDay(new Date()));
   if (!line) { out.textContent = 'The line and the clock are set once the entry price is in.'; return null; }
   out.textContent = 'Line: sell at option ' + simPx(line.o) + (line.s == null ? ' (no price for ' + p.under + ', so no stock line)' : ' or ' + p.under + ' ' + simPx(line.s)) + ', whichever comes first. Last day to hold: ' + lyDay(line.last)
-    + '. Target: sell ' + simPartWords(line.part) + ' at option ' + simPx(line.to) + (line.ts == null ? '' : ' or ' + p.under + ' ' + simPx(line.ts)) + '.';
+    + '. Target: sell ' + simPartWords(line.part) + ' at option ' + simPx(line.to) + (line.ts == null ? '' : ' or ' + p.under + ' ' + simPx(line.ts)) + '.'
+    + (line.f > 0 ? ' Once a part is sold, the rest is sold if the option falls back to ' + simPx(line.f) + '.' : '');
   return line;
 }
 function simFormSym() {

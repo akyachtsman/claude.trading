@@ -23,7 +23,7 @@ const J_ = (x) => JSON.parse(JSON.stringify(x));   /* arrays made inside the pag
 test('the letter maxima add up to 100 a side, and the table is frozen', () => {
   const d = load();
   const R = d.LAYERS_RULES;
-  assert.equal(R.version, 'v27');
+  assert.equal(R.version, 'v28');
   assert.equal(Object.values(R.max).reduce((a, b) => a + b, 0), 100);
   assert.ok(Object.isFrozen(R));
   assert.deepEqual([...d.LAYERS_LETTERS].join(''), 'ABCDEFGHIJK');
@@ -51,7 +51,7 @@ test('no hold-back (ruling I, 2026-12-09): the verdict is the lean itself whatev
 test('horizon rules: the letter split sums to 100 per horizon, G/H/K are zero at 1W and 1M, the layer weights sum to 100', () => {
   const d = load();
   const H = d.LAYERS_RULES.horizons;
-  assert.equal(d.LAYERS_RULES.version, 'v27');
+  assert.equal(d.LAYERS_RULES.version, 'v28');
   assert.deepEqual(J_(H.order), ['w1', 'm1', 'm3', 'm6']);
   assert.deepEqual(J_(H.sessions), { w1: 5, m1: 21, m3: 63, m6: 126 });
   for (const h of H.order) {
@@ -172,7 +172,7 @@ test('layersTierMeasure counts cases, hits and excess over SPY per horizon and t
   const d = load();
   const inp = d.buildDemoLayersInput(new d.Date());
   const m = d.layersTierMeasure(inp, d.LAYERS_RULES, { stride: 60 });
-  assert.equal(m.version, 'v27'); assert.equal(m.stride, 60);
+  assert.equal(m.version, 'v28'); assert.equal(m.stride, 60);
   assert.ok(m.cuts >= 3 && m.from === inp.market.spy.t[120] && m.to < '2026-11-13', JSON.stringify([m.cuts, m.from, m.to]));
   for (const h of ['w1', 'm1', 'm3', 'm6']) {
     const cells = m.per[h], total = [-2, -1, 0, 1, 2].reduce((s, t) => s + cells[t].n, 0);
@@ -1152,7 +1152,7 @@ test('LAYERS_RULES.horizons.options: shadow is on, every horizon\'s split sums t
   assert.deepEqual(J_(O.split.m6), J_(O.split.m3));
   assert.deepEqual(J_(O.max), { flow: 4, unusual: 3, skew: 3 });
   assert.deepEqual([H.layers.w1.options, H.layers.m1.options, H.layers.m3.options, H.layers.m6.options], [30, 20, 10, 5]);
-  assert.equal(d.LAYERS_RULES.version, 'v27');
+  assert.equal(d.LAYERS_RULES.version, 'v28');
 });
 
 test('layersOptionsRows: Flow against the stock\'s own average, the level alone while it has none, a thin day not read', () => {
@@ -1434,7 +1434,7 @@ test('the trading-day arithmetic the clock runs on: weekends and the page\'s own
 test('the rule\'s numbers are the ruled ones (rulings P and R): funds, the gate, 60 to 90 days, 5% under, the two lines, 21 sessions, the target', () => {
   const P = load().LAYERS_RULES.optionsPlan;
   assert.deepEqual(J_(P), { funds: [['SPY', 'S&P 500 fund'], ['QQQ', 'Nasdaq 100 fund']], gate: { h: 'm1', tier: 2, kMax: 10 }, expiry: { min: 60, max: 90 },
-    below: 0.05, floor: 0.15, fall: 0.05, optLine: 0.5, cost: [35, 45], spreadMax: 5, clock: 21, stake: 2, target: { opt: 1, stock: 0.1, part: 0.25 } });
+    below: 0.05, floor: 0.15, fall: 0.05, optLine: 0.5, cost: [35, 45], spreadMax: 5, clock: 21, stake: 2, target: { opt: 1, stock: 0.1, part: 0.25, rest: 1 } });   // rest: the floor of the rest, the price paid (v28)
 });
 
 test('layersOptionsPlan: the call nearest 5% under the price, stepped down while a 5% fall costs over 45%, with the line as two prices', () => {
