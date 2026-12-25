@@ -44,3 +44,11 @@ test('every spec file takes `test` from lib/desk.js (the PIN guard), never from 
 test('a spec file stays under 150 KB: split it by subject before it passes', () => {
   for (const f of specs) assert.ok(readFileSync(path.join(DIR, f)).length <= 150_000, `${f} is ${readFileSync(path.join(DIR, f)).length} bytes`);
 });
+
+test('every project in playwright.config.js runs on one worker: two files of one project never run side by side', () => {
+  const cfg = readFileSync(path.join(DIR, '../playwright.config.js'), 'utf8');
+  const projects = cfg.slice(cfg.indexOf('  projects: ['));
+  const names = [...projects.matchAll(/^ {6}name: '([\w-]+)',$/gm)].map((m) => m[1]);
+  assert.deepEqual(names, ['desktop', 'tablet', 'mobile-chrome', 'iphone']);
+  for (const n of names) assert.match(projects, new RegExp(`^ {6}name: '${n}',\\n {6}workers: 1,$`, 'm'), `the ${n} project has no \`workers: 1\``);
+});
