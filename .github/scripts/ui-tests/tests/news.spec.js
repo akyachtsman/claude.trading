@@ -352,6 +352,19 @@ test('S75: the news topic asks the AI helper once per typing, shows what it sear
   await expect(note).toHaveText('');
   eqS((await searches()).map((b) => b.topic), ['fed rate'], 'and the refresh that was waiting for it searched nothing for the abandoned topic');
 
+  // 3b2) ...and one that lands after the box was CLEARED. Nothing is asked for an empty topic, so the abandoned request is still the one
+  //      in flight: here only the topic check keeps its answer out (a retype to another topic is also stopped by step 4d's rule).
+  await page.evaluate(() => {
+    __reset();
+    __n.interpret = (b) => new Promise((res) => { __n.gate = () => res({ ok: true, topic: b.topic, query: 'Cerebras', ai: 'rewrote' }); });
+  });
+  await type('cerebres');
+  await expect.poll(interprets).toBe(1);
+  await page.locator('#newsTopicClear').click();
+  await page.evaluate(async () => { __n.gate(); await new Promise((r) => setTimeout(r, 100)); });
+  eqS(await page.evaluate(() => [localStorage.getItem('news_topic_ai_v1'), newsInterp]), [null, null], 'the reading that landed after the box was cleared was stored nowhere');
+  await expect(note).toHaveText('');
+
   // 3c) a stored reading is only ever FOR the topic it was made for: another tab (or an older save) can leave the storage
   //     holding `cerebres` -> `Cerebras` while the saved topic is `fed rate`; that reading must neither be used nor searched
   await page.evaluate(() => {
