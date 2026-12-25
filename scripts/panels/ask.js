@@ -304,134 +304,7 @@ function openAskSched(pin, opener) {
       list.appendChild(summaryEl);
       syncSummary();
     }
-    askSched.forEach((r, i) => {
-      const row = el('div', 'ask-sched-row');
-
-      /* The on/off switch, LABELLED and stating which state it is in (owner
-         request 2026-08-18: "provide a way for me to turn on and off the daily
-         reports"). The capability was already here, but as a bare checkbox
-         carrying only an aria-label — on screen it was an unmarked box at the
-         head of the row, so the one control that stops the desk emailing you
-         was the least findable thing in the dialog. It now says On or Paused
-         beside itself, and a paused row dims so the roster shows at a glance
-         which questions are actually going to fire. */
-      const on = document.createElement('input');
-      on.type = 'checkbox'; on.checked = r.enabled;
-      on.id = 'askSchedOn' + i;
-      const onLbl = el('label', 'ask-sched-lbl ask-sched-on', r.enabled ? 'On' : 'Paused');
-      onLbl.htmlFor = on.id;
-      onLbl.title = 'Turn this scheduled question on or off. A paused question stays in the roster and fires nothing.';
-      on.addEventListener('change', () => {
-        r.enabled = on.checked;
-        onLbl.textContent = r.enabled ? 'On' : 'Paused';
-        row.classList.toggle('ask-sched-row--off', !r.enabled);
-        syncSummary();
-        touch();
-      });
-      if (!r.enabled) row.classList.add('ask-sched-row--off');
-
-      const q = document.createElement('input');
-      q.type = 'text'; q.className = 'legacy-input ask-sched-q'; q.value = r.prompt; q.maxLength = 500;
-      q.placeholder = 'e.g. Summarise the market and my watchlist, and name the best setups';
-      q.setAttribute('aria-label', 'Question');
-      q.addEventListener('input', () => { r.prompt = q.value.slice(0, 500); touch(); });
-
-      const cad = document.createElement('select');
-      cad.className = 'legacy-input ask-sched-cad';
-      cad.setAttribute('aria-label', 'How often');
-      for (const [key, label] of ASK_CADENCES) {
-        const o = document.createElement('option');
-        o.value = key; o.textContent = label;
-        cad.appendChild(o);
-      }
-      cad.value = askCadenceKey(r);
-      cad.addEventListener('change', () => {
-        const spec = ASK_CADENCES.find(c => c[0] === cad.value);
-        if (!spec) return;
-        r.cadence = spec[2];
-        if (spec[3]) r.everyHours = spec[3];
-        touch();
-        draw();          /* the time control itself changes shape — see askAtTheHour */
-      });
-
-      /* Two different controls, deliberately: an at-the-hour cadence has only a
-         minute to set, and a clock face there would invite an hour it ignores. */
-      let when;
-      if (askAtTheHour(r)) {
-        when = document.createElement('select');
-        when.className = 'legacy-input ask-sched-min';
-        when.setAttribute('aria-label', 'Minutes past the hour');
-        for (let m = 0; m < 60; m += 5) {
-          const o = document.createElement('option');
-          o.value = String(m); o.textContent = ':' + String(m).padStart(2, '0');
-          when.appendChild(o);
-        }
-        when.value = String(r.atMin);
-        when.addEventListener('change', () => { r.atMin = Number(when.value) || 0; touch(); draw(); });
-      } else {
-        when = document.createElement('input');
-        when.type = 'time'; when.step = '300'; when.className = 'legacy-input ask-sched-time';
-        when.setAttribute('aria-label', 'Time (Pacific)');
-        when.value = String(r.atHour).padStart(2, '0') + ':' + String(r.atMin).padStart(2, '0');
-        when.addEventListener('change', () => {
-          const m = /^(\d{2}):(\d{2})$/.exec(when.value || '');
-          if (!m) { when.value = String(r.atHour).padStart(2, '0') + ':' + String(r.atMin).padStart(2, '0'); return; }
-          r.atHour = Math.min(23, Number(m[1]));
-          const mins = Math.min(55, Number(m[2]));
-          r.atMin = mins - (mins % 5);            /* snap to the grid the cron ticks on */
-          touch(); draw();
-        });
-      }
-
-      const mkt = document.createElement('input');
-      mkt.type = 'checkbox'; mkt.checked = r.marketOnly;
-      mkt.id = 'askSchedMkt' + i;
-      mkt.addEventListener('change', () => { r.marketOnly = mkt.checked; touch(); });
-      const mktLbl = el('label', 'ask-sched-lbl', 'market hrs only');
-      mktLbl.htmlFor = mkt.id;
-      mktLbl.title = 'Skip the firing unless the US market is in session (pre-market through after-hours, weekdays). Exchange holidays are not excluded.';
-
-      /* Run now uses the DRAFT prompt and does not save — it is how you find out
-         what the 8am answer will look like without waiting until 8am. */
-      const now = el('button', 'legacy-btn legacy-btn-secondary', 'Run now'); now.type = 'button';
-      now.disabled = !r.prompt.trim() || !askRun || askBusy;
-      now.title = 'Ask this question right now, in the thread. Does not save the schedule.';
-      now.addEventListener('click', () => {
-        if (!askRun || !r.prompt.trim()) return;
-        closeModal(back);
-        askRun(r.prompt.trim(), { scheduled: true });
-      });
-
-      const del = el('button', 'legacy-btn legacy-btn-secondary', '✕'); del.type = 'button';
-      del.setAttribute('aria-label', 'Remove this question');
-      del.addEventListener('click', () => { askSched.splice(i, 1); touch(); draw(); });
-
-      const head = el('div', 'ask-sched-head');
-      head.appendChild(on); head.appendChild(onLbl); head.appendChild(q); head.appendChild(del);
-      const foot = el('div', 'ask-sched-foot');
-      foot.appendChild(cad); foot.appendChild(when);
-      foot.appendChild(mkt); foot.appendChild(mktLbl);
-      foot.appendChild(now);
-      /* The schedule in words, and whether it has actually run. A roster that
-         showed only what was CONFIGURED could not tell a working row from one
-         that has been failing quietly since it was written. */
-      const state = [askSchedWhen(r)];
-      if (r.lastRunAt) {
-        /* DATE as well as clock (Codex review, PR #241). A daily row prints the
-           same plausible "last run 08:00" whether it fired this morning or
-           stopped a week ago, and this line is the only place the roster says
-           whether cron is alive at all — a stale row that reads healthy is
-           worse than one that reads blank. Today stays clock-only, so the
-           common case is not made noisier to cover the rare one. */
-        state.push('last run ' + fmtSchedRun(r.lastRunAt) +
-          (r.lastStatus && r.lastStatus !== 'ok' ? ' — ' + r.lastStatus : ''));
-      } else if (r.id != null) {
-        state.push('not run yet');
-      }
-      foot.appendChild(el('span', 'ask-sched-when', state.join(' · ')));
-      row.appendChild(head); row.appendChild(foot);
-      list.appendChild(row);
-    });
+    askSched.forEach((r, i) => list.appendChild(askSchedRowEl(r, i, { back, touch, draw, syncSummary })));
   };
 
   /* A write REPLACES the whole roster, so it is only allowed on top of a read
@@ -532,6 +405,147 @@ function openAskSched(pin, opener) {
   load();
 }
 
+/* One question's row in the roster editor. `ctl` is the dialog's own: its backdrop, `touch` (mark the draft
+   unsaved), `draw` (redraw every row) and `syncSummary` (the line that says how many are active). */
+function askSchedRowEl(r, i, ctl) {
+  const { back, touch, draw, syncSummary } = ctl;
+  const row = el('div', 'ask-sched-row');
+
+  /* The on/off switch, LABELLED and stating which state it is in (owner
+     request 2026-08-18: "provide a way for me to turn on and off the daily
+     reports"). The capability was already here, but as a bare checkbox
+     carrying only an aria-label — on screen it was an unmarked box at the
+     head of the row, so the one control that stops the desk emailing you
+     was the least findable thing in the dialog. It now says On or Paused
+     beside itself, and a paused row dims so the roster shows at a glance
+     which questions are actually going to fire. */
+  const on = document.createElement('input');
+  on.type = 'checkbox'; on.checked = r.enabled;
+  on.id = 'askSchedOn' + i;
+  const onLbl = el('label', 'ask-sched-lbl ask-sched-on', r.enabled ? 'On' : 'Paused');
+  onLbl.htmlFor = on.id;
+  onLbl.title = 'Turn this scheduled question on or off. A paused question stays in the roster and fires nothing.';
+  on.addEventListener('change', () => {
+    r.enabled = on.checked;
+    onLbl.textContent = r.enabled ? 'On' : 'Paused';
+    row.classList.toggle('ask-sched-row--off', !r.enabled);
+    syncSummary();
+    touch();
+  });
+  if (!r.enabled) row.classList.add('ask-sched-row--off');
+
+  const q = document.createElement('input');
+  q.type = 'text'; q.className = 'legacy-input ask-sched-q'; q.value = r.prompt; q.maxLength = 500;
+  q.placeholder = 'e.g. Summarise the market and my watchlist, and name the best setups';
+  q.setAttribute('aria-label', 'Question');
+  q.addEventListener('input', () => { r.prompt = q.value.slice(0, 500); touch(); });
+
+  const cad = document.createElement('select');
+  cad.className = 'legacy-input ask-sched-cad';
+  cad.setAttribute('aria-label', 'How often');
+  for (const [key, label] of ASK_CADENCES) {
+    const o = document.createElement('option');
+    o.value = key; o.textContent = label;
+    cad.appendChild(o);
+  }
+  cad.value = askCadenceKey(r);
+  cad.addEventListener('change', () => {
+    const spec = ASK_CADENCES.find(c => c[0] === cad.value);
+    if (!spec) return;
+    r.cadence = spec[2];
+    if (spec[3]) r.everyHours = spec[3];
+    touch();
+    draw();          /* the time control itself changes shape — see askAtTheHour */
+  });
+
+  const when = askSchedWhenInput(r, touch, draw);
+
+  const mkt = document.createElement('input');
+  mkt.type = 'checkbox'; mkt.checked = r.marketOnly;
+  mkt.id = 'askSchedMkt' + i;
+  mkt.addEventListener('change', () => { r.marketOnly = mkt.checked; touch(); });
+  const mktLbl = el('label', 'ask-sched-lbl', 'market hrs only');
+  mktLbl.htmlFor = mkt.id;
+  mktLbl.title = 'Skip the firing unless the US market is in session (pre-market through after-hours, weekdays). Exchange holidays are not excluded.';
+
+  /* Run now uses the DRAFT prompt and does not save — it is how you find out
+     what the 8am answer will look like without waiting until 8am. */
+  const now = el('button', 'legacy-btn legacy-btn-secondary', 'Run now'); now.type = 'button';
+  now.disabled = !r.prompt.trim() || !askRun || askBusy;
+  now.title = 'Ask this question right now, in the thread. Does not save the schedule.';
+  now.addEventListener('click', () => {
+    if (!askRun || !r.prompt.trim()) return;
+    closeModal(back);
+    askRun(r.prompt.trim(), { scheduled: true });
+  });
+
+  const del = el('button', 'legacy-btn legacy-btn-secondary', '✕'); del.type = 'button';
+  del.setAttribute('aria-label', 'Remove this question');
+  del.addEventListener('click', () => { askSched.splice(i, 1); touch(); draw(); });
+
+  const head = el('div', 'ask-sched-head');
+  head.appendChild(on); head.appendChild(onLbl); head.appendChild(q); head.appendChild(del);
+  const foot = el('div', 'ask-sched-foot');
+  foot.appendChild(cad); foot.appendChild(when);
+  foot.appendChild(mkt); foot.appendChild(mktLbl);
+  foot.appendChild(now);
+  foot.appendChild(el('span', 'ask-sched-when', askSchedStateLine(r)));
+  row.appendChild(head); row.appendChild(foot);
+  return row;
+}
+
+function askSchedWhenInput(r, touch, draw) {
+  /* Two different controls, deliberately: an at-the-hour cadence has only a
+     minute to set, and a clock face there would invite an hour it ignores. */
+  let when;
+  if (askAtTheHour(r)) {
+    when = document.createElement('select');
+    when.className = 'legacy-input ask-sched-min';
+    when.setAttribute('aria-label', 'Minutes past the hour');
+    for (let m = 0; m < 60; m += 5) {
+      const o = document.createElement('option');
+      o.value = String(m); o.textContent = ':' + String(m).padStart(2, '0');
+      when.appendChild(o);
+    }
+    when.value = String(r.atMin);
+    when.addEventListener('change', () => { r.atMin = Number(when.value) || 0; touch(); draw(); });
+  } else {
+    when = document.createElement('input');
+    when.type = 'time'; when.step = '300'; when.className = 'legacy-input ask-sched-time';
+    when.setAttribute('aria-label', 'Time (Pacific)');
+    when.value = String(r.atHour).padStart(2, '0') + ':' + String(r.atMin).padStart(2, '0');
+    when.addEventListener('change', () => {
+      const m = /^(\d{2}):(\d{2})$/.exec(when.value || '');
+      if (!m) { when.value = String(r.atHour).padStart(2, '0') + ':' + String(r.atMin).padStart(2, '0'); return; }
+      r.atHour = Math.min(23, Number(m[1]));
+      const mins = Math.min(55, Number(m[2]));
+      r.atMin = mins - (mins % 5);            /* snap to the grid the cron ticks on */
+      touch(); draw();
+    });
+  }
+  return when;
+}
+
+function askSchedStateLine(r) {
+  /* The schedule in words, and whether it has actually run. A roster that
+     showed only what was CONFIGURED could not tell a working row from one
+     that has been failing quietly since it was written. */
+  const state = [askSchedWhen(r)];
+  if (r.lastRunAt) {
+    /* DATE as well as clock (Codex review, PR #241). A daily row prints the
+       same plausible "last run 08:00" whether it fired this morning or
+       stopped a week ago, and this line is the only place the roster says
+       whether cron is alive at all — a stale row that reads healthy is
+       worse than one that reads blank. Today stays clock-only, so the
+       common case is not made noisier to cover the rare one. */
+    state.push('last run ' + fmtSchedRun(r.lastRunAt) +
+      (r.lastStatus && r.lastStatus !== 'ok' ? ' — ' + r.lastStatus : ''));
+  } else if (r.id != null) {
+    state.push('not run yet');
+  }
+  return state.join(' · ');
+}
+
 /* THE GUARD for the model switch. The control being drawn `disabled` is the picture of this rule and not the
    rule: paint() derives `disabled` from it, and askTierWrite() asks it again before sending anything — so
    an unread, failed, empty or saving switch is inert even if a button's attribute is removed, and the
@@ -604,6 +618,9 @@ async function askTierWrite(pin, id) {
   }
 }
 
+/* renderAsk draws the panel in this order: the demo note or the live lamp, the composer (askComposer), the model
+   switch (askTierSwitch), their places on the page (askLayout), the saved conversation (askReplay), then the
+   wiring: Clear (askWireClear) and the one send path (askSender). The parts follow in that order. */
 function renderAsk() {
   const body = document.getElementById('askBody');
   const lampEl = document.getElementById('askLamp');
@@ -630,6 +647,34 @@ function renderAsk() {
      toward the desk-wide lockout (Codex P2, PR #366). */
   const pinNow = () => (authed ? askTierSessionPin() : null);
 
+  const ui = askComposer(pinNow);
+  const tier = askTierSwitch(ui.thread, pinNow);
+  askLayout(body, ui, tier, authed, pinNow);
+  const write = askThreadWriters(ui.thread, authed);
+
+  /* replay the stored conversation on load (FR-MEM5). Hold input until the
+     replay settles: a question submitted mid-hydration would append above the
+     replayed history and land the transcript out of chronological order. */
+  /* An open visitor has no saved conversation to replay (a PIN RPC), so nothing is held back. */
+  if (authed) askReplay(ui, write, pinNow);
+
+  askWireClear(ui, pinNow);
+
+  const runAsk = askSender(ui, write, authed, pinNow);
+  askRun = runAsk;
+
+  const { form, input } = ui;
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const q = input.value.trim();
+    if (!q) return;
+    await runAsk(q);
+    input.focus();
+  });
+}
+
+/* The controls, built and wired but not yet placed. The Verify arm lives here: `verifyArmed` reads it. */
+function askComposer(pinNow) {
   const toolbar = el('div', 'ask-toolbar');
   const clearBtn = el('button', 'ask-clear', 'Clear'); clearBtn.type = 'button'; clearBtn.hidden = true;
   clearBtn.setAttribute('aria-label', 'Clear the saved conversation');
@@ -683,6 +728,11 @@ function renderAsk() {
   const sysBtn = el('button', 'legacy-btn legacy-btn-secondary', '⚙'); sysBtn.type = 'button';
   sysBtn.setAttribute('aria-label', 'Edit the Ask-the-desk system prompt');
   sysBtn.addEventListener('click', () => openSysPromptModal(pinNow(), sysBtn));
+  const err = el('p', 'lock-error', ''); err.hidden = true;
+  return { toolbar, clearBtn, thread, form, input, btn, stopBtn, verifyBtn, schedBtn, sysBtn, err, setVerify, verifyArmed: () => askVerify };
+}
+
+function askTierSwitch(thread, pinNow) {
   /* The model switch (desk_021) — the owner's, so only for an unlocked desk. Its OWN row, deliberately NOT
      inside .ask-toolbar: that toolbar is display:none while Clear is hidden, which is every desk with no
      saved history, and a switch nobody can see is the failure to avoid. Toggle buttons in a group
@@ -736,7 +786,12 @@ function renderAsk() {
     tierNote.textContent = askTier.note;
     if (atEnd) thread.scrollTop = thread.scrollHeight;
   };
-  const err = el('p', 'lock-error', ''); err.hidden = true;
+  return { tierBox, paintTier };
+}
+
+function askLayout(body, ui, tier, authed, pinNow) {
+  const { toolbar, thread, form, input, btn, stopBtn, verifyBtn, schedBtn, sysBtn, err } = ui;
+  const { tierBox, paintTier } = tier;
   form.appendChild(input); form.appendChild(btn); form.appendChild(stopBtn);
   /* Verify costs extra and the server ignores it for an open question; ⏱ and ⚙ are PIN RPCs */
   if (authed) { form.appendChild(verifyBtn); form.appendChild(schedBtn); form.appendChild(sysBtn); }
@@ -750,7 +805,10 @@ function renderAsk() {
     body.appendChild(el('p', 'lock-explain ask-open-note',
       'Open to visitors — a limited number of questions a day, nothing is saved, and it knows nothing about the accounts. Unlock the desk for saved history, your positions and scheduled questions.'));
   }
+}
 
+/* What goes under an answer in the thread: its sources, the model that produced it, when it came in. */
+function askThreadWriters(thread, authed) {
   /* sources footer (FR-TR2): web citations rendered as safe links (textContent).
      COLLAPSED behind one "Sources (N)" line (owner 2026-10-14: "Collapse them" — six headline links under every
      answer crowded the thread). A native <details>, so Enter/Space and a tap open it with no script, and it is drawn
@@ -815,46 +873,48 @@ function renderAsk() {
   /* On a failed question the owner is told which model was asked for, so a provider refusing one model is
      diagnosable from the screen (the server sends it to the owner only). */
   const askedModelTag = res => (authed && res && typeof res.model === 'string' && res.model) ? ' (model: ' + askModelLabel(res.model) + ')' : '';
+  return { appendSources, appendModelProof, appendWhen, askedModelTag };
+}
 
-  /* replay the stored conversation on load (FR-MEM5). Hold input until the
-     replay settles: a question submitted mid-hydration would append above the
-     replayed history and land the transcript out of chronological order. */
-  /* An open visitor has no saved conversation to replay (a PIN RPC), so nothing is held back. */
-  if (authed) {
-    input.disabled = true; btn.disabled = true;
-    deskChatHistory(pinNow()).then(rows => {
-      /* A failed read is not an empty history — an empty thread would tell the
-         owner there is nothing saved when it may all still be there. */
-      if (rows === null) {
-        err.textContent = 'Could not load your saved conversation — earlier questions may exist but are not shown.';
-        err.hidden = false;
-      }
-      (rows || []).forEach(r => {
-        /* Replay the scheduled marker the live path already draws (desk_019).
-           The styling and the intent predate this — what was missing is that
-           REPLAYED rows had no way to know, so every brief the desk asked itself
-           came back looking like a question the owner had typed and forgotten.
-           Rows written before desk_019 have no origin and render unmarked, which
-           is honest: nothing recorded where they came from. */
-        const sched = r.origin === 'scheduled';
-        const qEl = el('p', 'ask-q' + (sched ? ' ask-q--sched' : ''), r.question);
-        if (sched) qEl.title = 'Asked automatically on a schedule';
-        thread.appendChild(qEl);
-        thread.appendChild(el('p', 'ask-a', r.answer));
-        appendWhen(r.created_at);
-        /* desk_022: the history now carries `model` for the owner's PIN, and only when it is a real provider id (the
-           morning Routine's rows are null). The same line as a live answer, in the same place; no `tierSource` is
-           stored, so a replayed line can never claim a fallback. */
-        appendModelProof(r);
-        appendSources(r.sources);
-      });
-      clearBtn.hidden = !(rows && rows.length);
-      thread.scrollTop = thread.scrollHeight;
-    }).catch(() => {}).finally(() => {
-      input.disabled = false; btn.disabled = false;
+function askReplay(ui, write, pinNow) {
+  const { thread, input, btn, clearBtn, err } = ui;
+  const { appendSources, appendModelProof, appendWhen } = write;
+  input.disabled = true; btn.disabled = true;
+  deskChatHistory(pinNow()).then(rows => {
+    /* A failed read is not an empty history — an empty thread would tell the
+       owner there is nothing saved when it may all still be there. */
+    if (rows === null) {
+      err.textContent = 'Could not load your saved conversation — earlier questions may exist but are not shown.';
+      err.hidden = false;
+    }
+    (rows || []).forEach(r => {
+      /* Replay the scheduled marker the live path already draws (desk_019).
+         The styling and the intent predate this — what was missing is that
+         REPLAYED rows had no way to know, so every brief the desk asked itself
+         came back looking like a question the owner had typed and forgotten.
+         Rows written before desk_019 have no origin and render unmarked, which
+         is honest: nothing recorded where they came from. */
+      const sched = r.origin === 'scheduled';
+      const qEl = el('p', 'ask-q' + (sched ? ' ask-q--sched' : ''), r.question);
+      if (sched) qEl.title = 'Asked automatically on a schedule';
+      thread.appendChild(qEl);
+      thread.appendChild(el('p', 'ask-a', r.answer));
+      appendWhen(r.created_at);
+      /* desk_022: the history now carries `model` for the owner's PIN, and only when it is a real provider id (the
+         morning Routine's rows are null). The same line as a live answer, in the same place; no `tierSource` is
+         stored, so a replayed line can never claim a fallback. */
+      appendModelProof(r);
+      appendSources(r.sources);
     });
-  }
+    clearBtn.hidden = !(rows && rows.length);
+    thread.scrollTop = thread.scrollHeight;
+  }).catch(() => {}).finally(() => {
+    input.disabled = false; btn.disabled = false;
+  });
+}
 
+function askWireClear(ui, pinNow) {
+  const { thread, clearBtn, err } = ui;
   clearBtn.addEventListener('click', async () => {
     if (!confirm('Clear the entire saved conversation? This permanently deletes all stored history.')) return;
     clearBtn.disabled = true;
@@ -869,11 +929,15 @@ function renderAsk() {
       err.hidden = false;
     }
   });
+}
 
-  /* ONE send path for a typed question and a scheduled one. They differ only in
-     where the text came from and whether the question line is marked, so
-     sharing this keeps a scheduled answer identical to a typed one in the
-     thread, in desk_chat_memory, and in how failures surface. */
+/* ONE send path for a typed question and a scheduled one. They differ only in
+   where the text came from and whether the question line is marked, so
+   sharing this keeps a scheduled answer identical to a typed one in the
+   thread, in desk_chat_memory, and in how failures surface. */
+function askSender(ui, write, authed, pinNow) {
+  const { thread, input, btn, stopBtn, clearBtn, err, setVerify } = ui;
+  const { appendSources, appendModelProof, appendWhen, askedModelTag } = write;
   async function runAsk(q, { scheduled = false } = {}) {
     if (!q || askBusy) return;
     askBusy = true;
@@ -895,7 +959,7 @@ function renderAsk() {
     /* Read once, here, so a mid-flight toggle can't change what THIS question
        was sent with — the arm the owner set when they pressed Ask is the arm
        that applies to the answer they get back. */
-    const verifyThis = askVerify;
+    const verifyThis = ui.verifyArmed();
     const res = await deskAsk(pinNow(), q, buildAskContext(), askAbort.signal, verifyThis)
       .catch(e => (e && e.name === 'AbortError')
         ? { ok: false, stopped: true }
@@ -933,15 +997,7 @@ function renderAsk() {
     thread.scrollTop = thread.scrollHeight;
     return res;
   }
-  askRun = runAsk;
-
-  form.addEventListener('submit', async e => {
-    e.preventDefault();
-    const q = input.value.trim();
-    if (!q) return;
-    await runAsk(q);
-    input.focus();
-  });
+  return runAsk;
 }
 
 /* Ask-the-desk system prompt (desk_009) — an on-demand modal (owner request

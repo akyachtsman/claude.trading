@@ -109,7 +109,7 @@ M_SOURCES = [
  ('opening does not keep the links on screen inside the thread', 'app', [("      if (over > 0) thread.scrollTop += Math.min(over, Math.max(0, f.top - t.top));\n", "")]),
  ('opening pushes the "Sources" line itself out of a short thread', 'app', [("thread.scrollTop += Math.min(over, Math.max(0, f.top - t.top));", "thread.scrollTop += over;")]),
  ('opening scrolls the PAGE to the footer', 'app', [("      if (over > 0) thread.scrollTop += Math.min(over, Math.max(0, f.top - t.top));\n", "      foot.scrollIntoView({ block: 'end' });\n")]),
- ('a replayed answer\'s footer is drawn open', 'app', [("        appendSources(r.sources);\n      });", "        appendSources(r.sources);\n        { const d = thread.lastElementChild; if (d && d.tagName === 'DETAILS') d.open = true; }\n      });")]),
+ ('a replayed answer\'s footer is drawn open', 'app', [("      appendSources(r.sources);\n    });", "      appendSources(r.sources);\n      { const d = thread.lastElementChild; if (d && d.tagName === 'DETAILS') d.open = true; }\n    });")]),
  ('CSS: the "Sources" line wears the accent colour of the links', 'css', [("font: 600 var(--font-2xs)/1.3 var(--font-sans); color: var(--color-text-secondary); }\n.ask-sources > summary::-webkit-details-marker", "font: 600 var(--font-2xs)/1.3 var(--font-sans); color: var(--color-accent); }\n.ask-sources > summary::-webkit-details-marker")]),
  ('CSS: the "Sources" line gives no pointer cursor', 'css', [("display: inline-flex; align-items: center; gap: 4px; cursor: pointer; padding: 4px 0;", "display: inline-flex; align-items: center; gap: 4px; padding: 4px 0;")]),
 ]
