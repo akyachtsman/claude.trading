@@ -544,6 +544,30 @@ test('S26: tiles drag to arrange; sort snaps to Manual; a drop writes once, Esca
   }, inBand);
   expect(aim.inZone, 'the aim point is inside the band\'s drop zone').toBe(true);
   expect(aim.sameRow, 'and the first three tiles share a row').toBe(true);
+  // A log of what the BROWSER hands the page during this drag, for a miss's report (see `dragSeen` below). The first
+  // report with the page's own state (PR #426's CI run, tablet) showed the drag ON, its tile still in place, and the
+  // pointer the page last saw at the FIRST step after the press: about twenty later moves never reached the page's
+  // `pointermove` listener. Which events did arrive says why: mouse moves with no pointer moves (the browser
+  // cancelled the pointer), a `dragstart` (a native drag took the gesture), a lost capture, or nothing at all.
+  // Capture phase on `window`, passive, a run of one type (or of two alternating) kept as its count and last position.
+  await page.evaluate(() => {
+    if (window.__s26ev) return;
+    const log = window.__s26ev = [];
+    const sel = () => { const s = document.getSelection(); return s ? s.type + ':' + String(s).length : 'none'; };
+    const where = (e) => (e.clientX == null ? '' : '@' + Math.round(e.clientX) + ',' + Math.round(e.clientY));
+    const who = (e) => { const t = e.target; return !t || !t.tagName ? '' : '>' + t.tagName.toLowerCase() + (t.isConnected === false ? '(detached)' : ''); };
+    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'gotpointercapture', 'lostpointercapture',
+      'mousedown', 'mousemove', 'mouseup', 'dragstart', 'dragend', 'selectstart', 'touchstart', 'touchcancel', 'contextmenu', 'blur']) {
+      window.addEventListener(type, (e) => {
+        // a move is counted on its type's entry when that is one of the last two (pointer and mouse moves alternate)
+        const last = log.slice(-2).reverse().find(x => x.type === type);
+        const extra = type === 'mousedown' || type === 'dragstart' ? ' sel ' + sel() : '';
+        if (last) { last.n++; last.at = where(e) + who(e); return; }
+        log.push({ type, n: 1, at: where(e) + who(e) + extra });
+        if (log.length > 60) log.shift();
+      }, { capture: true, passive: true });
+    }
+  });
   await page.mouse.move(aim.from.x, aim.from.y);
   await page.mouse.down();
   await page.mouse.move(aim.from.x + 40, aim.from.y + 20, { steps: 5 });
@@ -577,8 +601,9 @@ test('S26: tiles drag to arrange; sort snaps to Manual; a drop writes once, Esca
   // What the PAGE holds for this drag, for a miss's report. Tablet has needed its retry here several times with the
   // marker one tile to the left for the whole 8 s (2026-12-25: three of about ten CI runs), and "marker" and "pointer"
   // alone do not say why: the pointer the page last saw, the slot it works out from it, which tile it holds as the
-  // dragged one, where the first four tiles are, and the visual viewport (a zoomed or offset one would put the
-  // pointer the page sees somewhere else than the one sent).
+  // dragged one, where the first four tiles are, the visual viewport (a zoomed or offset one would put the
+  // pointer the page sees somewhere else than the one sent), whether the document holds focus, and the last
+  // sixteen entries of the event log above.
   const dragSeen = (title) => page.evaluate((title) => {
     const zone = [...document.querySelectorAll('.mkt-group-tiles[data-band]')].find(z => z.dataset.title === title);
     const tiles = zone ? [...zone.querySelectorAll('.wl-tile')] : [];
@@ -589,6 +614,8 @@ test('S26: tiles drag to arrange; sort snaps to Manual; a drop writes once, Esca
       tiles: tiles.slice(0, 4).map(t => { const r = t.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width)]; }),
       view: [window.innerWidth, document.documentElement.scrollWidth, Math.round(window.scrollX)],
       visual: vv ? [Math.round(vv.scale * 100) / 100, Math.round(vv.offsetLeft), Math.round(vv.pageLeft)] : null,
+      focus: document.hasFocus(),
+      events: (window.__s26ev || []).slice(-16).map(e => e.type + (e.n > 1 ? 'x' + e.n : '') + e.at).join(' | '),
     };
   }, title);
   let nudge = 0;
