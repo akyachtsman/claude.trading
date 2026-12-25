@@ -466,32 +466,6 @@ test('S26: tiles drag to arrange; sort snaps to Manual; a drop writes once, Esca
     return { sym, fromTitle, toTitle, fromBefore: count(fromTitle, sym), toBefore: count(toTitle, sym) };
   }, pts);
   expect(plan.fromTitle, 'the drop target is a different list').not.toBe(plan.toTitle);
-  // INVESTIGATION ONLY (draft pull request, not for merge): the same log from the FIRST drag on, with times, the
-  // selection at every press and every selection change, printed to the job log whether the step passes or not.
-  const installDragLog = () => page.evaluate(() => {
-    if (window.__s26ev) return;
-    const log = window.__s26ev = [];
-    const t0 = performance.now();
-    const sel = () => { const s = document.getSelection(); if (!s) return 'none'; const n = s.anchorNode; const el = n && (n.nodeType === 1 ? n : n.parentElement);
-      return s.type + ':' + String(s).length + (s.rangeCount ? ':' + s.getRangeAt(0).cloneContents().querySelectorAll('.wl-tile').length + 'tiles' : '') + (el ? '@' + el.tagName.toLowerCase() + '.' + String(el.className).split(' ')[0] : ''); };
-    const where = (e) => (e.clientX == null ? '' : '@' + Math.round(e.clientX) + ',' + Math.round(e.clientY));
-    const who = (e) => { const t = e.target; return !t || !t.tagName ? '' : '>' + t.tagName.toLowerCase() + (t.isConnected === false ? '(detached)' : ''); };
-    for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'gotpointercapture', 'lostpointercapture', 'pointerout', 'pointerleave',
-      'mousedown', 'mousemove', 'mouseup', 'click', 'dragstart', 'drag', 'dragend', 'dragenter', 'dragover', 'drop', 'selectstart', 'touchstart', 'touchend', 'touchcancel', 'contextmenu', 'blur', 'focus', 'keydown', 'scroll']) {
-      window.addEventListener(type, (e) => {
-        const last = log.slice(-2).reverse().find(x => x.type === type);
-        const extra = type === 'mousedown' || type === 'dragstart' || type === 'mouseup' ? ' sel ' + sel() : '';
-        const t = Math.round(performance.now() - t0);
-        if (last && !extra) { last.n++; last.at = where(e) + who(e) + ' t' + t; return; }
-        log.push({ type, n: 1, at: where(e) + who(e) + extra + ' t' + t });
-        if (log.length > 400) log.shift();
-      }, { capture: true, passive: true });
-    }
-    document.addEventListener('selectionchange', () => { log.push({ type: 'selectionchange', n: 1, at: ' sel ' + sel() + ' t' + Math.round(performance.now() - t0) }); });
-  });
-  const printDragLog = async (when) => console.log('S26 drag log [' + test.info().project.name + ', ' + when + ', retry ' + test.info().retry + ']: '
-    + await page.evaluate(() => 'on=' + wlDrag.on + ' x=' + Math.round(wlDrag.x) + ' focus=' + document.hasFocus() + ' :: ' + (window.__s26ev || []).map(e => e.type + (e.n > 1 ? 'x' + e.n : '') + e.at).join(' | ')).catch(e => 'unreadable: ' + e.message));
-  await installDragLog();
   const writesBefore = await rosterWrites(page);
   await page.mouse.move(pts.from.x, pts.from.y);
   await page.mouse.down();
@@ -576,7 +550,6 @@ test('S26: tiles drag to arrange; sort snaps to Manual; a drop writes once, Esca
   // `pointermove` listener. Which events did arrive says why: mouse moves with no pointer moves (the browser
   // cancelled the pointer), a `dragstart` (a native drag took the gesture), a lost capture, or nothing at all.
   // Capture phase on `window`, passive, a run of one type (or of two alternating) kept as its count and last position.
-  await installDragLog();
   await page.evaluate(() => {
     if (window.__s26ev) return;
     const log = window.__s26ev = [];
@@ -646,7 +619,6 @@ test('S26: tiles drag to arrange; sort snaps to Manual; a drop writes once, Esca
     };
   }, title);
   let nudge = 0;
-  try {
   await expect.poll(async () => {
     const to = (await liveAim(2, aim.title, 0.75)) || aim.to;
     await page.mouse.move(to.x + (nudge++ % 2), to.y);
@@ -656,8 +628,6 @@ test('S26: tiles drag to arrange; sort snaps to Manual; a drop writes once, Esca
   }, {
     message: 'the insertion marker sits on the left edge of the FOURTH tile, level with it', timeout: 8000,
   }).toBe('ok');
-  await printDragLog('third drag placed');
-  } catch (e) { await printDragLog('third drag MISSED'); throw e; }
   const writesInBand = await rosterWrites(page);
   await page.mouse.up();
   await expect.poll(() => rosterWrites(page), { message: 'the in-band drop is exactly one write' })
