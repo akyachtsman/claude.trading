@@ -621,74 +621,87 @@ function renderLayersNotYet() {
   }
 }
 
+/* wireLayers runs once and attaches everything the panel listens for, in this order: the hover cards, the
+   first-use measurement, clicks inside the panel (lyPanelClick), the notes (lyWireNotes), the filters
+   (lyWireFilters) and the stock card (lyWireCard). */
 function wireLayers() {
   if (lyWired) return;
   lyWired = true;
   const sec = document.getElementById('layersPanel');
   if (!sec) return;
-  /* what a hover (or a keyboard focus) on the panel resolves to: a pick's card, a market tile's reading, a sector's */
-  const resolve = t => {
-    if (!lyData) return false;
-    const tile = t.closest('.ly-tile');
-    if (tile) { const st = lyStock(tile.dataset.sym); if (!st) return false; lyTipStock(st, 'tile'); return true; }
-    const wt = t.closest('.ly-wtile[data-out]');
-    if (wt) { lyTipOuter(wt.dataset.out); return true; }
-    const sb = t.closest('.ly-sec[data-sec]');
-    if (sb) { lyTipSector(Number(sb.dataset.sec)); return true; }
-    return false;
-  };
-  lyHoverOn(sec, resolve, '.ly-tile, .ly-wtile[data-out], .ly-sec[data-sec]');
+  lyHoverOn(sec, lyPanelTipFor, '.ly-tile, .ly-wtile[data-out], .ly-sec[data-sec]');
   /* the demo's tier measurement starts on the panel's first use (a worker at every demo load cost the WebKit suite its budgets) */
   const wanted = () => { lyMeasureWanted(); sec.removeEventListener('pointerdown', wanted); sec.removeEventListener('keydown', wanted); };
   sec.addEventListener('pointerdown', wanted);
   sec.addEventListener('keydown', wanted);
-  sec.addEventListener('click', ev => {
-    const t = ev.target;
-    const open = t.closest('.ly-tile');
-    if (open) { lyHideTip(); if (open.dataset.fund) openLayersFund(open.dataset.fund, open); else openLayersDetail(lyStock(open.dataset.sym), open); return; }
-    const oplMore = t.closest('.ly-oplmore');
-    if (oplMore) {
-      lyState.more[oplMore.dataset.more] = true;
-      const at = oplMore.previousElementSibling;
-      renderLayers();
-      const rows = [...document.querySelectorAll('#layersGrid .ly-opl')], nb = oplMore.dataset.more === 'opl:pass' ? rows.filter(r => r.dataset.sym && r.dataset.pass === 'true')[LY_PICK_ROWS] : rows.find(r => r.dataset.sym && r.dataset.pass === 'false');
-      if (nb) nb.focus({ preventScroll: true }); else if (at && at.isConnected) at.focus({ preventScroll: true });
-      return;
-    }
-    const more = t.closest('.ly-more');
-    if (more) {
-      lyState.more[more.dataset.side + ':' + lyState.h] = true;
-      renderLayers();
-      const first = document.querySelector('#layersGrid .ly-col--' + more.dataset.side + ' .ly-tile:nth-of-type(' + (LY_PICK_ROWS + 1) + ')') || document.querySelector('#layersGrid .ly-col--' + more.dataset.side + ' .ly-tile');
-      if (first) first.focus({ preventScroll: true });
-      return;
-    }
-    const hz = t.closest('#layersHz button');
-    if (hz) {
-      if (lyState.h !== hz.dataset.h) { lyState.h = hz.dataset.h; lyState.more = {}; lySavePrefs(); renderLayers(); }
-      return;
-    }
-    const kind = t.closest('#layersKind button');
-    if (kind && !kind.disabled) { lyState.kind = kind.dataset.kind; lySavePrefs(); renderLayers(); return; }
-    const sb = t.closest('.ly-sec[data-sec]');
-    if (sb) {
-      lyHideTip();
-      const i = Number(sb.dataset.sec);
-      lyState.sec = lyState.sec === i ? -1 : i;
-      renderLayers();
-      const nb = document.querySelector('#layersWeather .ly-sec[data-sec="' + i + '"]');
-      if (nb) nb.focus({ preventScroll: true });
-      return;
-    }
-    if (t.closest('#layersWxBtn')) { lyState.wx = !lyState.wx; renderLayers(); return; }
-    const note = t.closest('.ly-note > button');
-    if (note) {
-      const was = note.getAttribute('aria-expanded') === 'true';
-      sec.querySelectorAll('.ly-note > button').forEach(b => b.setAttribute('aria-expanded', 'false'));
-      note.setAttribute('aria-expanded', String(!was));
-      return;
-    }
-  });
+  sec.addEventListener('click', ev => lyPanelClick(ev, sec));
+  lyWireNotes(sec);
+  lyWireFilters();
+  lyWireCard();
+}
+
+/* what a hover (or a keyboard focus) on the panel resolves to: a pick's card, a market tile's reading, a sector's */
+function lyPanelTipFor(t) {
+  if (!lyData) return false;
+  const tile = t.closest('.ly-tile');
+  if (tile) { const st = lyStock(tile.dataset.sym); if (!st) return false; lyTipStock(st, 'tile'); return true; }
+  const wt = t.closest('.ly-wtile[data-out]');
+  if (wt) { lyTipOuter(wt.dataset.out); return true; }
+  const sb = t.closest('.ly-sec[data-sec]');
+  if (sb) { lyTipSector(Number(sb.dataset.sec)); return true; }
+  return false;
+}
+
+/* A click anywhere in the panel: the first thing it landed on, from a pick down to a note, decides what happens. */
+function lyPanelClick(ev, sec) {
+  const t = ev.target;
+  const open = t.closest('.ly-tile');
+  if (open) { lyHideTip(); if (open.dataset.fund) openLayersFund(open.dataset.fund, open); else openLayersDetail(lyStock(open.dataset.sym), open); return; }
+  const oplMore = t.closest('.ly-oplmore');
+  if (oplMore) {
+    lyState.more[oplMore.dataset.more] = true;
+    const at = oplMore.previousElementSibling;
+    renderLayers();
+    const rows = [...document.querySelectorAll('#layersGrid .ly-opl')], nb = oplMore.dataset.more === 'opl:pass' ? rows.filter(r => r.dataset.sym && r.dataset.pass === 'true')[LY_PICK_ROWS] : rows.find(r => r.dataset.sym && r.dataset.pass === 'false');
+    if (nb) nb.focus({ preventScroll: true }); else if (at && at.isConnected) at.focus({ preventScroll: true });
+    return;
+  }
+  const more = t.closest('.ly-more');
+  if (more) {
+    lyState.more[more.dataset.side + ':' + lyState.h] = true;
+    renderLayers();
+    const first = document.querySelector('#layersGrid .ly-col--' + more.dataset.side + ' .ly-tile:nth-of-type(' + (LY_PICK_ROWS + 1) + ')') || document.querySelector('#layersGrid .ly-col--' + more.dataset.side + ' .ly-tile');
+    if (first) first.focus({ preventScroll: true });
+    return;
+  }
+  const hz = t.closest('#layersHz button');
+  if (hz) {
+    if (lyState.h !== hz.dataset.h) { lyState.h = hz.dataset.h; lyState.more = {}; lySavePrefs(); renderLayers(); }
+    return;
+  }
+  const kind = t.closest('#layersKind button');
+  if (kind && !kind.disabled) { lyState.kind = kind.dataset.kind; lySavePrefs(); renderLayers(); return; }
+  const sb = t.closest('.ly-sec[data-sec]');
+  if (sb) {
+    lyHideTip();
+    const i = Number(sb.dataset.sec);
+    lyState.sec = lyState.sec === i ? -1 : i;
+    renderLayers();
+    const nb = document.querySelector('#layersWeather .ly-sec[data-sec="' + i + '"]');
+    if (nb) nb.focus({ preventScroll: true });
+    return;
+  }
+  if (t.closest('#layersWxBtn')) { lyState.wx = !lyState.wx; renderLayers(); return; }
+  const note = t.closest('.ly-note > button');
+  if (note) {
+    const was = note.getAttribute('aria-expanded') === 'true';
+    sec.querySelectorAll('.ly-note > button').forEach(b => b.setAttribute('aria-expanded', 'false'));
+    note.setAttribute('aria-expanded', String(!was));
+    return;
+  }
+}
+
+function lyWireNotes(sec) {
   document.addEventListener('click', ev => {
     if (!ev.target.closest || ev.target.closest('.ly-note')) return;
     sec.querySelectorAll('.ly-note > button[aria-expanded="true"]').forEach(b => b.setAttribute('aria-expanded', 'false'));
@@ -699,6 +712,9 @@ function wireLayers() {
     if (open) { open.setAttribute('aria-expanded', 'false'); open.focus(); return; }
     lyHideTip();
   });
+}
+
+function lyWireFilters() {
   const hov = document.getElementById('layersHover');
   if (hov) hov.addEventListener('click', () => { lyState.hover = !lyState.hover; lySavePrefs(); lySyncHover(); });
   const q = document.getElementById('layersQ');
@@ -716,6 +732,9 @@ function wireLayers() {
   if (w) w.addEventListener('change', () => { lyState.wl = w.value; renderLayers(); });
   const c = document.getElementById('layersClear');
   if (c) c.addEventListener('click', () => { lyClearFilters(); const qq = document.getElementById('layersQ'); if (qq) qq.focus(); });
+}
+
+function lyWireCard() {
   const close = document.getElementById('layersDetailClose');
   if (close) close.addEventListener('click', () => closeModal(document.getElementById('layersDetailBackdrop')));
   /* the stock card: a Why row's evidence on hover or keyboard focus (the row names the letter it came from), the ladder switches the horizon */
