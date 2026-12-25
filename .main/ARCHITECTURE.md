@@ -23,7 +23,7 @@ Symbol → file table: `docs/architecture/README.md`. When behaviour changes, up
 | Markets window and "Refresh now" (`renderMarkets()`, `#refreshNowBtn`) | `markets-window.md` |
 | News, and the topic box's AI cleanup (`wireNewsTopic`, `ensureNewsInterp`, `paintNewsNote`) | `edge-feeds-and-heatmap.md` |
 | Ask the desk (`renderAsk`, `askTier*`, model switch, sources, timestamps) | `desk-ask-and-cron.md` |
-| Economy (`renderEcon`, `refreshEcon`, `deskEcon()`, live yields, futures rows, 1D/1W, axes) | `economy-panel.md` |
+| Economy (`renderEcon`, `refreshEcon`, `deskEcon()`, live yields, futures rows, 1D/1W, axes, the big chart `econBig`) | `economy-panel.md` |
 | Strategies Chart (ex-Layers Heat Map; code keeps `layers` / `ly-`): `scripts/layers.js`, `scripts/layers-worker.js`, `#layersPanel` | `strategies-and-signals.md`; rules: `specs/layers-heat-map/LAYERS_HEAT_MAP.md` |
 | Trading signals (`#sigPanel`, `sg*`, `layersSignalHistory`) | `strategies-and-signals.md` |
 | Evidence cards on hover (`#layersTip`, `layersPic*`, `lyPicSvg`, `lyHoverOn`) | `strategies-and-signals.md`; `specs/strategies-evidence-card/` |
