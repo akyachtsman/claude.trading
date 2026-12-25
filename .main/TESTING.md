@@ -18,12 +18,18 @@ Read by `ui-tester` and the Playwright kit at runtime.
 | Key selectors | lock form: `#accountGrid .panel-lock .lock-form input.legacy-input` + button `Unlock` (scope it: the Ask composer is also a `.lock-form`) · error: `.panel-lock .lock-error` (always scope it: `.lock-error` is shared by every modal) · lamps: `#newsLamp #askLamp #mktLamp #econLamp` · chart: `#wbChart` · Markets chart: `#mktChart` · news rows: `.news-row` |
 
 ## How the suite runs
-- One `app.spec.js` scenario per row, numbered from S5, beyond the generic S1–S4 and NAV / CTRL / ENTRY / DISMISS.
+- One scenario per row, numbered from S5, beyond the generic S1–S4 and NAV / CTRL / ENTRY / DISMISS.
+- Where a scenario lives (`.github/scripts/ui-tests/tests/`): the generic ones in `app.spec.js`; every other in the
+  spec file of its panel (`accounts`, `ask`, `charts`, `charts-rail`, `charts-symbols`, `economy`, `economy-yields`,
+  `heatmap`, `markets`, `news`, `shell`, `signals`, `sim-trades`, `strategies`, `watchlists`). A new scenario goes in
+  its panel's file and takes the next free number. Fixtures and the helpers two files share are in `lib/desk.js`; a
+  helper one file uses stays in that file. Every spec file imports `test` from `lib/desk.js`, never from
+  `@playwright/test`. `tools/unit/ui-specs.test.mjs` holds this (ids unique, the import, 150 KB a file).
 - Live-gated rows skip while `DESK_DB` is empty. S10/S11/S14 run for real only in `qa-live.yml`; the
   deploy-triggered `qa-live.yml` run is only the `live only` scenarios (`grep` in `playwright.config.js`);
   a manual dispatch runs everything against the deployed site.
 - S11 runs on the `desktop` project only: every wrong PIN counts toward the desk-wide lockout.
-- The auto fixture `pinGuard` in `app.spec.js` answers every live-backend request carrying a PIN other than
+- The auto fixture `pinGuard` in `tests/lib/desk.js` answers every live-backend request carrying a PIN other than
   `TEST_AUTH_CREDENTIAL`, lets only S11's one miss through, and fails a scenario whose fake PIN reaches a
   real server. Never remove it or widen its exception. The `layersFeedStub` fixture keeps every other
   scenario off the real `desk-layers`.
@@ -34,7 +40,7 @@ Read by `ui-tester` and the Playwright kit at runtime.
   `desk-ask` call; 180 s timeout; never in normal CI.
 - `blockRosterWrites` keeps every live sweep (S3, NAV, CTRL) from writing the roster, the model tier,
   the system prompt or the schedules.
-- The S1/S3 console allowlist is ONE shared block at the top of `app.spec.js` (`FEED_ORIGIN`,
+- The S1/S3 console allowlist is ONE shared block at the top of `tests/lib/desk.js` (`FEED_ORIGIN`,
   `FEED_CORS`, `BENIGN_CONSOLE`, `benignCors`); every listener calls `benignCors`; never restate it,
   never widen it beyond the feed origin, `OPTIONAL_FEED` and `OPTIONAL_FEED_CHARTS`.
 
