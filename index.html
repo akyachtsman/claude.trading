@@ -380,6 +380,30 @@
     </section>
   </div>
 
+  <!-- One Economy chart, big and interactive (owner request 2026-12-24): scripts/app.js econBig -->
+  <div class="modal-backdrop" id="econBigBackdrop" hidden>
+    <section class="panel modal-panel econ-big-panel" id="econBigPanel" aria-labelledby="econBigTitle" role="dialog" aria-modal="true">
+      <div class="panel-header">
+        <h2 class="panel-title" id="econBigTitle">—</h2>
+        <button type="button" class="legacy-btn legacy-btn-secondary ml-auto" id="econBigCloseBtn" aria-label="Close">✕</button>
+      </div>
+      <div class="panel-body">
+        <div class="econ-big-now" id="econBigNow"></div>
+        <div class="econ-big-bar">
+          <div class="seg" id="econBigTf" role="group" aria-label="Chart span"></div>
+          <div class="seg" role="group" aria-label="Zoom">
+            <button type="button" id="econBigOut" aria-label="Zoom out">−</button>
+            <button type="button" id="econBigIn" aria-label="Zoom in">+</button>
+            <button type="button" id="econBigAll">Reset</button>
+          </div>
+        </div>
+        <div class="econ-chart econ-big" id="econBigChart"></div>
+        <p class="econ-big-note" id="econBigNote"></p>
+        <div class="wl-detail-stats" id="econBigStats"></div>
+      </div>
+    </section>
+  </div>
+
   <div class="modal-backdrop" id="wlEditBackdrop" hidden>
     <section class="panel modal-panel" id="wlEditPanel" aria-labelledby="wlEditTitle" role="dialog" aria-modal="true">
       <div class="panel-header">

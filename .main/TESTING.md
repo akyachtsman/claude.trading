@@ -29,7 +29,7 @@ Read by `ui-tester` and the Playwright kit at runtime.
   scenario off the real `desk-layers`.
 - DISMISS sweeps the first 30 buttons and runs `fitProblems()` on each overlay (a check over its 2 s cap is
   a `fit-budget` note); it skips on the PIN-gated desk without a credential, so S48 carries the fit check
-  over all eight dialogs unconditionally. S48 and S77 retry a fit check once, warm (`fitChecked()`).
+  over all nine dialogs unconditionally. S48 and S77 retry a fit check once, warm (`fitChecked()`).
 - S15–S19 are OPT-IN (`RUN_ASSISTANT_TESTS=1` plus the live and auth gates): each spends a real
   `desk-ask` call; 180 s timeout; never in normal CI.
 - `blockRosterWrites` keeps every live sweep (S3, NAV, CTRL) from writing the roster, the model tier,
@@ -131,3 +131,4 @@ Full record: `docs/testing/sandboxed-local-runs.md`.
 | S85 | Simulated trades |
 | S86 | Trading signals |
 | S87 | The panel strip; panels start beside Markets and News; heatmap read only when open |
+| S88 | An Economy chart opens big: crosshair, zoom, its own span; closing leaves the panel as it was |

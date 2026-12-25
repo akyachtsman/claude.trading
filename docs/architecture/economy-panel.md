@@ -712,6 +712,22 @@ width); **S56** guards the live 10Y.
   neither. Found by the first screenshots: without the fit, "Jul 1 Aug 1
   Sep 1" and "2022 2024 2026" printed on top of each other at 232px, and two value labels touched
   on a short row (tablet/phone) — both are asserted now.
+- **The big chart (owner 2026-12-24: "expand on these charts and have it be more interactive … X out of it to get
+  back to the original dashboard"; guard S88).** `.econ-open`, an invisible button over a row's chart (its mark sits
+  where the two axes meet), opens `#econBigBackdrop` through `openModal`. One delegated listener on `#econList`,
+  because every update rebuilds the rows; `econHeldRow` / `econFocusOpen` carry the keyboard's place to the new row.
+  - It draws with the row's own `econPlot` (`big`: more tick labels, a finer path); header figures are clones of the row's.
+  - `econBig` holds the window's OWN span and zoom. It never writes `econTf`, `econRange` or `econ_tf_v1`.
+  - Data: `econBigData`. The panel's payload when it shows the same span, else `econBigLoad` asks `desk-econ` for
+    that span (kept for `refreshInSec`; one request a span at a time, answers to an earlier opening dropped; a failure keeps the
+    last good reply, is named in the note with its time, and is retried after `ECON_RETRY_S`); bars through `econBarsFetch(force, tf)`,
+    futures through `econCrudeRows(now, range)`. Same honesty as the rows: a refusal is a sentence, never a chart;
+    a failed futures refresh is named, and past the row's keep window every span's chart goes with the row.
+  - `econBigSync` runs after every repaint, redraws only when the data differs, and never during a drag.
+  - A mouse drag zooms (4 readings at least); a finger only reads (`touch-action: pan-y`), so phones zoom with − / +.
+    `.econ-hit` is a `slider`: arrows walk the readings, `+` / `-` zoom.
+  - Moves read in points (`▼ 0.13 pts`) or dollars, in neutral ink. A yield's bars print 3 decimals. The longest spans
+    stay thinned to 120 points, extremes kept, so High and Low are true and no average is shown.
 - **Deployed.** `desk-econ` went live 2026-09-30 (see Deploying above), so a live page renders
   real rows — FRED, with Treasury's daily rate on the three yields since v3 (the shared store)
   went live 2026-10-01 (until then v1's inline 5 s Treasury attempt always timed out, the yields
