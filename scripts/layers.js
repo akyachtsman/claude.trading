@@ -26,6 +26,9 @@
    about 10%, whichever comes first, a quarter is sold; selling more or holding is the owner's call each time, and the
    rest stays on the line and the clock (LAYERS_RULES.optionsPlan.target; layersOptionsPlan's stockTarget, optTarget and
    riseGain; sim.js simLineFor / simLineStatus). It replaces step 8, "No fixed profit target". No score changed.
+   v28 (2026-12-25, decided on the owner's standing go-ahead of that day; ruling R's note in the rules file): once a part
+   has been sold at the target, the rest is sold if the option falls back to the price paid
+   (LAYERS_RULES.optionsPlan.target.rest; sim.js simLineFor's `f`, simLineStatus's `floor`). No score changed.
    v29 (owner ruling S, 2026-12-25): the account limits. The owner chose a worst account drop of about 15%, which sets a
    limit for each of the three strategies and a ceiling on the total invested (LAYERS_RULES.limits; layersLimits;
    LAYERS_LIMITS_RECORD is the replay behind them), shown in the panel's head with each strategy's exit. With them, on
@@ -154,7 +157,8 @@ const LAYERS_RULES = Object.freeze({
      weather no new call. `stake`: the money put in is that many times the loss accepted. The target (owner ruling R,
      2026-12-25): the option `target.opt` above the price paid or the stock `target.stock` above its price at purchase,
      whichever comes first; there a `target.part` of the position is sold and the rest stays on the line and the clock,
-     sold or held by the owner's own call. Since ruling S (2026-12-25) a STOCK's contract needs a gap under
+     sold or held by the owner's own call. Once a part has been sold there, the rest is also sold if the option falls
+     back to `target.rest` times the price paid (1 = the price paid itself; v28). Since ruling S (2026-12-25) a STOCK's contract needs a gap under
      `spreadMaxStock` (a fund's stays `spreadMax`), and after a fund's call is sold at its line no new call is bought on
      that fund for `wait` sessions. */
   optionsPlan: {
@@ -163,7 +167,7 @@ const LAYERS_RULES = Object.freeze({
     expiry: { min: 60, max: 90 },
     below: 0.05, floor: 0.15, fall: 0.05, optLine: 0.5, cost: [35, 45],
     spreadMax: 5, spreadMaxStock: 3, clock: 21, wait: 21, stake: 2,
-    target: { opt: 1, stock: 0.10, part: 0.25 },
+    target: { opt: 1, stock: 0.10, part: 0.25, rest: 1 },
   },
   /* The account limits (owner ruling S, 2026-12-25; the rules file's section 4, "The account limits"). Every figure is
      a percent of the account's value. `drop` is the worst account drop the owner accepted, which picked the rest.

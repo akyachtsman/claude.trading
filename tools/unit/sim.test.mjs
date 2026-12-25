@@ -136,8 +136,8 @@ test('a new trade is sized to about $100,000 of stock or $10,000 of options, in 
 test('simLineFor: half the price paid, 5% under the stock at purchase, the 21st session after the opening day', () => {
   const d = load();
   /* since ruling R it carries the target too: double the price paid, 10% over the stock at purchase, a quarter sold there */
-  assert.deepEqual(J_(d.simLineFor(18.16, 192.08, '2026-12-28')), { v: 2, o: 9.08, u: 192.08, s: 182.48, last: '2027-01-28', n: 21, to: 36.32, ts: 211.29, part: 0.25 });
-  assert.deepEqual(J_(d.simLineFor(4, null, '2026-12-28')), { v: 2, o: 2, u: null, s: null, last: '2027-01-28', n: 21, to: 8, ts: null, part: 0.25 });   // no stock price then: no stock line, no stock target
+  assert.deepEqual(J_(d.simLineFor(18.16, 192.08, '2026-12-28')), { v: 3, o: 9.08, u: 192.08, s: 182.48, last: '2027-01-28', n: 21, to: 36.32, ts: 211.29, part: 0.25, f: 18.16 });
+  assert.deepEqual(J_(d.simLineFor(4, null, '2026-12-28')), { v: 3, o: 2, u: null, s: null, last: '2027-01-28', n: 21, to: 8, ts: null, part: 0.25, f: 4 });   // no stock price then: no stock line, no stock target
   assert.equal(d.simLineFor(0, 100, '2026-12-28'), null);
   assert.equal(d.simLineFor(4, 100, 'today'), null);
 });
@@ -367,10 +367,66 @@ test('simLineSales (ruling S): the latest day a bought call on each underlying w
   const row = (under, closedDay, state, o = {}) => ({ kind: 'option', right: 'C', side: 'buy', under, closedDay, state, ...o });
   assert.deepEqual(J_(d.simLineSales([
     row('SPY', '2026-12-01', 'line'), row('SPY', '2026-12-10', 'line'), row('SPY', '2026-12-18', 'holds'),   /* the later line sale; a sale above the line is not one */
-    row('QQQ', '2026-12-04', 'clock'),                                   /* out on the clock, not the line */
+    row('QQQ', '2026-12-04', 'clock'), row('QQQ', '2026-12-11', 'line', { which: 'floor' }), row('SPY', '2026-12-09', 'line', { which: 'option' }),   /* out on the clock, or the rest back at its cost (v28, state 'line' with a floor hit): not a sale at the line */
     row('AMD', '2026-12-08', 'line'),
     row('IWM', '2026-12-09', 'line', { right: 'P' }), row('DIA', '2026-12-09', 'line', { side: 'sell' }), row('XLK', '2026-12-09', 'line', { kind: 'stock' }),
     row('GLD', 'Dec 9', 'line'), row('TLT', '2026-12-09', null), null,
   ])), { SPY: '2026-12-10', AMD: '2026-12-08' });
   assert.deepEqual(J_(d.simLineSales([])), {}); assert.deepEqual(J_(d.simLineSales(null)), {});
+});
+test('simLineStatus: once a part is sold at the target, the rest is sold if the option falls back to the price paid (rules v28)', () => {
+  const d = load();
+  const O = '2026-12-28', line = d.simLineFor(10, 100, O);   // lines 5.00 and 95.00; targets 20.00 and 110.00; floor of the rest 10.00
+  assert.equal(line.f, 10);
+  const bars = rows => ({ t: rows.map(r => r[0]), o: rows.map(r => r[1]), h: rows.map(r => r[2]), l: rows.map(r => r[3]), c: rows.map(r => r[4]) });
+  const und = bars([[O, 100, 101, 99, 100], ['2026-12-29', 101, 105, 100, 104], ['2026-12-30', 105, 110.5, 104, 108]]);   // target reached Dec 30
+  const st = (today, opt, more, u = { price: 108, series: und }) => d.simLineStatus(line, Object.assign({ openedDay: O, today, und: u, opt }, more));
+  const P = { partDay: '2026-12-30' };
+  // a part sold, the option still well above its cost: the floor applies and holds, and the sentence names it in place of the option's line
+  const holds = st('2026-12-31', { price: 18 }, P);
+  assert.deepEqual(J_(holds.floor), { at: 10, from: '2026-12-30', room: 80 }); assert.equal(holds.hit, null); assert.equal(holds.state, 'holds');
+  assert.equal(d.simLineWords(line, holds, false, 1),
+    'Target reached Dec 30: the stock reached its $110.00 target. 1 sold so far; sell more or hold by your own call · the rest: line holds · day 3 of 21 · stock 13.7% above its line, sold if the option falls back to the $10.00 paid (now 80% above)');
+  // no part sold yet: no floor, whatever the option does above its line
+  const none = st('2026-12-31', { price: 9 });
+  assert.equal(none.floor, null); assert.equal(none.hit, null);
+  assert.match(d.simLineWords(line, none, false), /option 80% above its line$/);
+  // target not reached: a part sold early draws no floor
+  const early = d.simLineStatus(line, { openedDay: O, today: '2026-12-31', und: { price: 104 }, opt: { price: 9 }, partDay: '2026-12-29' });
+  assert.equal(early.target, null); assert.equal(early.floor, null); assert.equal(early.hit, null);
+  // a part sold BEFORE the target was reached: the floor counts from the target's day
+  assert.equal(st('2026-12-31', { price: 18 }, { partDay: '2026-12-29' }).floor.from, '2026-12-30');
+  // the option trades back at its cost on a later session, then recovers: crossed, and it stays crossed
+  const opt = bars([[O, 10, 11, 9, 10], ['2026-12-29', 11, 14, 8, 13], ['2026-12-30', 14, 21, 9, 19], ['2026-12-31', 15, 16, 12, 13], ['2027-01-04', 12, 12.5, 9.5, 11]]);
+  const back = st('2027-01-05', { price: 11, series: opt }, P);
+  assert.deepEqual(J_(back.hit), { which: 'floor', on: '2027-01-04', at: 10 }); assert.equal(back.state, 'line');
+  assert.deepEqual(J_(back.target), { which: 'tstock', on: '2026-12-30', at: 110 });
+  assert.match(d.simLineWords(line, back, false, 1), /^Back to cost Jan 4: the option fell back to the \$10\.00 paid: sell the rest · the target was reached Dec 30$/);
+  // the lows of Dec 29 and of the part's own day (8 and 9, before the sale as likely as after) were not read; without a part nothing is crossed
+  assert.equal(st('2027-01-05', { price: 11, series: opt }).hit, null);
+  // a session that OPENS under the cost: sold at that open
+  const gap = st('2027-01-05', { price: 9.2, series: bars([[O, 10, 11, 9, 10], ['2026-12-30', 14, 21, 13, 19], ['2026-12-31', 9.4, 9.6, 9, 9.2]]) }, P);
+  assert.deepEqual(J_(gap.hit), { which: 'floor', on: '2026-12-31', at: 9.4 });
+  // now by the price, and kept once this device saw it
+  assert.deepEqual(J_(st('2026-12-31', { price: 9.9 }, P).hit), { which: 'floor', on: '2026-12-31', at: 9.9 });
+  const seen = st('2027-01-05', { price: 15 }, Object.assign({ seenF: { on: '2026-12-31', at: 9.9 } }, P));
+  assert.deepEqual(J_(seen.hit), { which: 'floor', on: '2026-12-31', at: 9.9 });
+  assert.equal(st('2027-01-05', { price: 15 }, { seenF: { on: '2026-12-31', at: 9.9 } }).hit, null);   // a seen fall back with no part sold is not a crossing
+  assert.equal(st('2027-01-05', { price: 15 }, Object.assign({ seenF: { on: '2026-12-29', at: 9.9 } }, P)).hit, null);   // nor one from before the floor applied
+  assert.equal(st('2027-01-05', { price: 15 }, Object.assign({ seen: { which: 'floor', on: '2026-12-31', at: 9.9 } }, P)).hit, null);   // and `seen` holds line crossings only
+  // it is kept APART from the line: a seen option crossing stands beside it, and still stands when the floor does not apply
+  const two = st('2027-01-05', { price: 15 }, Object.assign({ seen: { which: 'option', on: '2026-12-31', at: 4 }, seenF: { on: '2026-12-31', at: 4 } }, P));
+  assert.deepEqual(J_(two.hits.map(h => h.which)), ['floor', 'option']);
+  assert.deepEqual(J_(st('2027-01-05', { price: 15 }, { seen: { which: 'option', on: '2026-12-31', at: 4 }, seenF: { on: '2026-12-31', at: 4 } }).hit), { which: 'option', on: '2026-12-31', at: 4 });
+  // the stock's line on the same day comes first; the option's own line lies under the floor and comes after it
+  const both = st('2027-01-05', { price: 4 }, P, { price: 94, series: und });
+  assert.deepEqual(J_(both.hits.map(h => h.which)), ['stock', 'floor', 'option']); assert.equal(both.hit.which, 'stock');
+  // a CLOSED rest: its exit price at or under the cost reads as the floor
+  const closed = st('2027-01-04', { price: 9.9 }, Object.assign({ closed: true }, P));
+  assert.equal(closed.hit.which, 'floor');
+  assert.match(d.simLineWords(line, closed, true), /^Closed on day \d+ of 21, after the rest fell back to its cost Jan 4 \(the option fell back to the \$10\.00 paid\) · its target was reached Dec 30 \(the stock reached its \$110\.00 target\)$/);
+  // a trade opened before v28 (a v 2 line) carries no floor
+  const v2 = Object.assign({}, line, { v: 2 }); delete v2.f;
+  const old = d.simLineStatus(v2, { openedDay: O, today: '2026-12-31', und: { price: 108, series: und }, opt: { price: 9 }, partDay: '2026-12-30' });
+  assert.equal(old.floor, null); assert.equal(old.hit, null);
 });

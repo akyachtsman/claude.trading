@@ -1434,7 +1434,7 @@ test('the trading-day arithmetic the clock runs on: weekends and the page\'s own
 test('the rule\'s numbers are the ruled ones (rulings P, R and S): funds, the gate, 60 to 90 days, 5% under, the two lines, 21 sessions, the target, the stock gap and the wait', () => {
   const P = load().LAYERS_RULES.optionsPlan;
   assert.deepEqual(J_(P), { funds: [['SPY', 'S&P 500 fund'], ['QQQ', 'Nasdaq 100 fund']], gate: { h: 'm1', tier: 2, kMax: 10 }, expiry: { min: 60, max: 90 },
-    below: 0.05, floor: 0.15, fall: 0.05, optLine: 0.5, cost: [35, 45], spreadMax: 5, spreadMaxStock: 3, clock: 21, wait: 21, stake: 2, target: { opt: 1, stock: 0.1, part: 0.25 } });
+    below: 0.05, floor: 0.15, fall: 0.05, optLine: 0.5, cost: [35, 45], spreadMax: 5, spreadMaxStock: 3, clock: 21, wait: 21, stake: 2, target: { opt: 1, stock: 0.1, part: 0.25, rest: 1 } });   // rest: the floor of the rest, the price paid (v28)
 });
 
 // ── the account limits (owner ruling S, 2026-12-25; rules v29) ────────────────
@@ -1465,6 +1465,7 @@ test('layersLimits: one entry a strategy with its limit and exit, the index size
   for (const k of ['options', 'stocks', 'account']) assert.deepEqual(J_(fear[k]), J_(greed[k]));
   assert.equal(ord.options.short, '0.5% a call on SPY and QQQ · out at the option down 50% or the stock down 5%, by the 21st session');
   assert.match(ord.options.exit, /^Sell at whichever comes first: the option down 50% or the stock down 5%, and by the 21st session\. At the option up 100% or the stock up 10%, sell a quarter, then more or hold by your own call\./);
+  assert.match(ord.options.exit, /then more or hold by your own call\. Once a part is sold, the rest is sold if the option falls back to the price paid\.$/);   // the floor of the rest (v28), in the options thread's own words
   assert.match(ord.options.rule, /one contract costs no more than that; otherwise it stays a paper trade\. After a call is sold at its line, no new call on that fund for 21 sessions\./);
   assert.match(ord.options.rule, /A call on a single stock is a paper trade only\.$/);
   assert.equal(ord.stocks.short, '3 positions of 5% · stop 5% under the price, out after 21 sessions');
