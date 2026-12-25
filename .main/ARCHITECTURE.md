@@ -7,34 +7,38 @@ Symbol → file table: `docs/architecture/README.md`. When behaviour changes, up
 ## Page shell
 | Part | Topic file |
 |---|---|
-| `index.html` — markup (one `<main>`), the IBM Plex link, 4 stylesheets (`tokens.css`, house `components.css`, `legacy.css`, `layout.css`) and 5 scripts (`config.js`, `data.js`, `layers.js`, `sim.js`, `app.js`), in that order; one `?v=` token | `page-and-config.md` |
+| `index.html` — markup (one `<main>`), the IBM Plex link, 4 stylesheets (`tokens.css`, house `components.css`, `legacy.css`, `layout.css`) and the scripts in layer order (below); one `?v=` token | `page-and-config.md` |
 | `scripts/config.js` — `DESK_ACCOUNTS`, `DESK_DB` (empty url ⇒ demo), the live switches `DESK_LAYERS_LIVE`, `DESK_OPTIONS_LIVE`, `DESK_SIM_LIVE` | `page-and-config.md` |
 | `scripts/data.js` — formatters, demo generator, trading-day calendar, mode, `deskFeed()`, lamps, stamps, `DESK_TZ`, `NYSE_HOLIDAYS` | `data-and-clocks.md` |
-| `scripts/app.js` — all rendering and interactions; by panel below | the panel's file |
-| The feed poller and lamps (`renderAfterFetch`, `CLOSE_SETTLE_GRACE_MIN`) | `data-and-clocks.md` |
-| The desk lock (`#deskLockScreen`, `#deskLockBtn`, `deskLockNow`, `DESK_UNLOCK_MS`) | `desk-lock.md` |
-| The panel strip (`#panelStrip`, `wirePanelStrip`, `STRIP_PANELS`) | `panel-strip.md` |
+| `scripts/core/` — helpers that know no panel: `dom.js` (`el`, `svgEl`, `sparkline`), `modal.js` (`openModal` / `closeModal`), `state.js` (`DESK`), `tables.js` (`makeSortable`), `stamps.js` (`applyStamp`) | `page-and-config.md` |
+| `scripts/panels/` — one panel per file, the largest in two or more; the files are named in the Panels table | the panel's file |
+| `scripts/shell/` — what ties the panels together: `masthead.js`, `lock.js`, `poller.js`, `strip.js`, `boot.js` | the rows below |
+| The feed poller and lamps (`shell/poller.js`: `renderAfterFetch`, `CLOSE_SETTLE_GRACE_MIN`) | `data-and-clocks.md` |
+| The desk lock (`shell/lock.js`: `#deskLockScreen`, `#deskLockBtn`, `deskLockNow`, `DESK_UNLOCK_MS`) | `desk-lock.md` |
+| The panel strip (`shell/strip.js`: `#panelStrip`, `wirePanelStrip`, `STRIP_PANELS`) | `panel-strip.md` |
 | Desk row and page layout (`styles/layout.css`) | `desk-row-layout.md` |
 
 ## Panels
+Files are under `scripts/panels/` unless a folder is given.
+
 | Panel | Topic file |
 |---|---|
-| Accounts and positions; PIN unlock, passphrase change | `desk-row-layout.md`, `desk-ask-and-cron.md` |
-| Markets window and "Refresh now" (`renderMarkets()`, `#refreshNowBtn`) | `markets-window.md` |
-| News, and the topic box's AI cleanup (`wireNewsTopic`, `ensureNewsInterp`, `paintNewsNote`) | `edge-feeds-and-heatmap.md` |
-| Ask the desk (`renderAsk`, `askTier*`, model switch, sources, timestamps) | `desk-ask-and-cron.md` |
-| Economy (`renderEcon`, `refreshEcon`, `deskEcon()`, live yields, futures rows, 1D/1W, axes, the big chart `econBig`) | `economy-panel.md` |
-| Strategies Chart (ex-Layers Heat Map; code keeps `layers` / `ly-`): `scripts/layers.js`, `scripts/layers-worker.js`, `#layersPanel` | `strategies-and-signals.md`; rules: `specs/layers-heat-map/LAYERS_HEAT_MAP.md` |
-| Trading signals (`#sigPanel`, `sg*`, `layersSignalHistory`) | `strategies-and-signals.md` |
-| Evidence cards on hover (`#layersTip`, `layersPic*`, `lyPicSvg`, `lyHoverOn`) | `strategies-and-signals.md`; `specs/strategies-evidence-card/` |
-| Simulated trades (`scripts/sim.js`, `#simPanel`) | `sim-trades.md` |
-| Stochastic charts — symbol rail (`renderWbSidebar()`, the POSITIONS / SYMBOL / ROSTER columns) | `charts-rail-and-slots.md` |
-| Stochastic charts — panes (`renderCharts`, `drawPane`, stochastics, price tab, grips) | `charts-panes-and-stochastics.md` |
+| Accounts and positions (`accounts.js`); PIN unlock, passphrase change (`shell/lock.js`) | `desk-row-layout.md`, `desk-ask-and-cron.md` |
+| Markets window (`markets.js`: `renderMarkets()`) and "Refresh now" (`shell/poller.js`: `#refreshNowBtn`) | `markets-window.md` |
+| News, and the topic box's AI cleanup (`news.js`: `wireNewsTopic`, `ensureNewsInterp`, `paintNewsNote`) | `edge-feeds-and-heatmap.md` |
+| Ask the desk (`ask.js`: `renderAsk`, `askTier*`, model switch, sources, timestamps) | `desk-ask-and-cron.md` |
+| Economy (`economy.js`: `renderEcon`, axes; `economy-big-chart.js`: `econBig`; `economy-feeds.js`: `refreshEcon`, live yields, futures rows, 1D/1W; `deskEcon()` is in `data.js`) | `economy-panel.md` |
+| Strategies Chart (ex-Layers Heat Map; code keeps `layers` / `ly-`): the rules `scripts/layers.js`, `scripts/layers-worker.js`; the panel `strategies.js`, `strategies-feed.js`, `strategies-card.js`; `#layersPanel` | `strategies-and-signals.md`; rules: `specs/layers-heat-map/LAYERS_HEAT_MAP.md` |
+| Trading signals (`signals.js`: `#sigPanel`, `sg*`, `layersSignalHistory`) | `strategies-and-signals.md` |
+| Evidence cards on hover (`strategies-evidence.js`: `#layersTip`, `layersPic*`, `lyPicSvg`, `lyHoverOn`) | `strategies-and-signals.md`; `specs/strategies-evidence-card/` |
+| Simulated trades (the sums `scripts/sim.js`; the panel `sim-trades.js`, `#simPanel`) | `sim-trades.md` |
+| Stochastic charts — symbol rail (`charts-rail.js`: `renderWbSidebar()`, the POSITIONS / SYMBOL / ROSTER columns) | `charts-rail-and-slots.md` |
+| Stochastic charts — panes (`charts-panes.js`: `renderCharts`, `drawPane`; `charts-core.js`: settings, slots, loading; `charts-controls.js`: wiring) | `charts-panes-and-stochastics.md` |
 | Extended hours and day-% (`cfg.p3.ext`, `graftTodayBar()`) | `extended-hours-and-day-pct.md` |
-| Watchlists — rendering, placement, `#wlTf` | `watchlists-panel.md` |
-| Watchlists — roster storage and writes (`desk_watchlists`, `wlMutate()`, `desk_014`, split) | `watchlist-roster-and-writes.md` |
-| Watchlists — quick add, remove, detail window | `watchlist-detail-and-quick-edit.md` |
-| Heatmap (`desk-heatmap`, three universes) | `edge-feeds-and-heatmap.md` |
+| Watchlists — rendering, placement, `#wlTf` (`watchlists.js`) | `watchlists-panel.md` |
+| Watchlists — roster storage and writes (`watchlist-edit.js`: `wlMutate()`; `desk_watchlists`, `desk_014`; split is in `watchlists.js`) | `watchlist-roster-and-writes.md` |
+| Watchlists — quick add, remove (`watchlist-edit.js`), detail window (`symbol-detail.js`) | `watchlist-detail-and-quick-edit.md` |
+| Heatmap (`heatmap.js`; `desk-heatmap`, three universes) | `edge-feeds-and-heatmap.md` |
 
 ## Server, data and tools
 | Part | Topic file |

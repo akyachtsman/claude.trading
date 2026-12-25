@@ -16,7 +16,7 @@ Plain HTML + CSS + vanilla JS served from GitHub Pages, with no build step. Live
 | `.main/` | The project's rules, one subject per file (`PROJECT.md` and `RULINGS.md` read at every start; the index routes to the rest) |
 | `docs/architecture/` | Per-panel architecture notes and owner rulings, each ending with its load-bearing rules (charts rail, panes, watchlists, edge functions, ...); start at its `README.md` index |
 | `index.html` | Markup only, plus three script tags |
-| `scripts/` | `config.js` (accounts, backend endpoints), `data.js` (formatters, demo data, feed wrappers), `app.js` (all rendering) |
+| `scripts/` | `config.js` (accounts, backend endpoints), `data.js` (formatters, demo data, feed wrappers), `layers.js` and `sim.js` (scoring rules), then `core/` (shared helpers), `panels/` (one panel per file) and `shell/` (lock, pollers, start-up) |
 | `styles/` | `tokens.css` (design primitives), `components.css` + `components.js` (the house components and page script, verbatim), `legacy.css` (the desk's own components until each panel moves), `layout.css` (page layout) |
 | `config/` | Owner-editable rosters read at runtime (news feeds, chart watchlist, map filters, watchlist bootstrap) and system-prompt backups |
 | `supabase/` | Edge functions (`functions/`) and SQL migrations (`migrations/`) for the dedicated Supabase project |

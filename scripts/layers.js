@@ -35,7 +35,7 @@
    his "go ahead and make a decision as you recommend": a stock's call needs a bid/ask gap under `spreadMaxStock`, and
    a fund whose call was sold at its line takes no new call for `wait` sessions (layersOptionsCheck). No score changed.
 
-   Plain functions, no DOM: app.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
+   Plain functions, no DOM: scripts/panels/strategies.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
    second copy of the maths, and never stochPartial (a picture, never a signal).
 
@@ -625,7 +625,7 @@ function layersSignalWeeks(hist) {
 /* ── Evidence pictures (owner 2026-12-08: "Can the above be displayed as a hover over to support the rating in each
    of the pertinent display boxes?" → "proceed"). Pure DATA for the small chart a hover card draws: the series a reading
    was scored on, over the window its rule looks at, the levels the rule tests, the marks and the shaded window it
-   scores. Nothing here changes a score; app.js (lyPicSvg) draws it.
+   scores. Nothing here changes a score; scripts/panels/strategies-evidence.js (lyPicSvg) draws it.
      { kind: 'lines' | 'strip' | 'bars', label, t: [dates], series: [{ key, label, v: [number|null], side?, dots? }],
        levels: [{ v, label }], marks: [{ i, label }], from: index | null, fromLabel, pct: bool }
    A value that cannot be read is null (a gap in the line), never 0. Every builder returns a LIST of pictures (a letter

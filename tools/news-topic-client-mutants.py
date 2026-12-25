@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Mutation run for the News topic AI helper's CLIENT guards (specs/news-topic-ai): break each guard in scripts/app.js,
-index.html or styles/legacy.css, run scenario S75 on the desktop and mobile-chrome projects, and require it to FAIL. A guard whose removal
+"""Mutation run for the News topic AI helper's CLIENT guards (specs/news-topic-ai): break each guard in the page's scripts
+(scripts/core, scripts/panels, scripts/shell), index.html or styles/legacy.css, run scenario S75 on the desktop and mobile-chrome projects, and require it to FAIL. A guard whose removal
 leaves S75 green is a guard nothing checks.
 
     python3 tools/news-topic-client-mutants.py            # every mutant
@@ -15,10 +15,13 @@ other projects run as CHROMIUM — the sandbox cannot launch WebKit). Needs the 
 config next to the kit's playwright.config.js (removed afterwards). Each file is restored after every mutant, also on an
 error, and checked byte-identical at the end. Run by CI: qa.yml's news-client-mutants job, in shards. The count quoted in
 docs/architecture/edge-feeds-and-heatmap.md comes from this file."""
-import hashlib, os, re, subprocess, sys, tempfile, time
+import glob, hashlib, os, re, subprocess, sys, tempfile, time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 KIT = os.path.join(ROOT, '.github/scripts/ui-tests')
-F = {'app': 'scripts/app.js', 'html': 'index.html', 'css': 'styles/legacy.css', 'layout': 'styles/layout.css'}
+F = {'html': 'index.html', 'css': 'styles/legacy.css', 'layout': 'styles/layout.css'}
+# 'app' is the page's own scripts (scripts/core, scripts/panels, scripts/shell): an anchor must occur exactly once across them.
+APP = sorted(p for d in ('core', 'panels', 'shell') for p in glob.glob(os.path.join(ROOT, 'scripts', d, '*.js')))
+def targets(key): return APP if key == 'app' else [os.path.join(ROOT, F[key])]
 PORT = os.environ.get('MUT_PORT', '8792')
 CHROMIUM = os.environ.get('PW_CHROMIUM', '/opt/pw-browsers/chromium')
 PROJECTS = os.environ.get('MUT_PROJECTS', 'desktop,mobile-chrome').split(',')
@@ -104,7 +107,8 @@ const chromium = (p, name) => ({{ ...p, name, use: {{ ...p.use, browserName: 'ch
 export default {{ ...base, retries: 0, reporter: [['list']],
   projects: [chromium(by('desktop'), 'desktop'), chromium(by('mobile-chrome'), 'mobile-chrome'), chromium(by('tablet'), 'tablet-chromium'), chromium(by('iphone'), 'iphone-chromium')] }};
 """)
-before = {k: md5(os.path.join(ROOT, v)) for k, v in F.items()}
+WATCHED = APP + [os.path.join(ROOT, v) for v in F.values()]
+before = {p: md5(p) for p in WATCHED}
 server = subprocess.Popen([os.path.join(KIT, 'node_modules/.bin/http-server'), '-p', PORT, '-c-1', '-s', ROOT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 env = dict(os.environ, APP_URL=f'http://127.0.0.1:{PORT}/')
 n = caught = 0; bad = []
@@ -116,16 +120,19 @@ try:
     print(f'baseline: {SCEN} green on ' + ', '.join(PROJECTS) + '\n')
     for name, key, edits in M:
         if only and not any(o in name for o in only): continue
-        path = os.path.join(ROOT, F[key]); orig = open(path).read(); mut = orig; ok = True
+        orig = {p: open(p).read() for p in targets(key)}; mut = dict(orig); ok = True
         for a, b in edits:
-            if mut.count(a) != 1: ok = False; print(f'INVALID   {name}  (anchor x{mut.count(a)})'); bad.append(name); break
-            mut = mut.replace(a, b)
+            hits = [p for p in mut if a in mut[p]]; cnt = sum(mut[p].count(a) for p in hits)
+            if cnt != 1: ok = False; print(f'INVALID   {name}  (anchor x{cnt})'); bad.append(name); break
+            mut[hits[0]] = mut[hits[0]].replace(a, b)
         if not ok: continue
+        changed = [p for p in mut if mut[p] != orig[p]]
         n += 1
         try:
-            open(path, 'w').write(mut); r = run(env)
+            for p in changed: open(p, 'w').write(mut[p])
+            r = run(env)
         finally:
-            open(path, 'w').write(orig)
+            for p in changed: open(p, 'w').write(orig[p])
         out = r.stdout + r.stderr
         if r.returncode == 0: print(f'SURVIVED  {name}'); bad.append(name)
         elif not is_catch(out): print(f'ERROR     {name}  (the run failed without a failing test — not counted as a catch)'); bad.append(name)
@@ -135,7 +142,7 @@ try:
 finally:
     server.terminate(); server.wait(timeout=10)
     if os.path.exists(cfg): os.remove(cfg)
-after = {k: md5(os.path.join(ROOT, v)) for k, v in F.items()}
-if after != before: print('FILES NOT RESTORED:', [k for k in F if after[k] != before[k]]); sys.exit(3)
+after = {p: md5(p) for p in WATCHED}
+if after != before: print('FILES NOT RESTORED:', [os.path.relpath(p, ROOT) for p in WATCHED if after[p] != before[p]]); sys.exit(3)
 print(f'\nmutants caught: {caught}/{n}   (every file restored byte-identical)' + (f'   NOT caught / invalid: {bad}' if bad else ''))
 sys.exit(1 if bad else 0)
