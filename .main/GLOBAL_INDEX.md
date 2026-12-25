@@ -30,7 +30,7 @@ This is a code project: the shared index's "Code work" table applies in full.
   Revisit when a job fails because of `pg_cron` itself, or the user asks. → [CI.md](CI.md)
 - **Shared CI templates**: the `LOCAL ADDITION`s listed in [CI.md](CI.md) are kept on every refresh;
   `cron-notify.yml` is deliberately absent (declined 2026-08-26); the kit's `tests/lib/auth.js` and
-  `fixtures.js` are not installed (`.claude/directive-sync.json` → `refresh_kept`).
+  `fixtures.js` are not installed (`.claude/directive-sync.json` → `refresh_kept`); the suite's own are in `tests/lib/desk.js`.
 - **Settings allowlist** (`test.md`: `.claude/settings.json` copied verbatim): `"Artifact"` is added to
   the allowlist (owner-approved local addition).
 - **Percentages**: a price change shows 2 decimals (finance convention); allocation-style percentages

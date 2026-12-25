@@ -3,7 +3,7 @@
 Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.directives #529). The outline that sessions read is `.main/TESTING.md` (one line per scenario); this file keeps the full text, measurements and history.
 
 Authoritative list of coverage beyond the generic S1–S4 suite — one
-`app.spec.js` scenario per row, numbered from S5. Live-gated rows skip
+scenario per row, numbered from S5 (since 2026-12-25 each in the spec file of its panel under `.github/scripts/ui-tests/tests/`; `.main/TESTING.md` lists the files). Live-gated rows skip
 cleanly while `DESK_DB` is empty; with the desk LIVE (current state) S10/S11/S14
 run for real in `qa-live.yml` (`qa.yml` excludes them through the `grep-invert` input, exported as `GREP_INVERT`: a PR runner cannot reach Supabase). Since 2026-11-13 the deploy-triggered `qa-live.yml` run is ONLY those `live only` scenarios (`grep` in `playwright.config.js`, Actions minutes); every other row runs on the pull request, and a manual dispatch of `qa-live.yml` runs them all against the deployed site.
 **DISMISS** (the upstream kit's generic overlay scenario, ported 2026-10-25 for the iPhone rule) sweeps the first 30 buttons, closes each overlay one opens by its control, Escape and backdrop, and runs `fitProblems()` on it first (a check that does not finish in its 2s cap is a `fit-budget` note, not a finding; S48 and S77 instead retry it once, warm, through `fitChecked()` and assert the result); like NAV/CTRL it goes through `gotoAndAuth()` (roster writes blocked) and SKIPS on the PIN-gated desk when no credential is set, which is why S48 carries the same fit check over all eight dialogs unconditionally.

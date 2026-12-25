@@ -21,7 +21,7 @@ import glob, os, re, subprocess, sys, tempfile, time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 KIT = os.path.join(ROOT, '.github/scripts/ui-tests')
 F = {'data': 'scripts/data.js', 'css': 'styles/legacy.css', 'layout': 'styles/layout.css',
-     'spec': '.github/scripts/ui-tests/tests/app.spec.js'}   # the shared sweep helper blockRosterWrites lives in the spec file
+     'spec': '.github/scripts/ui-tests/tests/lib/desk.js'}   # the shared sweep helper blockRosterWrites lives in the suite's helper file
 # 'app' is the page's own scripts (scripts/core, scripts/panels, scripts/shell): an anchor must occur exactly once across them.
 APP = sorted(p for d in ('core', 'panels', 'shell') for p in glob.glob(os.path.join(ROOT, 'scripts', d, '*.js')))
 def targets(key): return APP if key == 'app' else [os.path.join(ROOT, F[key])]

@@ -32,8 +32,9 @@ Each is marked `LOCAL ADDITION` in its file; keep them on every refresh.
 - `server-checks`: `node --test 'tools/unit/*.test.mjs'` and `ask-model-parity.mjs` on every PR; plus
   `econ-check.mjs --mutants`, `ask-gate-check.mjs --mutants` and the morning scan's selftest and mutants
   when `harness` is true. In `notify`'s `needs`, like `news-checks` and `news-client-mutants`.
-- `app.spec.js` keeps its helpers inline (the template's `tests/lib/auth.js` and `fixtures.js` are not
-  installed; revisit if the desk gate gains an identifier step).
+- The suite's own fixtures and shared helpers are in `tests/lib/desk.js`, and its scenarios are filed by panel
+  ([TESTING.md](TESTING.md)); the template's `tests/lib/auth.js` and `fixtures.js` are not installed (revisit if the
+  desk gate gains an identifier step).
 - `.github/scripts/package.json` (no lockfile) is the template's CommonJS manifest; its `nodemailer`
   dependency serves only the absent `cron-notify.yml`.
 - `"Artifact"` in `.claude/settings.json`'s allowlist.
