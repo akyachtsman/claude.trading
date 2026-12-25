@@ -11625,7 +11625,7 @@ function lyPlanBlock(sym, x) {
     lyOptRow(b, 'Last day to hold', lyDay(ck.lastDay), 'the ' + P.clock + 'st session after a purchase on ' + lyDay(ck.buyDay));
   }
   if (ck.checks.earn) lyOptRow(b, 'Earnings', ck.checks.earn.ok ? 'clear' : 'held', ck.checks.earn.text.replace(/\d{4}-\d{2}-\d{2}/g, d => lyDay(d)));
-  if (ck.checks.spread) lyOptRow(b, 'Bid/ask gap', plan.spread.toFixed(1) + '%', ck.checks.spread.ok ? 'under ' + P.spreadMax + '% of the option\'s price' : P.spreadMax + '% or more of the option\'s price: too wide to trade well');
+  if (ck.checks.spread) lyOptRow(b, 'Bid/ask gap', plan.spread.toFixed(1) + '%', ck.checks.spread.ok ? 'under ' + ck.checks.spread.max + '% of the option\'s price' : ck.checks.spread.max + '% or more of the option\'s price: too wide to trade well');
   if (!plan.ok) lyOptRow(b, 'Contract', 'none', ck.checks.contract.text);
   lyOptRow(b, 'Weather', lyData && ck.checks.weather ? (layersWeatherLight(lyData).word || 'not read') : '—', ck.checks.weather.text);
   if (plan.ok && ck.checks.contract.ok && simOn()) {
@@ -11640,7 +11640,7 @@ function lyPlanBlock(sym, x) {
    options market's readings — and no ladder, since a fund is not scored. */
 let lyDetailFund = null;
 function lyFundFill(sym) {
-  const body = document.getElementById('layersDetailBody'), x = layersOptionsOne(lyData, lyOpt, null, sym);
+  const body = document.getElementById('layersDetailBody'), x = layersOptionsOne(lyData, lyOpt, null, sym, LAYERS_RULES, lyLineSales());
   const name = (LAYERS_RULES.optionsPlan.funds.find(f => f[0] === sym) || [sym, ''])[1];
   document.getElementById('layersDetailTitle').textContent = sym;
   document.getElementById('layersDetailName').textContent = name;
@@ -11863,7 +11863,7 @@ function lyCalText() {
     const P = LAYERS_RULES.optionsPlan;
     return 'Options rules, for paper trading: a call ' + P.expiry.min + ' to ' + P.expiry.max + ' days out, struck about ' + Math.round(P.below * 100) + '% under the price. Sell when the option is down '
       + Math.round(P.optLine * 100) + '% or the stock ' + Math.round(P.fall * 100) + '%, whichever comes first, and by the ' + P.clock + 'st session. When the option is up ' + Math.round(P.target.opt * 100) + '% or the stock ' + Math.round(P.target.stock * 100)
-      + '%, sell ' + simPartWords(P.target.part) + ', then more or hold by your own call.' + (P.target.rest > 0 ? ' Once a part is sold, the rest is sold if the option falls back to the price paid.' : '') + ' No new call in greed weather; never a put. The list reads the 1-month tier whatever horizon is showing.';
+      + '%, sell ' + simPartWords(P.target.part) + ', then more or hold by your own call.' + (P.target.rest > 0 ? ' Once a part is sold, the rest is sold if the option falls back to the price paid.' : '') + ' No new call in greed weather; never a put. A stock\'s call needs a bid/ask gap under ' + P.spreadMaxStock + '%; after a fund\'s call is sold at its line, no new call on it for ' + P.wait + ' sessions. The list reads the 1-month tier whatever horizon is showing.';
   }
   const h = lyState.h, w = lyWeights(h), M = LAYERS_RULES.horizons;
   let t = 'At ' + lyHzName(h) + ' the score weighs the stock ' + lyWPct(w.stock) + ', its sector ' + lyWPct(w.sector) + ' and the market ' + lyWPct(w.macro);
@@ -11936,7 +11936,24 @@ function lyPickColumn(side, picks, h, L, full) {
    weather the list says no new call. A row opens the stock's card (its Options plan block) or the fund's. ── */
 const lyOplMoney = v => (Number.isFinite(v) ? '$' + Math.round(v).toLocaleString('en-US') : '—');
 const lyOplStrike = k => '$' + (+Number(k).toFixed(2));
-const lyOplHeldWords = { weather: 'greed weather', earn: 'earnings inside the hold or no date', contract: 'no contract to name', spread: 'a bid/ask gap of 5% or more', gate: 'not Likely up or oversold' };
+const lyOplHeldWords = { weather: 'greed weather', earn: 'earnings inside the hold or no date', contract: 'no contract to name', spread: 'a bid/ask gap of ' + LAYERS_RULES.optionsPlan.spreadMaxStock + '% or more', gate: 'not Likely up or oversold', wait: 'a wait after a call sold at its line' };
+/* Ruling S: the day each fund's latest call was sold at its line, read off the simulated trades this page holds
+   (null until they are loaded, or where the panel is off: nothing is then held back on a guess). */
+function lyLineSales() {
+  if (!simOn() || !simLoaded) return null;
+  return simLineSales(simTrades.filter(t => t.closedAt).map(t => {
+    const p = simParsed(t), ls = simLineOf(t) ? simLineState(t) : null;
+    return { kind: p.kind, right: p.right, side: t.side, under: p.under, closedDay: simNyDay(new Date(t.closedAt)), state: ls ? ls.state : null, which: ls && ls.hit ? ls.hit.which : null };
+  }));
+}
+/* The trades load, close and lock on their own clock, after the Strategies Chart has drawn. `lySalesDrawn` is what the
+   Options side last drew from; when the trades come to say something else (a call sold at its line, the trades
+   arriving after an unlock, a lock) renderSim() has the Options side drawn again, so the wait never waits on a click. */
+let lySalesDrawn = 'null';
+const lySalesKey = () => JSON.stringify(lyLineSales());
+function lyLineSalesCheck() {
+  if (lyData && lyKind() === 'options' && lySalesKey() !== lySalesDrawn) renderLayers();
+}
 function lyOplRow(x) {
   const b = el('button', 'ly-tile ly-opl'), st = x.st || null, sym = st ? st.sym : x.sym, plan = x.plan, ck = x.check;
   b.type = 'button';
@@ -11962,7 +11979,7 @@ function lyOplRow(x) {
   return b;
 }
 function renderLayersOptionsList(grid) {
-  const L = lyLists(), O = layersOptionsList(lyData, lyOpt), P = LAYERS_RULES.optionsPlan, state = O.light.state;
+  const L = lyLists(), O = layersOptionsList(lyData, lyOpt, LAYERS_RULES, lyLineSales()), P = LAYERS_RULES.optionsPlan, state = O.light.state;
   const keep = l => l.filter(x => lyPasses(x.st, L));
   const pass = keep(O.pass), held = keep(O.held), full = !lyFiltered();
   grid.textContent = '';
@@ -11980,7 +11997,7 @@ function renderLayersOptionsList(grid) {
   box.appendChild(fh);
   O.funds.forEach(f => box.appendChild(lyOplRow(f)));
   const sh = el('h3', 'ly-colh', 'Stocks that pass');
-  sh.appendChild(el('span', 'ly-muted', ' · ' + pass.length + (full ? '' : ' of ' + O.pass.length) + ' · Likely up at 1 month or 13-week %K ' + P.gate.kMax + ' or less, no earnings before ' + lyShortDay(O.lastDay) + ', bid/ask gap under ' + P.spreadMax + '%'));
+  sh.appendChild(el('span', 'ly-muted', ' · ' + pass.length + (full ? '' : ' of ' + O.pass.length) + ' · Likely up at 1 month or 13-week %K ' + P.gate.kMax + ' or less, no earnings before ' + lyShortDay(O.lastDay) + ', bid/ask gap under ' + P.spreadMaxStock + '%'));
   box.appendChild(sh);
   const moreP = !!lyState.more['opl:pass'];
   pass.forEach((x, i) => { if (moreP || i < LY_PICK_ROWS) box.appendChild(lyOplRow(x)); });
@@ -12170,6 +12187,37 @@ function renderLayersLight() {
     pop.appendChild(el('span', 'ly-li', 'The days overlap, so the episodes are the honest count, and ' + REC.fear.episodes + ' fear episodes is a thin record. No state gave a short on the index better than even odds. The recipe beside the light is the deep dive\'s reading of this record (measured ' + lyDay(REC.measured) + '), never an order.'));
   }
 }
+/* The account limits (owner ruling S, 2026-12-25; rules v29): a row under the weather light with one entry a strategy
+   — Index, Options, Single stocks — and one for the whole account, each its limit and its exit in short; the note
+   beside them says every rule and exit in full and the replay behind them. The words are layersLimits': they follow
+   the day's weather (the index's size today), never a button, so no click changes the row's length. */
+function renderLayersLimits() {
+  const box = document.getElementById('layersLimits'), list = document.getElementById('layersLimitsList'), pop = document.getElementById('layersNoteLimits');
+  if (!box || !list || !lyData) return;
+  const M = layersLimits(layersWeatherLight(lyData)), REC = M.record, key = M.all.map(x => x.short).join('|');
+  box.hidden = false;
+  box.dataset.state = M.state || 'none';
+  if (list.dataset.k === key) return;
+  list.dataset.k = key;
+  list.textContent = '';
+  for (const x of M.all) {
+    const it = el('span', 'ly-lm');
+    it.dataset.k = x.k;
+    it.append(el('b', 'ly-lmk', x.head), el('span', 'ly-lmv', x.short));
+    list.appendChild(it);
+  }
+  if (!pop) return;
+  pop.textContent = '';
+  pop.appendChild(el('span', 'ly-pp', 'Your limits for a worst account drop of about ' + M.drop + '%, chosen ' + lyDay(REC.measured) + '. Every figure is a share of the account\'s value. The dashboard does not know the account\'s size and places no trade.'));
+  for (const x of M.all) {
+    pop.appendChild(el('span', 'ly-ph', x.head));
+    pop.appendChild(el('span', 'ly-li', x.rule));
+    if (x.exit) pop.appendChild(el('span', 'ly-li', 'Exit: ' + x.exit));
+  }
+  pop.appendChild(el('span', 'ly-pp ly-prec', 'Replayed together as one account from ' + lyDay(REC.from) + ' to ' + lyDay(REC.to) + ', these limits grew ' + REC.growth + '% a year (cash ' + REC.cash + '%) and fell ' + REC.drop + '% at worst, '
+    + REC.dropWorst + '% on the worst of ' + REC.runs + ' runs; a fall like 2008 would cost about ' + REC.crisis + '%. The S&P 500 held in full grew ' + REC.spx.growth + '% a year and fell ' + REC.spx.drop + '%, and ' + REC.spx.crisis
+    + '% in 2008. Past option prices in the replay are modelled, so the calls\' part is the least certain.'));
+}
 /* A centred bar: zero in the middle, the fill to the right for BUY points and to the left for SELL. */
 function lyNetBar(v, max) {
   const bar = el('span', 'ly-netbar'), fill = el('i');
@@ -12185,8 +12233,10 @@ function renderLayers() {
   const sec = document.getElementById('layersPanel'), grid = document.getElementById('layersGrid'), wx = document.getElementById('layersWeather');
   if (!sec || !grid || !lyData) return;
   if (lyState.kind === 'options' && !lyOpt) lyState.kind = 'stocks';
+  lySalesDrawn = lySalesKey();
   renderLayersControls();
   renderLayersLight();
+  renderLayersLimits();
   renderLayersPicks(grid);
   if (wx) renderLayersWeather(wx);
   sec.classList.toggle('ly-wx-open', lyState.wx);
@@ -13451,6 +13501,7 @@ function simNumbersOf(tr, today) {
 function renderSim() {
   const sec = document.getElementById('simPanel');
   if (!sec) return;
+  lyLineSalesCheck();   /* ruling S: the Options side's wait reads these trades */
   const show = DESK.mode === 'demo' || DESK_SIM_LIVE;
   sec.hidden = !show;
   if (!show) return;

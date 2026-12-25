@@ -12870,6 +12870,45 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   await page.mouse.move(2, 2);
   await expect(lightPop, 'closed once the pointer leaves').toBeHidden();
 
+  // 1c. The account limits (owner ruling S, 2026-12-25): under the light, one entry a strategy — Index, Options, Single
+  // stocks — and one for the whole account, each with its limit and its exit; the index's size follows the day's
+  // weather, worked by hand here from the ruled numbers. "Limits and exits" says every rule in full and the replay.
+  const lim = await page.evaluate(() => ({ M: LAYERS_RULES.limits, P: LAYERS_RULES.optionsPlan, REC: LAYERS_LIMITS_RECORD }));
+  const pc = v => (Math.round(v * 10) / 10) + '%';
+  const todayByHand = { fear: `today the full ${pc(lim.M.index)}, bought in parts over several days`, ordinary: `today ${pc(lim.M.index / 2)}, half of it`, greed: 'today add nothing new' }[lightByHand];
+  const limBox = page.locator('#layersLimits');
+  await expect(limBox).toBeVisible();
+  await expect(limBox).toHaveAttribute('data-state', lightByHand);
+  await expect(limBox.locator('.ly-lmhead')).toHaveText('Account limits');
+  await expect(limBox.locator('.ly-lm .ly-lmk')).toHaveText(['Index', 'Options', 'Single stocks', 'Whole account']);
+  await expect(limBox.locator('.ly-lm[data-k="index"] .ly-lmv')).toHaveText(`up to ${pc(lim.M.index)} · ${todayByHand} · stop ${pc(lim.M.indexStop)} under each part`);
+  await expect(limBox.locator('.ly-lm[data-k="options"] .ly-lmv')).toHaveText(`${pc(lim.M.call)} a call on SPY and QQQ · out at the option down ${lim.P.optLine * 100}% or the stock down ${lim.P.fall * 100}%, by the ${lim.P.clock}st session`);
+  await expect(limBox.locator('.ly-lm[data-k="stocks"] .ly-lmv')).toHaveText(`${lim.M.stocks.n} positions of ${pc(lim.M.stocks.each)} · stop ${pc(lim.M.stocks.stop)} under the price, out after ${lim.M.stocks.clock} sessions`);
+  await expect(limBox.locator('.ly-lm[data-k="account"] .ly-lmv')).toHaveText(`never more than ${pc(lim.M.cap)} invested`);
+  expect(lim.M.index + lim.M.stocks.n * lim.M.stocks.each + 2 * lim.M.call, 'the three limits fit under the ceiling').toBeLessThanOrEqual(lim.M.cap);
+  expect(await page.evaluate(() => { const ink = s => getComputedStyle(document.querySelector(s)).color; return [ink('#layersLimits .ly-lmk'), ink('#layersLimits .ly-lmv'), ink('#layersLimits .ly-lmhead')].every(c => c !== ink('#layersGrid .ly-chip--sell') && c !== ink('#layersGrid .ly-chip--buy')); }), 'a limit wears neither the BUY nor the SELL ink').toBe(true);
+  const limBtn = limBox.locator('.ly-note > button');
+  await expect(limBtn).toHaveText('Limits and exits');
+  await limBtn.click();
+  await expect(limBtn).toHaveAttribute('aria-expanded', 'true');
+  const limPop = page.locator('#layersNoteLimits');
+  await expect(limPop).toBeVisible();
+  await expect(limPop.locator('.ly-ph')).toHaveText(['Index', 'Options', 'Single stocks', 'Whole account']);
+  await expect(limPop).toContainText(`Your limits for a worst account drop of about ${lim.M.drop}%`);
+  await expect(limPop).toContainText(`Exit: Each part carries a stop ${pc(lim.M.indexStop)} under its own price`);
+  await expect(limPop).toContainText('Exit: Sell at whichever comes first: the option down 50% or the stock down 5%, and by the 21st session.');
+  await expect(limPop).toContainText(`no new call on that fund for ${lim.P.wait} sessions`);
+  await expect(limPop).toContainText(`Exit: A stop ${pc(lim.M.stocks.stop)} under the purchase price`);
+  await expect(limPop).toContainText(`Never more than ${pc(lim.M.cap)} of the account invested across the three, and nothing borrowed.`);
+  await expect(limPop).toContainText(`these limits grew ${lim.REC.growth}% a year (cash ${lim.REC.cash}%) and fell ${lim.REC.drop}% at worst`);
+  await expect(limPop).toContainText('places no trade');
+  expect(await limPop.evaluate(p => { const r = p.getBoundingClientRect(); return r.left >= -1 && r.right <= document.documentElement.clientWidth + 1; }), 'the limits note stays inside the window').toBe(true);
+  await noSideways('the limits note');
+  await page.keyboard.press('Escape');
+  await expect(limBtn).toHaveAttribute('aria-expanded', 'false');
+  await page.mouse.move(2, 2);
+  await expect(limPop, 'closed once the pointer leaves').toBeHidden();
+
   // 2. The horizon switch rebuilds the picks for that horizon and never moves the panel's edges (owner 2026-11-15: "I
   // don't want the panel to resize when clicking buttons"). The weights line follows.
   const h0 = await lyH();
@@ -12951,7 +12990,7 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
 
   // 4. The Options side (owner ruling P, 2026-12-24, "Build it, funds and stocks"; rules v25): not the picks with another
   // column, but the options rules' own list — the two index funds on top, then ONLY the stocks that pass (Likely up at
-  // 1 month or a 13-week %K of 10 or less, no earnings inside the hold, a bid/ask gap under 5%), each with the call the
+  // 1 month or a 13-week %K of 10 or less, no earnings inside the hold, a bid/ask gap under 3% since ruling S), each with the call the
   // rules name, what one costs and the line as two prices; the ones another step holds back are counted and shown on
   // request; in greed weather no new call. The height holds through all of it; Stocks brings the picks back.
   await expect(page.locator('#layersKind [data-kind="options"]')).toBeEnabled();
@@ -12968,7 +13007,7 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
     const light = layersWeatherLight(lyData).state, buy = lyAddSessions(lyData.asOf, 1), last = lyAddSessions(buy, 21);
     const gate = lyData.stocks.filter(s => s.hz.m1.tier === 2 || s.k <= 10);
     const ok = s => { const r = lyOpt.stocks.get(s.sym); if (!r || r.missed || !r.plan || !r.er || r.er.d0 <= last) return false;
-      const p = layersOptionsPlan(r); return p.ok && (p.ask - p.bid) / ((p.ask + p.bid) / 2) * 100 < 5; };
+      const p = layersOptionsPlan(r); return p.ok && (p.ask - p.bid) / ((p.ask + p.bid) / 2) * 100 < 3; };   // a stock's gap: under 3% (ruling S, 2026-12-25); a fund's stays 5%
     return { light, last, gate: gate.length, pass: gate.filter(ok).map(s => s.sym).sort(), held: gate.filter(s => !ok(s)).map(s => s.sym).sort() };
   });
   expect(opl.light, 'the demo day is not a greed day').not.toBe('greed');
@@ -12988,6 +13027,8 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   }
   await expect(page.locator('#layersCount')).toHaveText('2 funds · ' + opl.pass.length + ' stocks pass · ' + opl.held.length + ' held back');
   await expect(page.locator('#layersCal')).toHaveText(/^Options rules, for paper trading: a call 60 to 90 days out, struck about 5% under the price\. Sell when the option is down 50% or the stock 5%, whichever comes first, and by the 21st session\. When the option is up 100% or the stock 10%, sell a quarter, then more or hold by your own call\. Once a part is sold, the rest is sold if the option falls back to the price paid\. No new call in greed weather; never a put\./);
+  await expect(page.locator('#layersCal'), 'ruling S: the stock gap and the wait after a call sold at its line').toContainText('A stock\'s call needs a bid/ask gap under 3%; after a fund\'s call is sold at its line, no new call on it for 21 sessions.');
+  await expect(page.locator('#layersGrid .ly-colh').nth(1), 'the list\'s own heading names the stock gap').toContainText('bid/ask gap under 3%');
   await expect(page.locator('#layersGrid .ly-oplban').first()).toHaveText(opl.light === 'fear' ? /^Fear weather: the rules go on\. Buy in two or three parts/ : opl.light === 'ordinary' ? /^Ordinary weather: the rules go on\.$/ : /^The weather could not be read today/);
   await expect(page.locator('#layersGrid .ly-oplban.is-wait'), 'the demo body gathers the plan chain').toHaveCount(0);
   expect(await lyH(), 'options mode: the same height').toBe(h0);
@@ -13000,6 +13041,26 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   for (const r of await heldRows.all()) await expect(r.locator('.ly-chip--rule').first()).toHaveText(/^Held: /);
   expect(await page.evaluate(() => [...document.querySelectorAll('#layersGrid .ly-opl .ly-chip--rule')].every(n => !/^rgb\((255, 138, 140|191, 64, 69)\)$/.test(getComputedStyle(n).color))), 'held back is not a SELL: never the SELL ink').toBe(true);
   expect(await lyH(), 'the held-back rows open inside the box: the same height').toBe(h0);
+  // the wait (ruling S): a call on SPY sold at its line holds SPY's next call back for 21 sessions, QQQ's not at all;
+  // the Options side redraws when the trades say so (no click), and passes again once that trade is gone
+  const spyPass0 = await page.locator('#layersGrid .ly-opl[data-fund="SPY"]').getAttribute('data-pass');
+  const wait = await page.evaluate(() => {
+    const sold = lyData.asOf, d = new Date(sold + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 9);
+    const opened = d.toISOString().slice(0, 10), exp = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 0, 15)).toISOString().slice(0, 10);
+    const line = simLineFor(10, 400, opened);                       // bought at $10: its line is the option at $5
+    simTrades.push({ id: 'wait1', sym: simOcc('SPY', exp, 'C', 380), side: 'buy', qty: 1, mult: 100, entry: 10, note: '', openedAt: opened + 'T15:00:00.000Z', snap: { line }, closedAt: sold + 'T19:30:00.000Z', exit: 4.9, exitSnap: null });
+    renderSim();
+    return { sold: lyDay(sold), from: lyDay(lyAddSessions(sold, LAYERS_RULES.optionsPlan.wait)), n: LAYERS_RULES.optionsPlan.wait, qqq: document.querySelector('#layersGrid .ly-opl[data-fund="QQQ"]').dataset.pass };
+  });
+  expect(wait.n, 'the wait is 21 sessions').toBe(21);
+  const spyHeld = page.locator('#layersGrid .ly-opl[data-fund="SPY"]');
+  await expect(spyHeld, 'sold at its line: no new call on SPY').toHaveAttribute('data-pass', 'false');
+  await expect(spyHeld.locator('.ly-chip--rule').filter({ hasText: 'its last call was sold' })).toHaveText(`Held: its last call was sold at its line on ${wait.sold}: no new call before ${wait.from}`);
+  expect(await page.locator('#layersGrid .ly-opl[data-fund="QQQ"] .ly-chip--rule').filter({ hasText: 'its last call was sold' }).count(), 'the wait is the fund\'s own: QQQ is not held by SPY\'s sale').toBe(0);
+  expect(await lyH(), 'the held fund changes no height').toBe(h0);
+  await page.evaluate(() => { simTrades.splice(simTrades.findIndex(t => t.id === 'wait1'), 1); renderSim(); });
+  await expect(page.locator('#layersGrid .ly-opl[data-fund="SPY"]'), 'and without that sale SPY reads as it did').toHaveAttribute('data-pass', spyPass0);
+  await expect(page.locator('#layersGrid .ly-opl[data-fund="SPY"] .ly-chip--rule').filter({ hasText: 'its last call was sold' })).toHaveCount(0);
   // a fund's card: the same dialog, its Options plan and the fund's own readings, no ladder (a fund is not scored)
   const spyRow = page.locator('#layersGrid .ly-opl[data-fund="SPY"]');
   await spyRow.click();
@@ -13017,6 +13078,7 @@ test('S82: the Strategies Chart draws its three decks on the demo — picks by h
   await expect(fundPlan.locator('.ly-optrow').nth(5).locator('.ly-num'), 'an estimate is said as one').toHaveText((spy.est ? 'about ' : '') + Math.round(spy.rise) + '%');
   await expect(fundPlan.locator('.ly-optrow').nth(2).locator('.ly-num'), 'the stock\'s line is 5% under the fund\'s close').toContainText('stock $' + (Math.round(spy.spot * 0.95 * 100) / 100).toFixed(2));
   expect(Number((await fundPlan.locator('.ly-optrow').nth(3).locator('.ly-num').textContent()).replace('%', '')), 'the contract was stepped down until a 5% fall costs no more than 45%').toBeLessThanOrEqual(45);
+  await expect(fundPlan.locator('.ly-optrow').filter({ hasText: /^Bid\/ask gap/ }).locator('.ly-optnote'), 'a fund\'s gap is read against 5% (ruling S moved only a stock\'s)').toHaveText(/^(under 5%|5% or more) of the option's price/);
   await expect(page.locator('#layersDetailBody .ly-options .ly-layer-h .ly-muted')).toHaveText('Readings of the fund\'s own chain; a fund is not scored');
   await expect(page.locator('#layersDetailBody .ly-options .ly-optrow')).toHaveCount(7);
   await page.keyboard.press('Escape');
@@ -13553,6 +13615,7 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   await expect(planA.locator('.ly-optrow').filter({ hasText: /^A 10% rise pays/ }).locator('.ly-num')).toHaveText('about 77%');
   await expect(planA.locator('.ly-optrow').filter({ hasText: /^A 10% rise pays/ }).locator('.ly-optnote')).toContainText('estimated');
   await expect(planA.locator('.ly-optrow').filter({ hasText: /^Earnings/ }).locator('.ly-optnote')).toContainText('(estimate), after the last day to hold');
+  await expect(planA.locator('.ly-optrow').filter({ hasText: /^Bid\/ask gap/ }).locator('.ly-optnote'), 'a stock\'s gap is read against 3% (ruling S)').toHaveText(/^(under 3%|3% or more) of the option's price/);
   await expect(planA.locator('.ly-plansim'), 'live and unlocked: the call can be paper traded').toHaveCount(await live.evaluate(() => (simOn() ? 1 : 0)));
   await live.keyboard.press('Escape');
   await expect(live.locator('#layersDetailBackdrop')).toBeHidden();
