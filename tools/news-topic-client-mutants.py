@@ -37,6 +37,7 @@ M = [
  ("`none` (an old server) is kept across days", 'app', [("const NEWS_AI_KEEP = ['rewrote', 'same'];", "const NEWS_AI_KEEP = ['rewrote', 'same', 'none'];")]),
  ('storage is the source of truth (a failed write makes every poll ask again)', 'app', [("  if (!newsInterpLoaded) { newsInterp = readNewsInterp(); newsInterpLoaded = true; }", "  { newsInterp = readNewsInterp(); newsInterpLoaded = true; }")]),
  ('a reading that lands after a retype is stored', 'app', [("      if (cleanNewsTopic(readNewsTopic()) !== topic) return null;     /* retyped while it was out: not this topic's reading any more */\n", "")]),
+ ('an abandoned request speaks for a newer one for the same topic (retyped and typed back)', 'app', [("      if (newsInterpFlight !== flight) return null;", "      if (false) return null;")]),
  ('a reply with no `ai` is kept as `same`, not `none`', 'app', [("let ai = typeof r.ai === 'string' && r.ai ? r.ai : 'none';", "let ai = typeof r.ai === 'string' && r.ai ? r.ai : 'same';")]),
  ('a rewrite with no phrase is accepted', 'app', [("      if (ai === 'rewrote' && !q) ai = 'unusable';                    /* a rewrite with no phrase is no rewrite */\n", "")]),
  ('a late search reply for a replaced phrase repaints', 'app', [("    if (news.query !== undefined && (news.query || '') !== newsQueryInForce()) return;\n", "")]),

@@ -206,7 +206,7 @@ jobs:
   #   sim-part-check.py               desk_030 (a simulated trade sold in
   #                                   parts, 2026-12-25) after desk_029: its
   #                                   probe and desk_028's, a burst, 20 mutants
-  # The page's half (S75 under 41 mutants) is the news-client-mutants job.
+  # The page's half (S75 under 42 mutants) is the news-client-mutants job.
   news-checks:
     name: News helper checks (server + database)
     needs: [ui-changes]
@@ -541,7 +541,7 @@ jobs:
 
   # ⚠️ LOCAL ADDITION — not in the upstream template. Keep it on every refresh.
   # The News topic AI helper's page guards (owner 2026-10-19, with news-checks):
-  # tools/news-topic-client-mutants.py breaks each of 41 guards in the page's scripts,
+  # tools/news-topic-client-mutants.py breaks each of 42 guards in the page's scripts,
   # index.html or styles/ in turn and requires S75 to FAIL on desktop and
   # mobile-chrome (Chromium only — it needs no WebKit). It exits non-zero when S75
   # is red on the untouched tree, when a mutant survives, or when an anchor moved
