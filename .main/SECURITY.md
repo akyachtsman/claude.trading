@@ -110,8 +110,9 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
 - `service_role` holds SELECT, INSERT and TRUNCATE on every `desk_*` table by project default: a new
   table's privileges are revoked and MEASURED, never assumed (`tools/ask-model-tier-verify.sql`).
 
-## Third-party embeds (retired; the contract if one returns)
-- Today `config/widgets.json` is `[]`: no vendor JS, zero iframes. `loadWidgets()` is intact and dormant.
+## Third-party embeds (retired and removed; the contract if one returns)
+- No vendor JS, zero iframes. The loader (`loadWidgets()`), its markup and `config/widgets.json` were removed
+  2026-12-25, so no config edit can bring an embed back; git history has them (last in `scripts/app.js`).
 - A re-added embed must be a direct cross-origin iframe (never `srcdoc`), sandboxed
   (`allow-scripts allow-same-origin allow-popups …`, same-origin meaning the vendor's), with
   `allow="accelerometer; gyroscope; magnetometer"` only, loaded on the first user interaction. Never widen

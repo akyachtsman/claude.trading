@@ -73,7 +73,6 @@ async function boot() {
     loadCharts();
     loadWatchlist();
     startEcon();
-    loadWidgets();
     return;
   }
   /* live: NOTHING runs until the desk PIN is checked (owner 2026-11-15: "the entire app dashboard, no matter what
@@ -117,7 +116,6 @@ async function boot() {
   loadCharts();
   loadWatchlist();
   startEcon();
-  loadWidgets();
   await Promise.all([refreshMarket(), refreshNews()]);
   renderMasthead();
   startFeedPolling();
