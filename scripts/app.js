@@ -8811,6 +8811,7 @@ function renderPrivate() {
       ? { cls: 'lamp--demo', text: 'Demo' }
       : accountsLampFor(DESK.privateAsOf, DESK.privateSyncedAt, new Date());
     const acctStamp = document.getElementById('accountsStamp');
+    if (acctStamp) acctStamp.classList.toggle('stamp--alert', !!lamp.alert);   /* the IBKR token is about to expire, or has */
     if (acctStamp) acctStamp.textContent = lamp.stamp || (DESK.mode === 'demo' ? fmtUpdated(null, lastLabel()).replace('Last updated', 'Accounts synced') : '');
     renderAccounts(DESK.data.accounts, lamp);
     renderAsk();
