@@ -22,7 +22,7 @@ Each is marked `LOCAL ADDITION` in its file; keep them on every refresh.
     `package.json` / lockfile changed.
   - `harness` (the mutant harnesses, `news-checks`): `supabase/`, `tools/`, `scripts/data.js`,
     `scripts/config.js`, `config/econ-indicators.json`, `qa.yml`.
-  - `news_client` (`news-client-mutants`: S75 under the 41 page mutants, two shards): `scripts/core/`, `panels/`, `shell/`, `data.js`, `config.js`,
+  - `news_client` (`news-client-mutants`: S75 under the 42 page mutants, two shards): `scripts/core/`, `panels/`, `shell/`, `data.js`, `config.js`,
     `index.html`, `styles/`, the kit, its runner, `qa.yml`.
   - A manual dispatch runs everything.
 - No `push` trigger on `qa.yml` (accepted risk: `main` moving between the PR run and the squash merge).

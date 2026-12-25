@@ -167,6 +167,7 @@ function ensureNewsInterp(topic) {
         deskFeed('desk-news', { action: 'interpret', topic }).then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
       });
       if (cleanNewsTopic(readNewsTopic()) !== topic) return null;     /* retyped while it was out: not this topic's reading any more */
+      if (newsInterpFlight !== flight) return null;                    /* retyped AND typed back while it was out: the newer request for this topic owns the reading, so this one's stopwatch must not write 'slow' over it */
       if (r === NEWS_AI_SLOW) {
         setNewsInterp({ t: topic, q: topic, ai: 'slow', day: ptDateKey(new Date()) });
         return newsInterp;
