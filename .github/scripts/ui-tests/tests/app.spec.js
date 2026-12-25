@@ -14089,8 +14089,19 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
     simTrades.push(part); q.price = f * 1.5; renderSim(); const above = read();
     q.price = f; renderSim(); const at = read();
     q.price = f * 1.5; renderSim(); const back = read();
-    simTrades.splice(simTrades.indexOf(part), 1); simSeenMap().delete(simSeenKey(t)); q.price = keep; renderSim();
-    return { f, entry: t.entry, above, at, back, after: read() };
+    // a SECOND part sold now, after the fall back and the recovery, is a row beside the first: it reads the trade's
+    // first part sale and the crossing stored with its exit, and says what it was sold after (Codex P2, PR #416)
+    const second = { ...t, id: 'd-floor-probe-2', qty: 1, closedAt: new Date().toISOString(), exit: f * 1.5, exitSnap: simExitSnap(t), partOf: t.id };
+    const later = { cross: second.exitSnap && second.exitSnap.cross ? second.exitSnap.cross.which : null, words: simLineWords(simLineOf(second), simLineState(second), true) };
+    // the part is removed again: the kept fall back no longer counts and is dropped…
+    simTrades.splice(simTrades.indexOf(part), 1); renderSim();
+    const dropped = !simSeenMap().has(simSeenKey(t)), after0 = read();
+    // …and one left over from an earlier day does not stand in the way of a real crossing being kept (Codex P2, PR #416)
+    simSeenMap().set(simSeenKey(t), { which: 'floor', on: '2020-01-02', at: f });
+    q.price = t.snap.line.o; renderSim(); const crossed = read();
+    q.price = f * 1.5; renderSim(); const crossedBack = read();
+    simSeenMap().delete(simSeenKey(t)); q.price = keep; renderSim();
+    return { f, entry: t.entry, above, at, back, later, dropped, after0, crossed, crossedBack, after: read() };
   }, { sym: kept.sym });
   expect(flo.f, 'the floor is the price paid').toBe(Math.round(flo.entry * 100) / 100);
   expect(flo.above.state).toBe('target');
@@ -14098,6 +14109,12 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   expect(flo.at.state, 'back at its cost: the rest is sold').toBe('line');
   expect(flo.at.text).toMatch(/^Back to cost [A-Z][a-z]{2} \d+: the option fell back to the \$[\d,]+\.\d\d paid: sell the rest · the target was reached [A-Z][a-z]{2} \d+$/);
   expect(flo.back.text, 'the option recovered: the fall back stands').toBe(flo.at.text);
+  expect(flo.later.cross, 'the exit of a later part stores the fall back').toBe('floor');
+  expect(flo.later.words).toMatch(/^Closed on day 0 of 21, after the rest fell back to its cost [A-Z][a-z]{2} \d+ \(the option fell back to the \$[\d,]+\.\d\d paid\) · its target was reached /);
+  expect(flo.dropped, 'with the part gone the kept fall back is dropped').toBe(true);
+  expect(flo.after0.state).toBe('target');
+  expect(flo.crossed.text).toMatch(/^Line crossed [A-Z][a-z]{2} \d+: the option reached its \$[\d,]+\.\d\d line: sell/);
+  expect(flo.crossedBack.text, 'a stale fall back from an earlier day does not unsay a real crossing').toBe(flo.crossed.text);
   expect(flo.after.state, 'no part sold, no floor').toBe('target');
   expect(flo.after.text).toMatch(/Sell a quarter, then more or hold by your own call · the rest: line holds/);
   await lineRow.click();

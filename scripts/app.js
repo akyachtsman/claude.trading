@@ -13195,9 +13195,12 @@ function simLineState(t) {
   const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen, seenT, partDay });
   /* the first crossing of a line is kept: a later poll that finds the price back above it must not unsay "sell" */
   const first = st && st.hits.find(h => h.which !== 'clock');
-  /* (a kept crossing of another kind on the same day gives way to the one that now ranks first: a kept `floor` whose
-     part sale was since removed no longer counts, and must not stand in the way of a real crossing) */
-  if (first && (!seen || first.on < seen.on || (first.on === seen.on && first.which !== seen.which))) { simSeenMap().set(key, { which: first.which, on: first.on, at: first.at }); simSeenSave(); }
+  /* A kept crossing that no longer counts is not kept: a `floor` whose part sale was since removed is not among the
+     hits, and whatever its day it must not stand in the way of a real crossing (Codex P2, PR #416). One that still
+     counts gives way only to an earlier one, or to the one that ranks before it on the same day. */
+  const kept = seen && st && st.hits.some(h => h.which === seen.which && h.on === seen.on) ? seen : null;
+  if (first && (!kept || first.on < kept.on || (first.on === kept.on && first.which !== kept.which))) { simSeenMap().set(key, { which: first.which, on: first.on, at: first.at }); simSeenSave(); }
+  else if (st && seen && !kept && simSeenMap().delete(key)) simSeenSave();
   /* and so is the first reach of the target (ruling R): a price that falls back must not unsay "sell a part" */
   const firstT = st && st.tHits[0];
   if (firstT && (!seenT || firstT.on < seenT.on)) { simSeenMap().set(key + SIM_SEEN_T, { which: firstT.which, on: firstT.on, at: firstT.at }); simSeenSave(); }
@@ -13306,10 +13309,13 @@ async function simClosePart(id, qty, exit, exitSnap) {
   return out;
 }
 /* The New York day of the first part sold out of a trade (null when none was): from then on the rest of a trade at
-   its target is sold if the option falls back to the price paid (rules v28; simLineStatus's `partDay`). */
+   its target is sold if the option falls back to the price paid (rules v28; simLineStatus's `partDay`). A PART is
+   read by the trade it was sold out of: every part is a row beside the others (`partOf` = that trade), so a later
+   part, sold after the rest fell back to its cost, says so too (Codex P2, PR #416); the first part's day is its own. */
 function simFirstPartDay(t) {
   let first = null;
-  for (const x of simTrades) if (x.partOf != null && String(x.partOf) === String(t.id)) { const at = Date.parse(x.closedAt); if (Number.isFinite(at) && (first == null || at < first)) first = at; }
+  const of = String(t.partOf != null ? t.partOf : t.id);
+  for (const x of simTrades) if (x.partOf != null && String(x.partOf) === of) { const at = Date.parse(x.closedAt); if (Number.isFinite(at) && (first == null || at < first)) first = at; }
   return first == null ? null : simNyDay(new Date(first));
 }
 /* How many shares or contracts have been sold out of a trade in parts, and in how many sales. */
