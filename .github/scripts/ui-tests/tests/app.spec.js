@@ -5897,7 +5897,7 @@ test('S47: heatmap labels reach the screen (advisory pixel sampling)', async ({ 
 // S48 — every dialog on the desk honours ONE contract: focus moves in, Tab and
 // Shift+Tab stay in, Escape closes, and focus goes back to the opener.
 //
-// All eight dialogs open through the shared openModal()/closeModal(). aria-modal
+// All nine dialogs open through the shared openModal()/closeModal(). aria-modal
 // only DECLARES the page behind inert — browsers do not enforce it for Tab — so
 // focus used to walk out of an open dialog into the desk behind it, the ⚙
 // system-prompt editor never handed focus back, and the ⏱ roster ignored Escape.
@@ -6055,6 +6055,11 @@ test('S48: dialogs trap focus, close on Escape and return focus to their opener'
     opener: () => document.querySelector('.wl-strip .wl-tile'),
     open: () => page.locator('.wl-strip .wl-tile').first().click(),
     backdrop: '#wlDetailBackdrop', panel: '#wlDetailPanel',
+  });
+  await contract('economy chart', {
+    opener: () => document.querySelector('.econ-row[data-id="ust10y"] .econ-open'),
+    open: () => page.locator('.econ-row[data-id="ust10y"] .econ-open').click(),
+    backdrop: '#econBigBackdrop', panel: '#econBigPanel',
   });
 
   // ── forced live WITHOUT auth: the watchlist's own dialogs
@@ -14618,5 +14623,177 @@ test('S87: the panel strip mirrors every lamp and jumps to its panel; live panel
   await live.locator('#heatToggle').click();
   await expect.poll(firstHeat, { message: 'a later open asks plainly' }).toEqual([false]);
   await live.close();
+  expect(errs, 'no page errors').toEqual([]);
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S88 — One Economy chart, big and interactive (owner 2026-12-24: "expand on these charts and have it be more
+// interactive … X out of it to get back to the original dashboard"). Every row with a reading opens; the crosshair reads
+// the very points the line is drawn from; a mouse drag zooms and a finger never does; the window's span is its own, so
+// ✕ leaves the panel exactly as it was. Live: a span the panel is not showing is asked of desk-econ once, a refusal says
+// so and draws nothing, and a row rebuilt behind the window still gets the focus back.
+// ─────────────────────────────────────────────────────────────────────────────
+test('S88: an Economy chart opens big, reads and zooms, and closing it leaves the dashboard as it was', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(120_000);
+  const errs = [];
+  page.on('pageerror', e => { if (!benignPageError(String(e))) errs.push(String(e)); });
+  await gotoDemo(page, '#econList .econ-row', 15000);
+
+  const back = page.locator('#econBigBackdrop'), hit = page.locator('.econ-hit'), tip = page.locator('.econ-tip');
+  const open = (id) => page.locator(`.econ-row[data-id="${id}"] .econ-open`).click();
+  const span = (tf) => page.locator(`#econBigTf button[data-tf="${tf}"]`);
+  const panel = () => page.evaluate(() => [econTf, econRange, localStorage.getItem('econ_tf_v1'), document.getElementById('econList').innerHTML]);
+  const shown = () => page.evaluate(() => econBigShown().map((p) => p[0]));
+  const at = async (f) => { const b = await hit.boundingBox(); return [b.x + b.width * (0.01 + 0.98 * f), b.y + b.height / 2]; };
+
+  // 1. all nine rows offer it, and the mark never sits on a label
+  expect(await page.locator('#econList .econ-open').count(), 'every row with a reading opens').toBe(9);
+  const before = await panel();
+
+  // 2. the 10Y: the panel's own span, the panel's own numbers, the panel's own points
+  await open('ust10y');
+  await expect(back).toBeVisible();
+  await expect(page.locator('#econBigTitle')).toHaveText('10Y Treasury');
+  await expect(span('3m')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.locator('#econBigNow .econ-val').textContent()).toBe(await page.locator('.econ-row[data-id="ust10y"] .econ-val').textContent());
+  const pts = await page.evaluate(() => econState.shown.rows.find((r) => r.id === 'ust10y').points);
+  expect(await shown(), 'the points are the row\'s own').toEqual(pts.map((p) => p[0]));
+  const size = await page.evaluate(() => [document.querySelector('#econBigChart svg').getBoundingClientRect(), document.querySelector('.econ-row[data-id="ust10y"] svg').getBoundingClientRect()].map((r) => r.width * r.height));
+  expect(size[0], 'and the chart is many times the row\'s').toBeGreaterThan(size[1] * 4);
+
+  // 3. the crosshair names the reading under it, and its dot is on the line
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const day = (iso) => `${MON[+iso.slice(5, 7) - 1]} ${+iso.slice(8, 10)}, ${iso.slice(0, 4)}`;
+  await expect(tip, 'nothing is read before the pointer arrives').toBeHidden();
+  const k = Math.round((pts.length - 1) * 0.4);
+  await page.mouse.move(...await at(k / (pts.length - 1)));
+  await expect(tip).toHaveText(pts[k][1].toFixed(2) + '%' + day(pts[k][0]));
+  const off = await page.evaluate((i) => {
+    const svg = document.querySelector('#econBigChart svg'), r = svg.getBoundingClientRect(), d = document.querySelector('.econ-dot').getBoundingClientRect();
+    const v = svg.querySelector('.econ-line').getAttribute('d').match(/[ML][^ML]+/g)[i].slice(1).split(' ').map(Number);
+    return [d.left + d.width / 2 - (r.left + v[0] / 100 * r.width), d.top + d.height / 2 - (r.top + v[1] / 32 * r.height)].map(Math.abs);
+  }, k);
+  expect(Math.max(...off), 'the dot sits on the drawn point').toBeLessThanOrEqual(1);
+
+  // 4. a mouse drag shows the move across it and zooms to exactly that stretch; Reset brings the span back
+  const j = Math.round((pts.length - 1) * 0.8);
+  await page.mouse.down();
+  await page.mouse.move(...await at(j / (pts.length - 1)), { steps: 5 });
+  const move = pts[j][1] - pts[k][1];
+  await expect(tip).toHaveText(`${move > 0.004 ? '▲' : move < -0.004 ? '▼' : '='} ${Math.abs(move).toFixed(2)} pts${day(pts[k][0])} – ${day(pts[j][0])}`);
+  const kept = await page.evaluate(() => { const h = document.querySelector('.econ-hit'); econBig.sig = 'a poll landed'; econBigSync(); return h.isConnected; });
+  expect(kept, 'a poll landing mid-drag does not redraw the chart under it').toBe(true);
+  await page.mouse.up();
+  expect(await shown(), 'the zoom is the stretch dragged').toEqual(pts.slice(k, j + 1).map((p) => p[0]));
+  const stats = await page.locator('#econBigStats').textContent();
+  const cut = pts.slice(k, j + 1).map((p) => p[1]);
+  expect(stats, 'and the high and low are that stretch\'s').toContain(`High${Math.max(...cut).toFixed(2)}%`);
+  expect(stats).toContain(`Low${Math.min(...cut).toFixed(2)}%`);
+  await page.locator('#econBigAll').click();
+  expect((await shown()).length, 'Reset').toBe(pts.length);
+  await expect(hit, 'Reset turned itself off: the focus is on the chart, not lost').toBeFocused();
+
+  // 5. the keyboard reads and zooms; the buttons do too, and stop at the ends
+  await page.keyboard.press('Home');
+  await expect(hit).toHaveAttribute('aria-valuetext', `${day(pts[0][0])}, ${pts[0][1].toFixed(2)}%`);
+  await page.keyboard.press('ArrowRight');
+  await expect(hit).toHaveAttribute('aria-valuetext', `${day(pts[1][0])}, ${pts[1][1].toFixed(2)}%`);
+  await page.keyboard.press('+');
+  expect((await shown()).length, '+ halves it').toBe(Math.round(pts.length / 2));
+  await page.keyboard.press('-');
+  await expect(page.locator('#econBigOut'), '− brings it all back').toBeDisabled();
+  for (let i = 0; i < 12 && await page.locator('#econBigIn').isEnabled(); i++) await page.locator('#econBigIn').click();
+  expect((await shown()).length, 'zooming in stops at four readings').toBe(4);
+
+  // 6. a finger reads the chart and never starts a zoom
+  await page.locator('#econBigAll').click();
+  await hit.evaluate((h) => {
+    const b = h.getBoundingClientRect(), send = (t, f) => h.dispatchEvent(new PointerEvent(t, { pointerType: 'touch', pointerId: 7, button: t === 'pointermove' ? -1 : 0, bubbles: true, clientX: b.left + b.width * f, clientY: b.top + 40 }));
+    send('pointerdown', 0.2); send('pointermove', 0.7); send('pointerup', 0.7);
+  });
+  await expect(tip, 'the reading stays up once the finger lifts').toBeVisible();
+  expect((await shown()).length, 'and nothing zoomed').toBe(pts.length);
+
+  // 7. every span draws, with axis labels that do not touch; 1D and 1W are the bars, with their Pacific clock
+  for (const tf of ['1d', '1w', '1m', '6m', '1y', '5y']) {
+    await span(tf).click();
+    await expect(page.locator('#econBigChart .econ-line'), `${tf} draws`).toHaveCount(1);
+    await hit.focus(); await page.keyboard.press('End');
+    await expect(tip).toHaveText(tf === '1d' || tf === '1w' ? /^\d+\.\d{3}%[A-Z][a-z]{2} \d+, \d\d:\d\d PT$/ : /^\d+\.\d{2}%[A-Z][a-z]{2} \d+, \d{4}$/);
+    const lab = await page.evaluate(() => [...document.querySelectorAll('#econBigChart .econ-xtick:not(.is-hide)')].map((n) => n.getBoundingClientRect()).map((r) => [r.left, r.right]).sort((a, b) => a[0] - b[0]));
+    expect(lab.length, `${tf}: the time axis is labelled`).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < lab.length; i++) expect(lab[i][0] - lab[i - 1][1], `${tf}: labels do not touch`).toBeGreaterThanOrEqual(3);
+    const side = await page.evaluate(() => { const p = document.getElementById('econBigPanel'); return p.scrollWidth - p.clientWidth; });
+    expect(side, `${tf}: nothing runs off the side`).toBeLessThanOrEqual(0);
+  }
+
+  // 8. ✕: the dashboard is as it was — its span, what it remembers, its rows — with the focus back on the chart
+  await page.locator('#econBigCloseBtn').click();
+  await expect(back).toBeHidden();
+  await expect(page.locator('.econ-row[data-id="ust10y"] .econ-open')).toBeFocused();
+  const after = await panel();
+  expect(after.slice(0, 3), 'the panel\'s span is untouched').toEqual(before.slice(0, 3));
+  expect(after[3].replace(/ is-new|<span class="econ-new">NEW<\/span>/g, ''), 'and so are its rows').toBe(before[3].replace(/ is-new|<span class="econ-new">NEW<\/span>/g, ''));
+
+  // 9. a monthly row has no 1-day data: opened from 1D it shows the last real span, with 1D off; a dollar row reads in dollars
+  await page.locator('#econTf button[data-tf="1d"]').click();
+  await open('cpi');
+  await expect(span('1d')).toBeDisabled();
+  await expect(span('3m')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#econBigNote')).toHaveText('Shows monthly, 6 latest.');
+  await hit.focus(); await page.keyboard.press('End');
+  await expect(tip, 'a monthly reading names its month').toHaveText(/^\d+\.\d%[A-Z][a-z]{2} \d{4}$/);
+  await page.keyboard.press('Escape');
+  await open('ng');
+  await expect(span('1d'), 'the span the panel is showing').toHaveAttribute('aria-pressed', 'true');
+  await hit.focus(); await page.keyboard.press('End');
+  await expect(tip).toHaveText(/^\$\d\.\d{3}/);
+  await expect(page.locator('#econBigStats')).toHaveText(/^Change[▲▼=] \$\d+\.\d{3} /);
+  await page.keyboard.press('Escape');
+  await page.locator('#econTf button[data-tf="3m"]').click();
+
+  // 10. live: the window asks desk-econ only for a span the panel is not showing, once; a refusal is said, never drawn
+  await page.evaluate(() => {
+    window.__calls = []; window.__fail = false;
+    window.deskQuote = () => Promise.reject(new Error('stubbed off in S88'));
+    window.econLiveCnbc = () => Promise.resolve(null);
+    window.econLiveBars = () => Promise.resolve({ ok: false, why: 'http', detail: 'HTTP 403' });
+    window.deskEcon = (range) => {
+      window.__calls.push(range);
+      return window.__fail ? Promise.reject(new Error('HTTP 502')) : Promise.resolve({ ...buildDemoEcon(range), generatedAt: new Date().toISOString() });
+    };
+    DESK_DB.url = DESK_DB.url || 'https://example.invalid'; DESK.mode = 'live';
+    econState.shown = null; startEcon();
+  });
+  await expect(page.locator('.econ-row[data-id="ust10y"]')).toHaveCount(1);
+  const calls = () => page.evaluate(() => window.__calls.splice(0));
+  await calls();
+  await open('ust10y');
+  await expect(page.locator('#econBigChart .econ-line')).toHaveCount(1);
+  expect(await calls(), 'the panel\'s own span is not asked for again').toEqual([]);
+  await span('1y').click();
+  await expect.poll(async () => (await shown()).length).toBeGreaterThan(80);
+  await page.evaluate(() => { econBigSync(); econBigSync(); });
+  await span('3m').click(); await span('1y').click();
+  expect(await calls(), 'another span is asked for once and kept').toEqual(['1y']);
+  await page.evaluate(() => { window.__fail = true; });
+  await span('5y').click();
+  await expect(page.locator('.econ-big-empty')).toHaveText('This span is unavailable right now. Trying again shortly.');
+  await expect(page.locator('#econBigChart svg'), 'no chart stands in for it').toHaveCount(0);
+  await page.evaluate(() => { econBigSync(); econBigSync(); });
+  expect(await calls(), 'and a refusal is not hammered').toEqual(['5y']);
+  await page.evaluate(() => { window.__fail = false; econBig.got['5y'].at = 0; econBigSync(); });
+  await expect(page.locator('#econBigChart .econ-line'), 'the next try draws it').toHaveCount(1);
+  await span('1d').click();
+  await expect(page.locator('.econ-big-empty'), 'CNBC refusing is named').toHaveText('No 1-day chart: HTTP 403.');
+  await span('1w').click();
+  await expect(page.locator('#econBigNote'), 'a week without bars is the daily closes, and says so').toContainText('Daily closes: the 5-day prices are unavailable (HTTP 403).');
+  // the rows are rebuilt while the window is up: the focus still finds the row's new button
+  await page.evaluate(() => renderEcon(econState.shown));
+  await page.locator('#econBigCloseBtn').click();
+  await expect(page.locator('.econ-row[data-id="ust10y"] .econ-open')).toBeFocused();
+  await page.evaluate(() => renderEcon(econState.shown));
+  await expect(page.locator('.econ-row[data-id="ust10y"] .econ-open'), 'a poll does not take the keyboard\'s place away').toBeFocused();
   expect(errs, 'no page errors').toEqual([]);
 });
