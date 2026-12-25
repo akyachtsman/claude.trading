@@ -14104,6 +14104,17 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
     const n = document.querySelector('#simList .sim-linel[data-state="line"]'); return { at, back: n ? n.textContent : null }; }, { sym: kept.sym, o: kept.line.o });
   expect(optCross.at).toMatch(/^Line crossed [A-Z][a-z]{2} \d+: the option reached its \$\d+\.\d\d line: sell$/);
   expect(optCross.back, 'the option recovered, the crossing stands').toBe(optCross.at);
+  // …and it goes WITH a part sold now (Codex P2, PR #412): the part is a row with an id of its own, so the crossing the
+  // device keeps under its trade's id is stored with the exit and read back by the closed row
+  const partKeeps = await page.evaluate(({ sym }) => {
+    const t = simTrades.find(x => x.sym === sym && x.snap && x.snap.line && !x.closedAt), snap = simExitSnap(t);
+    const part = { ...t, id: 'd-part-probe', qty: 1, closedAt: new Date().toISOString(), exit: simQuotes.get(sym).price, exitSnap: snap, partOf: t.id };
+    const bare = { ...part, exitSnap: simSnapshot(t.sym) };
+    return { cross: snap && snap.cross ? snap.cross.which : null, words: simLineWords(simLineOf(part), simLineState(part), true), bare: simLineWords(simLineOf(bare), simLineState(bare), true) };
+  }, { sym: kept.sym });
+  expect(partKeeps.cross, 'the exit stores the crossing known then').toBe('option');
+  expect(partKeeps.words).toMatch(/^Closed on day 0 of 21, after its line was crossed [A-Z][a-z]{2} \d+ \(the option reached its \$\d+\.\d\d line\)$/);
+  expect(partKeeps.bare, 'without it the part would read as inside its line').toBe('Closed on day 0 of 21, inside its line and its clock');
   await forget();
   // the clock: the last day reached with both lines holding
   expect(await page.evaluate(({ sym }) => { const t = simTrades.find(x => x.sym === sym && x.snap && x.snap.line && !x.closedAt); window.__simKeepL = t.snap.line.last; t.snap.line.last = simNyDay(new Date()); renderSim();

@@ -12885,9 +12885,10 @@ function simLineState(t) {
   const line = simLineOf(t);
   if (!line || !t.openedAt) return null;
   const p = simParsed(t), oq = simQuotes.get(t.sym) || {}, uq = simQuotes.get(p.under) || {};
-  const openedDay = simNyDay(new Date(t.openedAt)), key = simSeenKey(t), seen = simSeenMap().get(key) || null;
-  const kept = t.closedAt && t.exitSnap && t.exitSnap.tgt && typeof t.exitSnap.tgt === 'object' ? t.exitSnap.tgt : null;   /* stored with the exit (simExitSnap) */
-  const seenT = simSeenMap().get(key + SIM_SEEN_T) || kept || null;
+  const openedDay = simNyDay(new Date(t.openedAt)), key = simSeenKey(t);
+  /* a closed row also reads what was stored with its exit (simExitSnap); simLineStatus checks the kind and the day */
+  const stored = k => (t.closedAt && t.exitSnap && t.exitSnap[k] && typeof t.exitSnap[k] === 'object' ? t.exitSnap[k] : null);
+  const seen = simSeenMap().get(key) || stored('cross') || null, seenT = simSeenMap().get(key + SIM_SEEN_T) || stored('tgt') || null;
   if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series, seriesDay: oq.seriesDay }, und: { series: uq.series, seriesDay: uq.seriesDay }, seen, seenT, closed: true });
   const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen, seenT });
   /* the first crossing of a line is kept: a later poll that finds the price back above it must not unsay "sell" */
@@ -13006,11 +13007,17 @@ function simPartsOf(t) {
   for (const x of simTrades) if (x.partOf != null && String(x.partOf) === String(t.id)) { sold += Number(x.qty) || 0; n++; }
   return { sold, n };
 }
-/* What is stored with an exit: the chart's readings then and, for a trade with a target, the reach this device knows of
-   (`tgt`), so that the closed row can say its target was reached wherever it is read. */
+/* What is stored with an exit: the chart's readings then and, for a trade with a line, what this device knows of it at
+   that moment — the first crossing of the line (`cross`) and the target's reach (`tgt`). The device's memory of both
+   is kept under the trade's id, and a part sold out of it is a row with an id of its own, read from bars that leave its
+   closing day out: without these the part of a trade whose line was crossed would read "inside its line" (Codex P2,
+   PR #412). A closed row reads them back wherever it is opened (simLineState). */
 function simExitSnap(t) {
-  const snap = simSnapshot(t.sym), ls = simLineOf(t) ? simLineState(t) : null, g = ls && ls.target;
-  return g ? Object.assign({}, snap || {}, { tgt: { which: g.which, on: g.on, at: g.at } }) : snap;
+  const snap = simSnapshot(t.sym), ls = simLineOf(t) ? simLineState(t) : null;
+  const g = ls && ls.target, c = ls && ls.hits.find(h => h.which !== 'clock');
+  if (!g && !c) return snap;
+  const keep = h => ({ which: h.which, on: h.on, at: h.at });
+  return Object.assign({}, snap || {}, c ? { cross: keep(c) } : {}, g ? { tgt: keep(g) } : {});
 }
 async function simRemoveTrade(id) {
   if (DESK.mode === 'demo') { simTrades = simTrades.filter(x => x.id !== id); return { ok: true }; }
