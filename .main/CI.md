@@ -12,6 +12,10 @@ Each is marked `LOCAL ADDITION` in its file; keep them on every refresh.
 - `grep-invert: live only` on the `qa` caller; `grepInvert` in `playwright.config.js` reads `GREP_INVERT`.
 - `workers: 1` on every project in `playwright.config.js`: two projects run side by side, never two files of
   one project (a WebKit file beside a WebKit file runs up to three times slower). `tools/unit/ui-specs.test.mjs` holds it.
+- The two WebKit projects (tablet, iphone) take turns: `tests/lib/turn.js`, taken by the `webkitTurn` worker fixture in
+  `tests/lib/desk.js` (owner 2026-12-25). On a slow runner iphone used to start beside tablet, where a scenario takes
+  up to twice as long. It does not shorten a run: a 31-34 minute run is a slow runner (WebKit 1.3-1.4x, PR #435).
+  `tools/unit/ui-specs.test.mjs` holds it.
 - The `html-validate` step, pinned through the ui-tests lockfile.
 - The extended secret scan in the `project-checks` job: `git grep` over every tracked file for Anthropic /
   Supabase-secret / GitHub-token / JWT / private-key shapes, plus every shape of the composite's own

@@ -3,6 +3,7 @@
 // Not the kit's tests/lib/auth.js or fixtures.js, which this project does not take (.main/CI.md).
 
 import { test as base, expect } from '@playwright/test';
+import { takeTurn } from './turn.js';
 import { fitProblems, FIT_INCOMPLETE } from './fit.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -38,6 +39,15 @@ import { fitProblems, FIT_INCOMPLETE } from './fit.js';
 const LIVE_BACKEND = 'https://kwugzhyfjevzwgplhtsd.supabase.co';
 
 const test = base.extend({
+  /* ONE WEBKIT PROJECT AT A TIME (owner 2026-12-25). A WebKit worker waits here, before its first test, until no other
+     WebKit worker of this run is alive (lib/turn.js has the measurement). Worker-scoped, so the wait happens once a
+     worker and is not charged to a test: it has its own budget, longer than any project runs. The name carries the
+     runner's process id, the parent of every worker, so two runs on one machine never wait on each other. */
+  webkitTurn: [async ({ browserName }, use) => {
+    const giveBack = browserName === 'webkit' ? await takeTurn(`desk-webkit-turn-${process.ppid}`) : null;
+    await use();
+    if (giveBack) await giveBack();
+  }, { scope: 'worker', auto: true, timeout: 60 * 60_000 }],
   pinGuard: [async ({ context }, use, testInfo) => {
     const refuse = (route, body, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });

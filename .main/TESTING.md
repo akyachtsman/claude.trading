@@ -29,6 +29,8 @@ Read by `ui-tester` and the Playwright kit at runtime.
   deploy-triggered `qa-live.yml` run is only the `live only` scenarios (`grep` in `playwright.config.js`);
   a manual dispatch runs everything against the deployed site.
 - S11 runs on the `desktop` project only: every wrong PIN counts toward the desk-wide lockout.
+- The worker fixture `webkitTurn` in `tests/lib/desk.js` makes a WebKit worker wait until no other WebKit worker of the
+  run is alive (`tests/lib/turn.js`): the tablet and iphone projects never run side by side. Keep it worker-scoped.
 - The auto fixture `pinGuard` in `tests/lib/desk.js` answers every live-backend request carrying a PIN other than
   `TEST_AUTH_CREDENTIAL`, lets only S11's one miss through, and fails a scenario whose fake PIN reaches a
   real server. Never remove it or widen its exception. The `layersFeedStub` fixture keeps every other
