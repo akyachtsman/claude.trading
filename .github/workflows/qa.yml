@@ -72,16 +72,12 @@ env:
   # news-client-mutants). A called workflow does not see `env`, so the same
   # values go to `qa` as inputs below: keep the two in step.
   UI_TESTS_DIR: .github/scripts/ui-tests
-  # The build (.main/PROJECT.md -> Build, owner 2026-12-25): the version token
-  # every deploy stamps into index.html. The SAME command as pages-deploy.yml's
-  # build-cmd, so the suite loads the page as it is published
-  # (tools/unit/stamp-version.test.mjs holds the three in step).
-  BUILD_CMD: node tools/stamp-version.mjs
+  BUILD_CMD: ''
   SITE_DIR: '.'
   # Extended regex of the build INPUTS. Not read by the shared workflow: the
   # toolkit's Pages edit reminder reads it here to know which edits change the
   # deployed site (ui-changes also appends it to UI_PATHS). Empty: no build.
-  BUILD_PATHS: '^tools/stamp-version\.mjs$'
+  BUILD_PATHS: ''
 
 jobs:
   # ⚠️ LOCAL ADDITION — this repo's own checks, moved out of Static Checks into
@@ -160,7 +156,7 @@ jobs:
     with:
       # The env values above, as inputs (a called workflow does not see `env`).
       tests-dir: .github/scripts/ui-tests
-      build-cmd: node tools/stamp-version.mjs
+      build-cmd: ''
       site-dir: '.'
       # S10, S11 and S14 need the live backend (a PR runner cannot reach
       # Supabase); qa-live.yml runs them. shared-qa.yml exports this input to
@@ -370,13 +366,8 @@ jobs:
       # an unbuilt site (notes.md, a .png) still fails pages-deploy.yml. So
       # without a build the symlink check runs here, on every PR; with one,
       # the browser job checks the built output (it always runs then).
-      # ⚠️ LOCAL (2026-12-25): also with this project's build. It stamps a token
-      # into index.html in the repository root and adds no file, so the unbuilt
-      # tree has every link the built one has; and the browser job here runs
-      # only for page paths (ui-changes), so it would not see a link added by
-      # a docs-only pull request.
       - name: Symlinks in the unbuilt site
-        if: env.BUILD_CMD == '' || env.SITE_DIR == '.'
+        if: env.BUILD_CMD == ''
         run: |
           src="${SITE_DIR%/}"; [ -n "$src" ] || src="."
           [ -d "$src" ] || exit 0
