@@ -16,6 +16,13 @@ Each is marked `LOCAL ADDITION` in its file; keep them on every refresh.
   `tests/lib/desk.js` (owner 2026-12-25). On a slow runner iphone used to start beside tablet, where a scenario takes
   up to twice as long. It does not shorten a run: a 31-34 minute run is a slow runner (WebKit 1.3-1.4x, PR #435).
   `tools/unit/ui-specs.test.mjs` holds it.
+- The build (`.main/PROJECT.md` → Build): `qa.yml`'s `BUILD_CMD`, its `qa` caller's `build-cmd` and
+  `pages-deploy.yml`'s `build-cmd` are ONE command, `node tools/stamp-version.mjs`; `BUILD_PATHS` names it.
+  `tools/unit/stamp-version.test.mjs` holds them in step.
+- `pages-deploy.yml`'s `source` job: the deploy runs only when Settings → Pages reads "GitHub Actions"; on the
+  branch source the run warns and publishes nothing. `qa-live.yml` watches both `pages-build-deployment` and
+  `Pages Deploy`.
+- `qa.yml`'s symlink step also runs with this build (the browser job here runs for page paths only).
 - The `html-validate` step, pinned through the ui-tests lockfile.
 - The extended secret scan in the `project-checks` job: `git grep` over every tracked file for Anthropic /
   Supabase-secret / GitHub-token / JWT / private-key shapes, plus every shape of the composite's own
