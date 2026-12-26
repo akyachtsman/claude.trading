@@ -8,11 +8,13 @@
 #
 # ⚠️ Keep this caller through every /refresh-repo: "pilot of #460 step 4".
 #
-# ⚠️ RULE W2 — Pages has two sources and only one name is ours to pre-fill.
-# This project is branch-source (the managed pages-build-deployment). If it
-# ever moves to "GitHub Actions", ADD the deploy workflow's exact `name:` to the
-# list below; never replace. Why: docs/standards/automations.md -> Watcher
-# Rules (W2).
+# ⚠️ RULE W2 — Pages has two sources and both names are watched. This project
+# moves to "GitHub Actions" (owner 2026-12-25: each deploy stamps the page's
+# version token; .github/workflows/pages-deploy.yml, `name: Pages Deploy`).
+# The managed pages-build-deployment STAYS in the list: it is what publishes
+# until the owner makes the switch in Settings -> Pages, and afterwards it is
+# the only thing that sees a legacy build a visibility flip can fire. ADD,
+# never replace. Why: docs/standards/automations.md -> Watcher Rules (W2).
 #
 # Required setup: the APP_URL repository variable (the live URL) and, for the
 # gated scenarios, the TEST_AUTH_CREDENTIAL secret.
@@ -21,8 +23,7 @@ name: QA — UI Tests (live)
 
 on:
   workflow_run:
-    # + 'Pages Deploy' (pages-deploy.yml), or your own deploy's `name:`, on Actions-source
-    workflows: ['pages-build-deployment']
+    workflows: ['pages-build-deployment', 'Pages Deploy']
     types: [completed]
   workflow_dispatch:
     inputs:

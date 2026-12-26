@@ -32,8 +32,9 @@ its load-bearing rules.
 - Never `overscroll-behavior: contain` or any `-y` form on this page: it eats the wheel when the
   container has nothing to scroll. Chromium chains regardless, so it never shows in a Chromium harness;
   a scan must check both axes and every mode (S42 scans every rule and inline style).
-- All render-blocking assets share ONE `?v=` cache-bust token in `index.html`; bump them together on
-  every asset change.
+- All render-blocking assets share ONE `?v=` cache-bust token in `index.html`. The deploy stamps it
+  (`tools/stamp-version.mjs`, `.main/PROJECT.md` → Build). Until Pages is on the Actions source the committed
+  token is what visitors get, so still bump them together on every asset change.
 - A helper copied into two or more edge functions has ONE text in all of them. A name whose copies differ today is
   recorded in `tools/unit/server-copies.json`; that record only shrinks (`tools/unit/server-copies.test.mjs`).
   Bring a copy in line when its function is next deployed.
