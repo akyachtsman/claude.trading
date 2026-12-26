@@ -4,11 +4,7 @@
 - **Project:** claude.trading — the user's private multi-account trading dashboard.
 - **Live URL:** https://akyachtsman.github.io/claude.trading/ (`?demo=1` = made-up data, never locked; the tests run on it)
 - **Stack:** static tier — plain HTML + CSS + vanilla JS on GitHub Pages.
-- **Build:** `node tools/stamp-version.mjs` (owner 2026-12-25: "yes" to each deploy setting the page's version
-  number by itself). It writes the commit being published into every `?v=` reference of `index.html`, in CI only:
-  `pages-deploy.yml` before it publishes, `qa.yml` before it serves the page to the suite. Nothing built is committed.
-  Pages must be on the **GitHub Actions** source for the deploy to run (the owner's switch in Settings → Pages);
-  until then `pages-deploy.yml` publishes nothing and the branch deploy serves the committed token.
+- **Build:** none.
 - **Data:** public market data from anon-callable Supabase edge functions (session-aware cached);
   private data behind PIN-checked Supabase RPCs. Backend: the dedicated Supabase project
   "trading dashboard" (`kwugzhyfjevzwgplhtsd`). Empty `DESK_DB.url` in `scripts/config.js` ⇒ the
