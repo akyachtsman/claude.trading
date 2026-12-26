@@ -1457,7 +1457,10 @@
    one row and this one takes the Strategies Chart's height (its content scrolls inside, so it never makes the row
    taller); under it, or alone, it is a fixed 560px block below. Dark like the panel beside it; here green and red are
    PROFIT and LOSS (the gain/loss rule), never BUY and SELL, which the trade's own chip says in words. */
-  .area-sim, .sim-dialog { --sim-gain: #5BE38A; --sim-loss: #FF8A8C; }
+  .area-sim, .sim-dialog { --sim-gain: #5BE38A; --sim-loss: #FF8A8C;
+    /* a position past a limit (owner 2026-12-25: "alerts and red boxes around the position"): a STATUS, never P&L. It
+       draws a box and fills a worded flag (dark text on it, 5.3:1); it is never the ink of a figure. */
+    --sim-alert: #FF6B6B; }
   .area-sim { position: relative; min-width: 0; height: 560px; margin-top: var(--space-4); border-color: var(--ly-border); }
   .area-sim[hidden] { display: none; }
   @media (min-width: 1120px) {
@@ -1480,7 +1483,10 @@
   .sim-sum > .sim-rl { text-align: left; font-family: var(--font-sans); text-transform: uppercase; letter-spacing: .04em; font-size: var(--font-2xs); }
   .sim-sum > .sim-big { font-size: var(--font-base); font-weight: 600; }
   .sim-up { color: var(--sim-gain); } .sim-down { color: var(--sim-loss); }
-  .sim-tabs { display: flex; gap: var(--space-1); }
+  .sim-tabs { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .sim-tabs .ly-btn { padding-left: 8px; padding-right: 8px; }
+  .sim-tabs > div { display: flex; gap: var(--space-1); }
+  .sim-tabs[hidden] { display: none; }
   .sim-tabs .ly-btn[aria-pressed="true"], .sim-seg .ly-btn[aria-pressed="true"] { border-color: var(--ly-accent); color: var(--ly-accent); }
   .sim-list { flex: 1 1 0; min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--space-3)); padding: 0 var(--space-3) var(--space-3); border-top: 1px solid var(--ly-border); }
   .sim-list:focus-visible { outline: 2px solid var(--ly-accent); outline-offset: -2px; }
@@ -1491,6 +1497,39 @@
     font: 400 var(--font-2xs)/1.35 var(--font-mono);
   }
   .sim-row:hover { background: var(--ly-panel-2); }
+  /* a real position (owner 2026-12-25): the row of a trade, but nothing to press */
+  .sim-pos { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px var(--space-2); padding: 8px 2px; border-bottom: 1px solid var(--ly-border); color: var(--ly-ink); font: 400 var(--font-2xs)/1.35 var(--font-mono); }
+  .sim-pos > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sim-pos .sim-r { text-align: right; }
+  .sim-pos .sim-sym { font: 600 var(--font-sm)/1.2 var(--font-sans); }
+  .sim-pos .sim-mv { font: 600 var(--font-xs)/1.2 var(--font-mono); align-self: end; }
+  .sim-sec { margin: 0; padding: var(--space-2) 2px 2px; font: 600 var(--font-2xs)/1.3 var(--font-sans); letter-spacing: .05em; text-transform: uppercase; color: var(--ly-ink-2); }
+  /* real money or simulated, said in a word on every row: REAL filled, SIM outlined */
+  .sim-kind { display: inline-block; margin-left: 6px; padding: 1px 4px; border: 1px solid var(--ly-ink-2); border-radius: var(--radius-sm); color: var(--ly-ink-2); font: 600 9px/1.2 var(--font-sans); letter-spacing: .05em; vertical-align: 2px; }
+  .sim-kind--real { border-color: var(--ly-ink); background: var(--ly-ink); color: var(--ly-canvas); }
+  /* the box round a position to act on: past an exit or a size limit (the alert red, heavier at an exit), near an
+     exit or held outside the rules (the warning ink, dashed outside), at its target (the accent) */
+  .sim-row[data-alert], .sim-pos[data-alert="stop"], .sim-pos[data-alert="over"], .sim-pos[data-alert="near"], .sim-pos[data-alert="target"], .sim-pos[data-alert="outside"] {
+    margin: 4px 0; padding: 7px 6px; border: 1px solid var(--sim-alert); border-radius: var(--radius-md); }
+  .sim-row[data-alert="stop"], .sim-pos[data-alert="stop"] { border-width: 2px; padding: 6px 5px; }
+  .sim-row[data-alert="near"], .sim-pos[data-alert="near"] { border-color: var(--ly-warn-ink); }
+  .sim-pos[data-alert="outside"] { border-color: var(--ly-warn-ink); border-style: dashed; }
+  .sim-row[data-alert="target"], .sim-pos[data-alert="target"] { border-color: var(--ly-accent); }
+  .sim-row .sim-alertl, .sim-pos .sim-alertl { grid-column: 1 / -1; font: 500 var(--font-2xs)/1.4 var(--font-sans); color: var(--ly-ink-2); white-space: normal; }
+  .sim-alertl[data-state="stop"], .sim-alertl[data-state="over"], .sim-alertl[data-state="near"], .sim-alertl[data-state="target"], .sim-alertl[data-state="outside"] { color: var(--ly-ink); }
+  .sim-alertl[data-state="stop"], .sim-alertl[data-state="over"], .sim-al[data-state="stop"], .sim-al[data-state="over"] { font-weight: 600; }
+  .sim-flag { display: inline-block; padding: 0 4px; border-radius: var(--radius-sm); background: var(--sim-alert); color: var(--ly-canvas); font: 700 9px/1.5 var(--font-sans); letter-spacing: .05em; vertical-align: 1px; }
+  .sim-flag[data-state="near"], .sim-flag[data-state="outside"] { background: var(--ly-warn-ink); }
+  .sim-flag[data-state="target"] { background: var(--ly-accent); }
+  /* the account against its limits, above the list */
+  .sim-alerts { padding: 6px 8px; border: 1px solid var(--ly-border); border-radius: var(--radius-md); }
+  .sim-alerts[hidden] { display: none; }
+  .sim-alerts[data-alert="stop"] { border: 2px solid var(--sim-alert); padding: 5px 7px; }
+  .sim-alerts[data-alert="near"] { border-color: var(--ly-warn-ink); }
+  .sim-alh { margin: 0 0 2px; font: 600 var(--font-xs)/1.3 var(--font-sans); color: var(--ly-ink); }
+  .sim-alh .sim-muted { font-weight: 400; }
+  .sim-al { margin: 0; font: 400 var(--font-2xs)/1.5 var(--font-sans); color: var(--ly-ink-2); }
+  .sim-al[data-state="stop"], .sim-al[data-state="over"], .sim-al[data-state="near"] { color: var(--ly-ink); }
   .sim-row:focus-visible { outline: 2px solid var(--ly-accent); outline-offset: -2px; }
   .sim-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sim-row .sim-r { text-align: right; }
@@ -1498,7 +1537,7 @@
   .sim-row .sim-muted, .sim-muted { color: var(--ly-ink-2); }
   .sim-row .sim-mv { font: 600 var(--font-xs)/1.2 var(--font-mono); align-self: end; }
   .sim-side { display: inline-block; margin-left: 6px; padding: 1px 4px; border: 1px solid var(--ly-border); border-radius: var(--radius-sm); font: 600 9px/1.2 var(--font-sans); letter-spacing: .05em; vertical-align: 2px; }
-  .sim-row .sim-snapl { grid-column: 1 / -1; font-family: var(--font-sans); }
+  .sim-row .sim-snapl, .sim-pos .sim-snapl { grid-column: 1 / -1; font-family: var(--font-sans); }
   /* the line and the clock of a bought call (owner ruling P): quiet while it holds, the accent once either is crossed
      (never the loss ink: a crossed line is a rule to act on, not a result), and once the target is reached (ruling R) */
   .sim-row .sim-linel { grid-column: 1 / -1; font: 500 var(--font-2xs)/1.3 var(--font-sans); color: var(--ly-ink-2); white-space: normal; }

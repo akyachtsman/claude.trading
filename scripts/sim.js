@@ -335,3 +335,147 @@ function simLineSales(rows) {
   }
   return out;
 }
+
+/* ── held positions against the account limits (owner 2026-12-25: "alerts and red boxes around the position"; the
+   limits are LAYERS_RULES.limits, ruling S; how a position is read against them is `limits.watch`, rules v30) ──
+   Everything here is pure: the panel hands in the snapshot's positions, the prices it read and the weather. */
+
+/* IBKR's snapshot, one row per position of every account: { sym, qty, mkt, unrl } as the accounts payload carries
+   them (the market value and the unrealized result at the snapshot's close). `basis` is what the position cost,
+   mkt − unrl, in dollars and signed as the position is (a short's is negative). A row whose symbol cannot be read,
+   or with no quantity, is left out. */
+function simRealRows(accounts) {
+  const out = [];
+  for (const a of accounts || []) {
+    for (const p of (a && a.positions) || []) {
+      const ps = simParseSym(p && p.sym), qty = Number(p && p.qty);
+      if (!ps || !Number.isFinite(qty) || qty === 0) continue;
+      const mkt = Number.isFinite(p.mkt) ? p.mkt : null, unrl = Number.isFinite(p.unrl) ? p.unrl : null;
+      out.push({ id: 'real:' + a.key + ':' + ps.sym, acct: a.key, acctLabel: a.label || '', sym: ps.sym, kind: ps.kind, under: ps.under, right: ps.right,
+        exp: ps.exp, strike: ps.strike, mult: ps.mult, qty, mkt, unrl, dayPct: Number.isFinite(p.dayPct) ? p.dayPct : null, basis: mkt != null && unrl != null ? mkt - unrl : null });
+    }
+  }
+  return out;
+}
+/* The position now: at the price read for it (`live` true), or as the snapshot left it when no price could be read. */
+function simRealNow(row, q) {
+  /* an option can be worth nothing, and a 0 the feed answers for one is its price (the position has lost all it
+     cost); a stock at 0 is no price */
+  const price = q && Number.isFinite(q.price) && (q.price > 0 || (q.price === 0 && row.kind === 'option')) ? q.price : null;
+  const value = price != null ? price * row.qty * row.mult : row.mkt;
+  const pnl = value != null && row.basis != null ? value - row.basis : null;
+  /* to a millionth of a point: a position exactly at its stop must read as at it, whatever the floats did */
+  const pct = pnl != null && row.basis ? Math.round(pnl / Math.abs(row.basis) * 1e8) / 1e6 : null;
+  const prev = q && Number.isFinite(q.prev) && q.prev > 0 ? q.prev : null;
+  return { live: price != null, price, value, pnl, pct, day: price != null && prev != null ? (price - prev) * row.qty * row.mult : null,
+    dayPct: price != null && prev != null ? (price / prev - 1) * 100 * (row.qty < 0 ? -1 : 1) : null };
+}
+/* The account's value now, every account together: each snapshot's value, moved by what every position priced since
+   has moved. `nows`: [{ row, now }]. null when no account carries a value. */
+function simRealNav(accounts, nows) {
+  let nav = 0, any = false;
+  for (const a of accounts || []) if (a && Number.isFinite(a.nav)) { nav += a.nav; any = true; }
+  if (!any) return null;
+  for (const x of nows || []) if (x.now.live && x.row.mkt != null) nav += x.now.value - x.row.mkt;
+  return nav;
+}
+/* What the size limits are read on, for each row (keyed by the row itself): { value, basis, n }. The same holding in several
+   accounts is ONE position against its limit (two accounts with 4% each are 8% of the account), and every index
+   fund in every account is the index: `value` is their value together, `basis` their cost together (a call's
+   stake), `n` how many rows it sums. `nows`: [{ row, now }]. Pure. */
+function simRealAgg(nows, R = LAYERS_RULES) {
+  const key = row => (row.kind !== 'option' && row.qty > 0 && R.limits.watch.indexFunds.includes(row.sym) ? 'index' : row.sym + (row.qty < 0 ? ':short' : ''));
+  const sums = new Map(), out = new Map();
+  for (const x of nows || []) {
+    const k = key(x.row), s = sums.get(k) || { value: 0, basis: 0, n: 0, noValue: false, noBasis: false };
+    if (x.now.value == null) s.noValue = true; else s.value += Math.abs(x.now.value);
+    if (x.row.basis == null) s.noBasis = true; else s.basis += Math.abs(x.row.basis);
+    s.n += 1; sums.set(k, s);
+  }
+  for (const x of nows || []) { const s = sums.get(key(x.row)); out.set(x.row, { value: s.noValue ? null : s.value, basis: s.noBasis ? null : s.basis, n: s.n }); }
+  return out;
+}
+const simPctWords = v => (Math.abs(v) < 10 ? (Math.round(Math.abs(v) * 10) / 10).toFixed(1) : String(Math.round(Math.abs(v)))) + '%';
+const simShare = v => (v < 10 ? Math.round(v * 10) / 10 : Math.round(v)) + '%';
+const SIM_ALERT_RANK = Object.freeze({ stop: 0, over: 1, near: 2, target: 3, outside: 4, holds: 5, unread: 6 });
+/* One position against its limits. `now` is simRealNow's answer, `nav` the account's value (every account together).
+   Returns { group, weight, lines: [{ k, state, text }], state }: `group` is 'index' (a fund of watch.indexFunds),
+   'option', or 'stock' (every other holding: the single-position limits are read on it); `weight` its share of the
+   account in percent; `state` the worst of its lines — 'stop' (an exit reached: sell), 'over' (over its size
+   limit), 'near' (close to its exit), 'target' (a call at its target), 'outside' (held outside the rules: a put, a
+   short, a call on a single stock), 'holds', or 'unread' when the snapshot gives no cost to read it against.
+   `agg` (simRealAgg's entry for the row; none for a row read alone) is what its SIZE is read on: the same holding
+   across the accounts. The exit is always the row's own, against its own cost. */
+function simLimitCheck(row, now, nav, R = LAYERS_RULES, agg = null) {
+  const M = R.limits, W = M.watch, P = R.optionsPlan, lines = [];
+  const many = agg && agg.n > 1 ? agg.n : 0;
+  const long = row.qty > 0, call = row.kind === 'option' && row.right === 'C';
+  const group = row.kind === 'option' ? 'option' : long && W.indexFunds.includes(row.sym) ? 'index' : 'stock';
+  const weight = now.value != null && nav > 0 ? Math.abs(now.value) / nav * 100 : null;
+  const add = (k, state, text) => lines.push({ k, state, text });
+  /* the exit */
+  if (now.pct == null) add('exit', 'unread', 'Its exit is not read: the snapshot gives no cost for it');
+  else if (row.kind === 'option' && long) {
+    const line = P.optLine * 100, tgt = P.target.opt * 100, room = now.pct + line;
+    if (now.pct <= -line) add('exit', 'stop', 'At its line: the option is down ' + simPctWords(now.pct) + ' from cost, the line is ' + line + '%: sell');
+    else if (call && now.pct >= tgt) add('exit', 'target', 'Target reached: the option is up ' + Math.round(now.pct) + '% from cost: sell ' + simPartWords(P.target.part) + ', then more or hold by your own call');
+    else if (room <= W.nearLine) add('exit', 'near', 'Near its line: down ' + simPctWords(now.pct) + ' from cost, ' + Math.round(room) + ' points above the ' + line + '% line');
+    else add('exit', 'holds', 'Holds: ' + Math.round(room) + ' points above its line (the option down ' + line + '%)');
+  } else if (row.kind !== 'option') {
+    /* a short is left by buying it back, and it stands INSIDE its stop: the price is under it, not above */
+    const stop = group === 'index' ? M.indexStop : M.stocks.stop, room = now.pct + stop, side = long ? 'above' : 'inside';
+    if (now.pct <= -stop) add('exit', 'stop', 'Past its ' + stop + '% stop: down ' + simPctWords(now.pct) + ' from cost' + (group === 'stock' && now.pct <= -W.most && W.most > stop ? ', past the ' + W.most + '% you accept at most' : '') + (long ? ': sell' : ': buy it back'));
+    else if (room <= W.near) add('exit', 'near', 'Near its stop: ' + (Math.round(room * 10) / 10).toFixed(1) + ' points ' + side + ' the ' + stop + '% stop');
+    else add('exit', 'holds', 'Holds: ' + (Math.round(room * 10) / 10).toFixed(1) + ' points ' + side + ' its ' + stop + '% stop');
+  }
+  /* held outside the rules */
+  if (row.kind === 'option' && !call) add('outside', 'outside', 'A put: your options rules buy calls only');
+  else if (row.kind === 'option' && !long) add('outside', 'outside', 'A call sold short: your options rules buy calls only');
+  else if (row.kind === 'option' && !P.funds.some(f => f[0] === row.under)) add('outside', 'outside', 'A call on a single stock: your rules keep these as paper trades');
+  else if (row.kind !== 'option' && !long) add('outside', 'outside', 'A short position: none of the three strategies holds one');
+  /* the size */
+  if (row.kind === 'option' && long) {
+    const cost = agg ? agg.basis : row.basis == null ? null : Math.abs(row.basis), stake = cost != null && nav > 0 ? cost / nav * 100 : null;
+    if (stake != null && stake > M.call) add('size', 'over', 'Stake ' + simShare(stake) + ' of the account' + (many ? ' across ' + many + ' accounts' : '') + ': over the ' + M.call + '% a call');
+  } else {
+    const all = agg ? agg.value : now.value == null ? null : Math.abs(now.value), share = all != null && nav > 0 ? all / nav * 100 : null;
+    const cap = group === 'index' ? M.index : M.stocks.each;
+    if (share != null && share > cap) add('size', 'over', group === 'index' ? (many ? 'The index funds together are ' : '') + simShare(share) + ' of the account: over the ' + cap + '% index limit'
+      : simShare(share) + ' of the account' + (many ? ' across ' + many + ' accounts' : '') + ': over the ' + cap + '% a position');
+  }
+  const state = lines.reduce((w, l) => (SIM_ALERT_RANK[l.state] < SIM_ALERT_RANK[w] ? l.state : w), 'unread');
+  return { group, weight, lines, state };
+}
+/* The whole account against its limits. `checked`: [{ row, now, check }] for every held position; `nav` the account's
+   value; `light` the weather light ({ state } or null). Returns { invested, nStocks, index, counts, lines } with
+   `invested` the share of the account held in positions (percent; a short counts by its size), `index` the index
+   funds' share, `counts` how many positions stand in each state, and `lines` [{ k, state, text }]: the ceiling, the
+   number of single stocks (each counted once, however many accounts hold it), the index against its limit and today's
+   size by the weather, and the calls in greed. */
+function simLimitAccount(checked, nav, light, R = LAYERS_RULES) {
+  const M = R.limits, lines = [], counts = { stop: 0, over: 0, near: 0, target: 0, outside: 0, holds: 0, unread: 0 };
+  let held = 0, index = 0, nCalls = 0, priced = true;
+  const stocks = new Set();   /* a stock held in two accounts is one stock (Codex P2, PR #432) */
+  for (const c of checked || []) {
+    counts[c.check.state] += 1;
+    if (c.now.value == null) { priced = false; continue; }
+    held += Math.abs(c.now.value);
+    if (c.check.group === 'index') index += Math.abs(c.now.value);
+    if (c.check.group === 'stock' && c.row.qty > 0) stocks.add(c.row.sym);
+    if (c.check.group === 'option' && c.row.qty > 0 && c.row.right === 'C') nCalls += 1;
+  }
+  const ok = nav > 0, invested = ok ? held / nav * 100 : null, idx = ok ? index / nav * 100 : null, nStocks = stocks.size;
+  const add = (k, state, text) => lines.push({ k, state, text });
+  if (invested == null) add('cap', 'unread', 'Invested: not read, the account\'s value is missing');
+  else add('cap', invested > M.cap ? 'over' : 'holds', 'Invested ' + simShare(invested) + (invested > M.cap ? ': over your ' + M.cap + '% ceiling' : ', ceiling ' + M.cap + '%')
+    + (priced ? '' : ' (a position without a value is left out)'));
+  add('stocks', nStocks > M.stocks.n ? 'over' : 'holds', nStocks + ' single stock' + (nStocks === 1 ? '' : 's') + (nStocks > M.stocks.n ? ': your limit is ' + M.stocks.n : ', limit ' + M.stocks.n));
+  if (idx != null) {
+    const st = light && light.state, today = st === 'fear' ? M.index : st === 'ordinary' ? M.index * M.indexHalf : null;
+    const wx = st === 'fear' ? 'fear weather: up to the full ' + M.index + '%, in parts' : st === 'ordinary' ? 'ordinary weather: today\'s size ' + simShare(today)
+      : st === 'greed' ? 'greed weather: add nothing new' : 'no weather read';
+    add('index', idx > M.index ? 'over' : 'holds', 'Index ' + simShare(idx) + (idx > M.index ? ': over the ' + M.index + '% limit' : ', limit ' + M.index + '%') + ' · ' + wx);
+  }
+  if (light && light.state === 'greed' && nCalls > 0) add('calls', 'holds', 'Greed weather: no new call');
+  return { invested, nStocks, index: idx, counts, lines };
+}

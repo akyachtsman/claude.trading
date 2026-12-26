@@ -103,7 +103,7 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
     await expect(page.locator('#simPeriod [aria-pressed="true"]'), 'one period at a time').toHaveCount(1);
     const sum = await sumNow();
     expect(sum.length, label + ': one line, not five').toBe(3);
-    expect(sum[0], 'the line names its period').toBe(label);
+    expect(sum[0], 'the line names its period, and that it is the simulation').toBe('Sim · ' + label);
     expect(sum[1], label + ' in dollars').toMatch(/^([+−][\d,]+(\.\d\d)?|—)$/);
     expect(sum[2], label + ' in percent').toMatch(/^([+−-]?\d+\.\d\d%|—)$/);
     expect(sum[1], label + ' matches simTotals for that period').toBe(await page.evaluate((k) => simSignedMoney(simTotals(simTrades.map(t => simNumbersOf(t, simNyDay(new Date()))), k).pnl), key));
@@ -641,5 +641,195 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   await expect(live.locator('#simLamp')).toHaveText('Stale');
   await expect(live.locator('#simStamp')).toContainText('Could not read');
   await expect(live.locator('#simList .sim-row')).toHaveCount(0);
+  await live.close();
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S89 — real positions beside the simulated trades, read against the account limits (owner 2026-12-25: "use the
+// simulated trading as that panel and include real trades and simulated trades", "an indicator that says this is
+// simulated versus real money", "alerts and red boxes around the position ... updated during trading hours"). Every
+// position here is INVENTED (ZZQ…, and index funds anyone may hold): no real holding enters a test. The sums are
+// tools/unit/sim.test.mjs. On the demo: every row says REAL or SIM in a word, the filter shows one kind, a position
+// past a limit sits in a box with a worded flag, and the account's own limits stand above the list. Live, through
+// the real boot of an unlocked desk with every door stubbed in the browser: the positions come from the accounts
+// door, are priced on the panel's own poll (price only, no bars), and a price that falls through a stop on a later
+// poll boxes the row; a failed price leaves the imported value, said so; Lock takes every real row off the page.
+// ─────────────────────────────────────────────────────────────────────────────
+const S89_POS = [
+  { sym: 'ZZQA', qty: 100, mkt: 9300, dayPct: -1.2, unrl: -700 },                    // down 7.0%: past the 5% stop and the 7%
+  { sym: 'ZZQB', qty: 50, mkt: 4850, dayPct: 0.4, unrl: -150 },                      // down 3.0%: near the stop
+  { sym: 'ZZQC', qty: 400, mkt: 24000, dayPct: 0.9, unrl: 3000 },                    // 12% of the account
+  { sym: 'SPY', qty: 100, mkt: 68000, dayPct: 0.3, unrl: 2000 },                     // 34% of the account
+  { sym: 'SPY   270115C00700000', qty: 1, mkt: 1900, dayPct: 12, unrl: 1000 },       // up 111%: its target
+  { sym: 'QQQ   270115C00600000', qty: 2, mkt: 800, dayPct: -20, unrl: -900 },       // down 53%: its line; stake 0.85%
+  { sym: 'ZZQD  270115P00050000', qty: 1, mkt: 300, dayPct: 0, unrl: 20 },           // a put
+  { sym: 'ZZQE', qty: 10, mkt: 1000, dayPct: 0.1, unrl: 100 },                       // inside everything
+];
+test('S89: real positions sit beside the simulated trades, each marked REAL or SIM, boxed and flagged when past a limit, and re-read on the panel\'s poll', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(150_000);
+  const errs = [];
+  page.on('pageerror', e => errs.push(String(e)));
+  await gotoDemo(page, '#simList .sim-row', 20000);
+  await expect(page.locator('#simTitle'), 'the panel holds both kinds now').toHaveText('Trades');
+
+  // the demo's own accounts: every position listed once, REAL on each, SIM on each simulated trade
+  const demo = await page.evaluate(() => ({ real: simRealRows(DESK.data.accounts).length, sim: simTrades.filter(t => !t.closedAt).length }));
+  expect(demo.real, 'the demo accounts hold positions').toBeGreaterThan(3);
+  await expect(page.locator('#simList .sim-pos')).toHaveCount(demo.real);
+  await expect(page.locator('#simList .sim-pos .sim-kind')).toHaveText(Array(demo.real).fill('REAL'));
+  await expect(page.locator('#simList .sim-row')).toHaveCount(demo.sim);
+  await expect(page.locator('#simList .sim-row .sim-kind')).toHaveText(Array(demo.sim).fill('SIM'));
+  await expect(page.locator('#simList .sim-sec')).toHaveText(['Real money · IBKR · ' + demo.real, 'Simulated · ' + demo.sim]);
+  await expect(page.locator('#simSum .sim-rl'), 'the total says it is the simulation\'s').toHaveText(/^Sim · /);
+  await expect(page.locator('#simAlerts')).toBeVisible();
+  await expect(page.locator('#simAlerts .sim-alh')).toHaveText('Real money against your limits · demo accounts');
+
+  // made-up accounts, one of every state
+  await page.evaluate((pos) => { DESK.data.accounts = [{ key: '1', label: 'Account one', nav: 200000, positions: pos }]; renderSim(); }, S89_POS);
+  const rowsNow = () => page.evaluate(() => [...document.querySelectorAll('#simList .sim-pos')].map(r => [r.dataset.sym, r.dataset.alert, [...r.querySelectorAll('.sim-flag')].map(f => f.textContent).join('+')]));
+  expect(await rowsNow(), 'the ones to act on first, each flagged in a word').toEqual([
+    ['ZZQA', 'stop', 'EXIT'], ['QQQ270115C00600000', 'stop', 'EXIT+OVER'], ['SPY', 'over', 'OVER'], ['ZZQC', 'over', 'OVER'],
+    ['ZZQB', 'near', 'NEAR'], ['SPY270115C00700000', 'target', 'TARGET'], ['ZZQD270115P00050000', 'outside', 'OUTSIDE'], ['ZZQE', 'holds', '']]);
+  const pos = sym => page.locator(`#simList .sim-pos[data-sym="${sym}"]`);
+  await expect(pos('ZZQA').locator('.sim-alertl')).toHaveText(['EXIT Past its 5% stop: down 7.0% from cost, past the 7% you accept at most: sell']);
+  await expect(pos('ZZQB').locator('.sim-alertl')).toHaveText(['NEAR Near its stop: 2.0 points above the 5% stop']);
+  await expect(pos('SPY').locator('.sim-alertl')).toHaveText(['Holds: 10.0 points above its 7% stop', 'OVER 34% of the account: over the 30% index limit']);
+  await expect(pos('QQQ270115C00600000').locator('.sim-alertl')).toHaveText(['EXIT At its line: the option is down 53% from cost, the line is 50%: sell', 'OVER Stake 0.9% of the account: over the 0.5% a call']);
+  await expect(pos('SPY270115C00700000').locator('.sim-alertl')).toHaveText(['TARGET Target reached: the option is up 111% from cost: sell a quarter, then more or hold by your own call']);
+  await expect(pos('ZZQD270115P00050000').locator('.sim-alertl').last()).toHaveText('OUTSIDE A put: your options rules buy calls only');
+  await expect(pos('ZZQE').locator('.sim-alertl')).toHaveText(['Holds: 16.1 points above its 5% stop']);
+  await expect(pos('ZZQA')).toHaveAttribute('aria-label', /^ZZQA, real money, 100 shares, result −700\.00 −7\.00%\. Past its 5% stop/);
+  // the box: the alert red, heavier at an exit; the warning ink near one, dashed outside the rules; the accent at a target; none inside
+  const edge = sym => pos(sym).evaluate(e => { const s = getComputedStyle(e); return [s.borderTopColor, s.borderTopWidth, s.borderTopStyle].join(' '); });
+  expect(await edge('ZZQA')).toBe('rgb(255, 107, 107) 2px solid');
+  expect(await edge('ZZQC')).toBe('rgb(255, 107, 107) 1px solid');
+  expect(await edge('ZZQB')).toBe('rgb(255, 181, 71) 1px solid');
+  expect(await edge('ZZQD270115P00050000')).toBe('rgb(255, 181, 71) 1px dashed');
+  expect(await edge('SPY270115C00700000')).toBe('rgb(253, 224, 71) 1px solid');
+  expect(await pos('ZZQE').evaluate(e => getComputedStyle(e).borderTopWidth), 'a position inside its limits has no box').toBe('0px');
+  // the account's own limits above the list
+  const al = page.locator('#simAlerts .sim-al');
+  await expect(al.nth(0)).toHaveText('OVER Invested 55%: over your 50% ceiling');
+  await expect(al.nth(1)).toHaveText('OVER 4 single stocks: your limit is 3');
+  await expect(al.nth(2)).toHaveText(/^OVER Index 34%: over the 30% limit · /);
+  await expect(al.last()).toHaveText('EXIT Positions: 2 at an exit · 2 over size · 1 near an exit · 1 at target · 1 outside the rules');
+  await expect(page.locator('#simAlerts')).toHaveAttribute('data-alert', 'stop');
+  // nothing is cut or pushed off the panel
+  for (const sym of ['ZZQA', 'QQQ270115C00600000']) {
+    expect(await pos(sym).locator('.sim-sym').evaluate(e => e.scrollWidth <= e.clientWidth + 1), sym + ': the name and its REAL mark are whole').toBe(true);
+    expect(await pos(sym).locator('.sim-mv').evaluate(e => e.scrollWidth <= e.clientWidth + 1), sym + ': its value is whole').toBe(true);
+  }
+  expect(await page.locator('#simPanel').evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'the panel does not scroll sideways').toBe(true);
+  expect(await page.locator('#simTabs').evaluate(e => [...e.querySelectorAll('button')].every(b => b.getBoundingClientRect().right <= e.getBoundingClientRect().right + 1)), 'the five buttons fit one row').toBe(true);
+  // a real row opens nothing
+  await pos('ZZQE').click();
+  await expect(page.locator('#simDetailBackdrop')).toBeHidden();
+
+  // the same stock in two accounts is ONE position against its size: 4% and 4% are 8% (Codex P2)
+  await page.evaluate(() => {
+    DESK.data.accounts = [{ key: '1', label: 'Account one', nav: 100000, positions: [{ sym: 'ZZQF', qty: 80, mkt: 8000, dayPct: 0, unrl: 0 }] },
+      { key: '2', label: 'Account two', nav: 100000, positions: [{ sym: 'ZZQF', qty: 80, mkt: 8000, dayPct: 0, unrl: 0 }] }];
+    renderSim();
+  });
+  await expect(pos('ZZQF')).toHaveCount(2);
+  await expect(pos('ZZQF').first()).toHaveAttribute('data-alert', 'over');
+  await expect(pos('ZZQF').first().locator('.sim-alertl').last()).toHaveText('OVER 8% of the account across 2 accounts: over the 5% a position');
+  await expect(pos('ZZQF').last().locator('.sim-alertl').last()).toHaveText('OVER 8% of the account across 2 accounts: over the 5% a position');
+  await expect(pos('ZZQF').first()).toContainText('4% of the account · Account one');
+  await page.evaluate((p) => { DESK.data.accounts = [{ key: '1', label: 'Account one', nav: 200000, positions: p }]; renderSim(); }, S89_POS);
+
+  // one kind at a time; the choice is kept in this browser
+  const kind = k => page.locator(`#simTabs [data-kind="${k}"]`);
+  await kind('real').click();
+  await expect(kind('real')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#simList .sim-row')).toHaveCount(0);
+  await expect(page.locator('#simList .sim-pos')).toHaveCount(8);
+  await expect(page.locator('#simList .sim-sec'), 'one kind needs no heading').toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('sim_kind_v1'))).toBe('real');
+  await page.locator('#simTabs [data-tab="closed"]').click();
+  await expect(page.locator('#simList .sim-empty')).toHaveText('IBKR\'s import carries open positions only: a closed real trade is not listed.');
+  await page.locator('#simTabs [data-tab="open"]').click();
+  await kind('sim').click();
+  await expect(page.locator('#simList .sim-pos')).toHaveCount(0);
+  await expect(page.locator('#simList .sim-row')).toHaveCount(demo.sim);
+  await expect(page.locator('#simAlerts'), 'the simulation alone: no real-money block').toBeHidden();
+  await kind('all').click();
+  await expect(page.locator('#simList .sim-pos')).toHaveCount(8);
+  await expect(page.locator('#simTabs [data-kind][aria-pressed="true"]')).toHaveCount(1);
+
+  // a simulated BUY of a stock is read against the same stop: 8% under its entry it is boxed and says so
+  const simStop = await page.evaluate(() => {
+    const t = simTrades.find(x => !x.closedAt && x.side === 'buy' && simParsed(x).kind === 'stock');
+    t.entry = simQuotes.get(t.sym).price / 0.92;
+    renderSim();
+    return String(t.id);
+  });
+  const srow = page.locator(`#simList .sim-row[data-id="${simStop}"]`);
+  await expect(srow).toHaveAttribute('data-alert', 'stop');
+  await expect(srow.locator('.sim-alertl')).toHaveText('EXIT Past its 5% stop: down 8.0% from cost, past the 7% you accept at most: sell');
+  expect(await srow.evaluate(e => { const s = getComputedStyle(e); return s.borderTopColor + ' ' + s.borderTopWidth; })).toBe('rgb(255, 107, 107) 2px');
+  await srow.click();
+  await expect(page.locator('#simDetailBackdrop'), 'a simulated row still opens its write-up').toBeVisible();
+  await page.locator('#simDetailClose').click();
+  expect(errs, 'no page errors on the demo').toEqual([]);
+
+  // ── live: the real boot of an unlocked desk, every door stubbed in the browser ──
+  const live = await page.context().newPage();
+  const lerrs = [];
+  live.on('pageerror', e => lerrs.push(String(e)));
+  await live.clock.install({ time: new Date('2026-11-16T15:00:00Z') });   // Monday 10:00 in New York: the session is open
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+  const json = (r, o) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(o) });
+  const px = { ZZQA: 99, ZZQB: 50, SPY270115C00700000: 9 }, asked = [];
+  await live.route(`${LIVE_BACKEND}/**`, r => r.fulfill({ status: 503, contentType: 'application/json', headers: cors, body: '{}' }));
+  await liveUnlockedStub(live);
+  await live.route(new RegExp('/rest/v1/rpc/desk_sim_list'), r => json(r, { ok: true, trades: [] }));
+  await live.route(new RegExp('/rest/v1/rpc/desk_get_dashboard'), r => json(r, { ok: true,
+    accounts: [{ account_key: '1', label: 'Account one', nav: 1000000, day_pnl: 0, total_unrl: 0, cash: 0, as_of: '2026-11-13', created_at: '2026-11-14T02:00:00+00:00',
+      positions: [{ sym: 'ZZQA', qty: 100, mkt: 9800, dayPct: 0.5, unrl: -200 }, { sym: 'ZZQB', qty: 10, mkt: 480, dayPct: 0, unrl: -20 }, { sym: 'SPY   270115C00700000', qty: 1, mkt: 1000, dayPct: 0, unrl: 0 }] }],
+    equity: [{ as_of: '2026-11-13', account_key: '1', nav: 1000000 }] }));
+  await live.route(new RegExp('/functions/v1/quote-proxy'), r => {
+    if (r.request().method() !== 'POST') return json(r, {});
+    const b = JSON.parse(r.request().postData() || '{}'), p = px[b.symbol];
+    if (b.symbol in px) asked.push(b.symbol + ':' + b.kind);
+    return b.kind === 'info' && Number.isFinite(p) ? json(r, { ok: true, info: { price: p, change: 1, bid: p - 0.05, ask: p + 0.05 } }) : json(r, { ok: false, error: 'no price' });
+  });
+  await live.goto(new URL('./', page.url()).href);
+  await live.waitForFunction(() => typeof DESK !== 'undefined' && DESK.mode !== 'demo' && DESK.authed, null, { timeout: 20000 });
+  const lpos = sym => live.locator(`#simList .sim-pos[data-sym="${sym}"]`);
+  await expect(live.locator('#simList .sim-pos')).toHaveCount(3, { timeout: 20000 });
+  // priced from the quote feed: 100 × 99 against the 10,000 paid, not the 9,800 of the import
+  await expect(lpos('ZZQA').locator('.sim-mv')).toHaveText('9,900');
+  await expect(lpos('ZZQA')).toHaveAttribute('data-alert', 'holds');
+  await expect(lpos('ZZQA').locator('.sim-alertl')).toHaveText(['Holds: 4.0 points above its 5% stop']);
+  await expect(live.locator('#simAlerts .sim-alh')).toHaveText('Real money against your limits · IBKR import of Nov 13, prices now');
+  expect(asked.filter(a => a.endsWith(':daily')), 'a real position is read on its price alone: no bars are asked').toEqual([]);
+  expect([...new Set(asked)].sort()).toEqual(['SPY270115C00700000:info', 'ZZQA:info', 'ZZQB:info']);
+  // the poll of an open session reads the price again: under its stop, the row is boxed without a reload
+  px.ZZQA = 94; px.SPY270115C00700000 = 4.9; delete px.ZZQB; px.ZZQB = NaN;
+  asked.length = 0;
+  await live.clock.fastForward(61_000);
+  await expect(lpos('ZZQA'), 'the next poll boxes it').toHaveAttribute('data-alert', 'stop', { timeout: 15000 });
+  await expect(lpos('ZZQA').locator('.sim-alertl')).toHaveText(['EXIT Past its 5% stop: down 6.0% from cost: sell']);
+  await expect(lpos('SPY270115C00700000').locator('.sim-alertl')).toHaveText(['EXIT At its line: the option is down 51% from cost, the line is 50%: sell']);
+  expect(asked.includes('ZZQA:info'), 'the poll asked the price').toBe(true);
+  // a price that fails keeps the last one read, never a made-up one; one never read stays as imported, and says so
+  await expect(lpos('ZZQB').locator('.sim-mv'), 'the last price read stands').toHaveText('500.00');
+  // ... and is no longer called "now": the row says how old it is, the block how many were not refreshed (Codex P2)
+  await expect(lpos('ZZQB')).toContainText('50.00 · 1 min old');
+  await expect(lpos('ZZQB')).toHaveAttribute('title', /The last refresh failed \(no price\): this is the price read 1 min ago/);
+  await expect(lpos('ZZQA')).not.toHaveAttribute('data-stale', '1');
+  await expect(live.locator('#simAlerts .sim-alh')).toHaveText('Real money against your limits · IBKR import of Nov 13, 1 price not refreshed');
+  await live.evaluate(() => { simQuotes.delete('ZZQB'); simQuotes.set('ZZQB', { err: 'no price' }); renderSim(); });
+  await expect(lpos('ZZQB').locator('.sim-mv')).toHaveText('480.00');
+  await expect(lpos('ZZQB')).toContainText('as imported');
+  await expect(lpos('ZZQB')).toHaveAttribute('title', /No price could be read \(no price\): this is the value in IBKR's last import\./);
+  // locked: nothing of the real money stays on the page
+  await live.evaluate(() => { DESK.authed = false; renderSim(); });
+  await expect(live.locator('#simList .sim-pos')).toHaveCount(0);
+  await expect(live.locator('#simAlerts')).toBeHidden();
+  expect(await live.locator('#simPanel').innerText()).not.toMatch(/ZZQ|Invested/);
+  expect(lerrs.filter(e => !/503|Failed to fetch|Load failed|NetworkError/.test(e)), 'no page errors live').toEqual([]);
   await live.close();
 });

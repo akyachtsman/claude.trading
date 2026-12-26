@@ -1,5 +1,5 @@
 'use strict';
-/* scripts/panels/sim-trades.js — Simulated trades.
+/* scripts/panels/sim-trades.js — Trades: the simulated trades and, beside them, the real positions against the limits.
    One of the page's scripts: index.html loads them in order and they share one scope. */
 
 /* ── Simulated trades (owner 2026-11-15) ───────────────────────────────────────────────────────────────────────────
@@ -19,6 +19,10 @@ let simPeriod = (() => { try { const v = localStorage.getItem(SIM_PERIOD_KEY); r
 const simPeriodLabel = (k) => (SIM_PERIODS.find(([x]) => x === k) || [k, k])[1];
 let simTab = 'open', simLoaded = false, simLoading = null, simErr = '', simDemoId = 0, simTimer = 0, simDueAt = 0, simWired = false;
 let simFor = '';                    /* the mode simTrades was read for: demo trades never stay in memory once the page runs live */
+/* which rows the list shows (owner 2026-12-25: real trades and simulated trades in the one panel): both, the real
+   money alone or the simulation alone; a per-viewer convenience like the period, kept in this browser */
+const SIM_KIND_KEY = 'sim_kind_v1', SIM_KINDS = Object.freeze(['all', 'real', 'sim']);
+let simKind = (() => { try { const v = localStorage.getItem(SIM_KIND_KEY); return SIM_KINDS.includes(v) ? v : 'all'; } catch (_) { return 'all'; } })();
 const SIM_POLL_OPEN_MS = 60_000, SIM_POLL_SHUT_MS = 15 * 60_000;
 
 const simOn = () => DESK.mode === 'demo' || (DESK_SIM_LIVE && DESK.authed);
@@ -246,14 +250,15 @@ function simDemoQuote(sym) {
   const n = series.c.length, price = Number(series.c[n - 1]), prev = Number(series.c[n - 2]);
   return { price, prev, bid: Math.round(price * 0.985 * 100) / 100, ask: Math.round(price * 1.015 * 100) / 100, series, at: Date.now(), err: '' };
 }
-async function simQuote(sym, force) {
+async function simQuote(sym, force, noBars) {
   if (DESK.mode === 'demo') { const q = simDemoQuote(sym); simQuotes.set(sym, q); return q; }
   const old = simQuotes.get(sym);
   /* The daily bars are asked for ONCE per New York day (dashboard review E5, owner 2026-12-09): they only give the
      closes BEFORE a period starts (week, month, year — simTradeNumbers), and none of those moves during the day, while
      the price comes from `info` on every poll. A forced refresh asks again; a failed one is asked again next poll. */
   const day = simNyDay(new Date());
-  const haveDaily = !force && old && old.series && old.seriesDay === day;
+  /* a real position is read on its price alone (`noBars`): its cost comes from IBKR, no period needs its closes */
+  const haveDaily = noBars || (!force && old && old.series && old.seriesDay === day);
   try {
     const [info, daily] = await Promise.all([deskQuote(sym, 'info', false, { force }), haveDaily ? null : deskQuote(sym, 'daily', false, { force }).catch(() => null)]);
     const i = info && info.ok ? info.info : null;
@@ -279,7 +284,89 @@ async function simRefreshQuotes(force) {
   for (const t of simTrades) if (t.closedAt && !simQuotes.has(t.sym)) syms.add(t.sym);
   /* a call with a line (ruling P) is watched on its STOCK too: the stock's price and bars, open or closed */
   for (const t of simTrades) if (simLineOf(t)) { const u = simParsed(t).under; if (!t.closedAt || !simQuotes.has(u)) syms.add(u); }
-  await Promise.all([...syms].map(s => simQuote(s, force)));
+  /* the real positions (owner 2026-12-25) are priced on the same poll, in live only: the demo's stay as its snapshot */
+  const real = DESK.mode === 'demo' ? [] : simRealRows(simAccounts()).map(r => r.sym).filter(s => !syms.has(s));
+  await Promise.all([...[...syms].map(s => simQuote(s, force)), ...[...new Set(real)].map(s => simQuote(s, force, true))]);
+}
+
+/* ── real money: IBKR's positions beside the simulated trades, read against the account limits (owner 2026-12-25:
+   "include real trades and simulated trades", "alerts and red boxes around the position"; ruling S's limits) ──
+   The positions the panel may list: the demo's in demo; in live only what the PIN door answered (DESK.privateAsOf is
+   set by that read alone), so a demo page a test forces live lists and prices none of the demo's. */
+const simAccounts = () => (!simOn() || !DESK.data ? [] : DESK.mode === 'demo' || DESK.privateAsOf ? DESK.data.accounts || [] : []);
+/* Every real position now, checked: { checked: [{ row, now, check }], nav, light, account } (sim.js does the sums). */
+function simRealState() {
+  const accounts = simAccounts();
+  const nows = simRealRows(accounts).map(row => ({ row, now: simRealNow(row, DESK.mode === 'demo' ? null : simQuotes.get(row.sym)) }));
+  const nav = simRealNav(accounts, nows), light = lyData ? layersWeatherLight(lyData) : null, agg = simRealAgg(nows);
+  const checked = nows.map(x => ({ row: x.row, now: x.now, check: simLimitCheck(x.row, x.now, nav, LAYERS_RULES, agg.get(x.row)) }));
+  checked.sort((a, b) => SIM_ALERT_RANK[a.check.state] - SIM_ALERT_RANK[b.check.state] || Math.abs(b.now.value || 0) - Math.abs(a.now.value || 0));
+  return { accounts, checked, nav, light, account: simLimitAccount(checked, nav, light) };
+}
+/* A simulated BUY of a stock is read against the same stop (its size is the simulation's, never the account's). */
+/* A price the last refresh could not read again is the last one read, and no longer "now" (Codex P2, PR #432). */
+const simPosStale = c => { const q = c.now.live && DESK.mode !== 'demo' ? simQuotes.get(c.row.sym) : null; return q && q.err ? q : null; };
+const simMinsOld = q => Math.max(1, Math.round((Date.now() - q.at) / 60000));
+function simTradeAlert(t, p, q) {
+  if (t.closedAt || t.side !== 'buy' || p.kind !== 'stock' || !(Number(t.entry) > 0)) return null;
+  const row = { sym: p.sym, kind: 'stock', under: p.under, qty: Number(t.qty), mult: 1, mkt: null, basis: Number(t.entry) * Number(t.qty) };
+  const ck = simLimitCheck(row, simRealNow(row, q), null), line = ck.lines.find(l => l.k === 'exit');
+  return line && (line.state === 'stop' || line.state === 'near') ? line : null;
+}
+/* An alert says what it is in a WORD on a flag, never by colour alone; a line that holds carries none. */
+const SIM_FLAG = Object.freeze({ stop: 'EXIT', over: 'OVER', near: 'NEAR', target: 'TARGET', outside: 'OUTSIDE' });
+function simAlertLine(tag, cls, l) {
+  const ln = el(tag, cls);
+  ln.dataset.state = l.state; ln.dataset.k = l.k;
+  if (SIM_FLAG[l.state]) { const f = el('b', 'sim-flag', SIM_FLAG[l.state]); f.dataset.state = l.state; ln.append(f, ' '); }
+  ln.append(l.text);
+  return ln;
+}
+const SIM_ALERT_COUNT = Object.freeze([['stop', 'at an exit'], ['over', 'over size'], ['near', 'near an exit'], ['target', 'at target'], ['outside', 'outside the rules']]);
+/* The account against its limits, above the list: one line a limit, loud where one is passed. */
+function simAlertsPaint(box, real) {
+  box.textContent = '';
+  const show = simKind !== 'sim' && real.checked.length > 0;
+  box.hidden = !show;
+  if (!show) return;
+  const worst = real.account.lines.some(l => l.state === 'over') || real.account.counts.stop > 0 ? 'stop' : real.account.counts.over + real.account.counts.near > 0 ? 'near' : 'holds';
+  box.dataset.alert = worst;
+  const asOf = DESK.mode === 'demo' ? '' : real.accounts.map(a => a.asOf).filter(Boolean).sort().pop() || '';
+  const head = el('p', 'sim-alh', 'Real money against your limits');
+  const old = real.checked.filter(c => simPosStale(c)).length, fresh = real.checked.some(c => c.now.live && !simPosStale(c));
+  head.appendChild(el('span', 'sim-muted', DESK.mode === 'demo' ? ' · demo accounts' : (asOf ? ' · IBKR import of ' + fmtShortDate(asOf) : '')
+    + (old ? ', ' + old + ' price' + (old === 1 ? '' : 's') + ' not refreshed' : fresh ? ', prices now' : '')));
+  box.appendChild(head);
+  for (const l of real.account.lines) box.appendChild(simAlertLine('p', 'sim-al', l));
+  const n = SIM_ALERT_COUNT.filter(([k]) => real.account.counts[k] > 0).map(([k, w]) => real.account.counts[k] + ' ' + w);
+  box.appendChild(simAlertLine('p', 'sim-al', { k: 'tally', state: real.account.counts.stop ? 'stop' : real.account.counts.over ? 'over' : real.account.counts.near ? 'near' : 'holds',
+    text: n.length ? 'Positions: ' + n.join(' · ') : 'Positions: every one inside its limits' }));
+}
+/* One real position: what it is worth now, what it has made, and where it stands against its limits. Not a button:
+   it opens nothing, the whole reading is on the row. */
+function simPosRow(c) {
+  const { row, now, check } = c, d = el('div', 'sim-pos');
+  d.dataset.sym = row.sym; d.dataset.alert = check.state; d.setAttribute('role', 'group');
+  const unit = row.kind === 'option' ? 'contract' : 'share', n = Math.abs(row.qty);
+  const name = el('span', 'sim-sym', row.under);
+  const tag = el('span', 'sim-kind sim-kind--real', 'REAL');
+  tag.title = 'Real money: a position read from IBKR';
+  name.append(tag, el('span', 'sim-side', (row.qty < 0 ? 'SHORT ' : '') + n.toLocaleString('en-US')));
+  d.append(name, el('span', 'sim-r sim-mv', simMoney(now.value)));
+  const what = row.kind === 'option' ? simContractLabel(row) : ((lyData && lyStock(row.under)) || {}).name || '';
+  const stale = simPosStale(c);
+  d.append(el('span', 'sim-muted', what || ' '), el('span', 'sim-r' + (now.live && !stale ? '' : ' sim-muted'), !now.live ? 'as imported' : simPx(now.price) + (stale ? ' · ' + simMinsOld(stale) + ' min old' : '')));
+  const dayPct = now.live ? now.dayPct : row.dayPct;
+  d.append(el('span', simTone(now.pnl), simSignedMoney(now.pnl) + ' ' + (now.pct == null ? '' : fmtPct(now.pct))),
+    el('span', 'sim-r ' + simTone(dayPct), 'today ' + (dayPct == null ? '—' : fmtPct(dayPct))));
+  d.appendChild(el('span', 'sim-muted sim-snapl', [check.weight == null ? '' : simShare(check.weight) + ' of the account', row.acctLabel].filter(Boolean).join(' · ') || ' '));
+  for (const l of check.lines) d.appendChild(simAlertLine('span', 'sim-alertl', l));
+  d.setAttribute('aria-label', row.under + (row.kind === 'option' ? ' ' + simContractLabel(row) : '') + ', real money, ' + (row.qty < 0 ? 'short ' : '') + n + ' ' + unit + (n === 1 ? '' : 's')
+    + ', result ' + simSignedMoney(now.pnl) + (now.pct == null ? '' : ' ' + fmtPct(now.pct)) + '. ' + check.lines.map(l => l.text).join('. '));
+  const q = simQuotes.get(row.sym);
+  if (stale) { d.dataset.stale = '1'; d.title = 'The last refresh failed (' + stale.err + '): this is the price read ' + simMinsOld(stale) + ' min ago, and the reading against the limits is as of then.'; }
+  else if (!now.live && DESK.mode !== 'demo') d.title = 'No price could be read' + (q && q.err ? ' (' + q.err + ')' : '') + ': this is the value in IBKR\'s last import.';
+  return d;
 }
 function simSchedule() {
   clearTimeout(simTimer);
@@ -309,11 +396,12 @@ function renderSim() {
   if (!show) return;
   const lamp = document.getElementById('simLamp'), stamp = document.getElementById('simStamp');
   const list = document.getElementById('simList'), sum = document.getElementById('simSum'), add = document.getElementById('simAddBtn');
-  const tabs = document.getElementById('simTabs');
+  const tabs = document.getElementById('simTabs'), alerts = document.getElementById('simAlerts');
   if (!simOn()) {
     lamp.className = 'lamp lamp--locked'; lamp.textContent = 'Locked';
     stamp.textContent = 'Private — unlock the desk to see and open simulated trades.';
     sum.textContent = ''; list.textContent = ''; add.hidden = true; tabs.hidden = true; if (document.getElementById('simPeriod')) document.getElementById('simPeriod').hidden = true;
+    if (alerts) { alerts.textContent = ''; alerts.hidden = true; }
     return;
   }
   add.hidden = false; tabs.hidden = false; if (document.getElementById('simPeriod')) document.getElementById('simPeriod').hidden = false;
@@ -330,21 +418,37 @@ function renderSim() {
   if (per) per.querySelectorAll('[data-period]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.period === simPeriod)));
   sum.textContent = '';
   const tot = simTotals([...nums.values()], simPeriod);
-  const totName = el('span', 'sim-rl', simPeriodLabel(simPeriod));
+  const totName = el('span', 'sim-rl', 'Sim · ' + simPeriodLabel(simPeriod));   /* the simulation's result: real money is summed on the Accounts panel */
   const totD = el('span', 'sim-big ' + simTone(tot.pnl), simSignedMoney(tot.pnl));
   const totP = el('span', 'sim-big ' + simTone(tot.pct), tot.pct == null ? '—' : fmtPct(tot.pct));
   if (tot.missing) sum.title = tot.missing + ' trade(s) could not be priced and are left out';
   else sum.removeAttribute('title');
   sum.append(totName, totD, totP);
   /* the list */
-  tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === simTab)));
+  tabs.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === simTab)));
+  tabs.querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === simKind)));
+  const real = simRealState();
+  if (alerts) simAlertsPaint(alerts, real);
   const keep = list.scrollTop;
   list.textContent = '';
-  const rows = simTrades.filter(t => (simTab === 'open' ? !t.closedAt : !!t.closedAt))
+  const rows = simKind === 'real' ? [] : simTrades.filter(t => (simTab === 'open' ? !t.closedAt : !!t.closedAt))
     .sort((a, b) => (simTab === 'open' ? (a.openedAt < b.openedAt ? 1 : -1) : (a.closedAt < b.closedAt ? 1 : -1)));
-  if (!simLoaded && DESK.mode !== 'demo') list.appendChild(el('p', 'sim-empty', simErr || 'Loading the trades…'));
-  else if (!rows.length) list.appendChild(el('p', 'sim-empty', simTab === 'open' ? 'No open trades. Press + Trade, or "Simulate trade" in a stock\'s write-up on the Strategies Chart.' : 'No closed trades yet.'));
-  for (const t of rows) list.appendChild(simRow(t, nums.get(t.id)));
+  /* the real positions: open ones only (IBKR's import carries no closed trade), the ones to act on first */
+  const pos = simKind === 'sim' || simTab !== 'open' ? [] : real.checked;
+  const both = simKind === 'all' && pos.length > 0;
+  if (pos.length) {
+    if (both) list.appendChild(el('h3', 'sim-sec', 'Real money · IBKR · ' + pos.length));
+    for (const c of pos) list.appendChild(simPosRow(c));
+  } else if (simKind === 'real') {
+    list.appendChild(el('p', 'sim-empty', simTab !== 'open' ? 'IBKR\'s import carries open positions only: a closed real trade is not listed.'
+      : 'No IBKR positions read. They come with the accounts once the desk is unlocked.'));
+  }
+  if (simKind !== 'real') {
+    if (both) list.appendChild(el('h3', 'sim-sec', 'Simulated · ' + rows.length));
+    if (!simLoaded && DESK.mode !== 'demo') list.appendChild(el('p', 'sim-empty', simErr || 'Loading the trades…'));
+    else if (!rows.length) list.appendChild(el('p', 'sim-empty', simTab === 'open' ? 'No open trades. Press + Trade, or "Simulate trade" in a stock\'s write-up on the Strategies Chart.' : 'No closed trades yet.'));
+    for (const t of rows) list.appendChild(simRow(t, nums.get(t.id)));
+  }
   list.scrollTop = keep;
 }
 function simRow(t, n) {
@@ -354,7 +458,9 @@ function simRow(t, n) {
   const name = el('span', 'sim-sym', p.under);
   /* a part sold out of a trade says so, and the trade it came out of says how many it has sold (desk_030) */
   const parts = t.closedAt ? { sold: 0, n: 0 } : simPartsOf(t);
-  name.appendChild(el('span', 'sim-side', (t.side === 'sell' ? 'SELL ' : 'BUY ') + t.qty + (t.partOf != null ? ' · part' : parts.sold > 0 ? ' · ' + parts.sold + ' sold' : '')));
+  const tag = el('span', 'sim-kind', 'SIM');
+  tag.title = 'Simulated: no money behind it';
+  name.append(tag, el('span', 'sim-side', (t.side === 'sell' ? 'SELL ' : 'BUY ') + t.qty + (t.partOf != null ? ' · part' : parts.sold > 0 ? ' · ' + parts.sold + ' sold' : '')));
   b.append(name, el('span', 'sim-r sim-mv', simMoney(n.value)));
   const line = p.kind === 'option' ? simContractLabel(p) : ((lyData && lyStock(p.under)) || {}).name || '';
   const now = t.closedAt ? 'closed ' + simPx(Number(t.exit)) : simPx(q.price) + (Number.isFinite(q.bid) && Number.isFinite(q.ask) ? ' (' + simPx(q.bid) + '–' + simPx(q.ask) + ')' : '');
@@ -371,8 +477,13 @@ function simRow(t, n) {
   /* the line and the clock of a bought call (owner ruling P): where it stands, and loudly once either is crossed */
   const tl = simLineOf(t), ls = tl ? simLineState(t) : null;
   if (ls) { const ll = el('span', 'sim-linel', simLineWords(tl, ls, !!t.closedAt, parts.sold)); ll.dataset.state = t.closedAt ? 'closed' : ls.target && !ls.hit ? 'target' : ls.state; b.appendChild(ll); }
+  /* the box round a trade to act on (owner 2026-12-25): a call at its line or past its clock, a stock past its stop */
+  const al = simTradeAlert(t, p, q), lst = ls && !t.closedAt ? (ls.target && !ls.hit ? 'target' : ls.state) : '';
+  if (al) b.appendChild(simAlertLine('span', 'sim-alertl', al));
+  const box = lst === 'line' || lst === 'clock' ? 'stop' : lst === 'target' ? 'target' : al ? al.state : '';
+  if (box) b.dataset.alert = box;
   b.setAttribute('aria-label', p.under + (p.kind === 'option' ? ' ' + simContractLabel(p) : '') + ', ' + (t.side === 'sell' ? 'sell ' : 'buy ') + t.qty
-    + ', result ' + simSignedMoney(n.pnl) + (n.pct == null ? '' : ' ' + fmtPct(n.pct)) + '. Open the details.');
+    + ', simulated, result ' + simSignedMoney(n.pnl) + (n.pct == null ? '' : ' ' + fmtPct(n.pct)) + (al ? '. ' + al.text : '') + '. Open the details.');
   if (q.err && q.price) b.title = 'The last refresh failed (' + q.err + '); this is the price read ' + Math.round((Date.now() - q.at) / 60000) + ' min ago.';
   return b;
 }
@@ -650,7 +761,15 @@ function wireSim() {
   const add = document.getElementById('simAddBtn');
   if (add) add.addEventListener('click', () => openSimTrade(null, add));
   const tabs = document.getElementById('simTabs');
-  if (tabs) tabs.addEventListener('click', ev => { const b = ev.target.closest('[data-tab]'); if (b) { simTab = b.dataset.tab; renderSim(); } });
+  if (tabs) tabs.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-tab]'), k = ev.target.closest('[data-kind]');
+    if (b) { simTab = b.dataset.tab; renderSim(); }
+    if (k && SIM_KINDS.includes(k.dataset.kind) && k.dataset.kind !== simKind) {
+      simKind = k.dataset.kind;
+      try { localStorage.setItem(SIM_KIND_KEY, simKind); } catch (_) { /* kept for this page only */ }
+      renderSim();
+    }
+  });
   const per = document.getElementById('simPeriod');
   if (per) per.addEventListener('click', ev => {
     const b = ev.target.closest('[data-period]');

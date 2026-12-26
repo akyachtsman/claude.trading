@@ -961,6 +961,10 @@ test('S69: the owner switches which model answers Ask the desk — four honest s
 // ─────────────────────────────────────────────────────────────────────────────
 test('S70: the sources under an answer sit behind one "Sources (N)" line, closed until it is opened — a new answer and a replayed one alike', async ({ page, renderWitness }) => {
   renderWitness();
+  // 7 s on the iPhone project alone, over 30 s (the default budget) when the tablet project is still running beside it:
+  // the two are both WebKit, each capped at one worker, and on a slower runner the tablet's files outlast desktop and
+  // mobile-chrome together, so the iPhone's start beside them (PR #432's run: S69 1.0 min for 14 s, this one timed out twice).
+  test.setTimeout(90_000);
   await gotoDemo(page, '#askBody', 15000);
   const errs = [];
   page.on('pageerror', (e) => errs.push(String(e)));

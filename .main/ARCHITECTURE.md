@@ -31,7 +31,7 @@ Files are under `scripts/panels/` unless a folder is given.
 | Strategies Chart (ex-Layers Heat Map; code keeps `layers` / `ly-`): the rules `scripts/layers.js`, `scripts/layers-worker.js`; the panel `strategies.js`, `strategies-feed.js`, `strategies-card.js`; `#layersPanel` | `strategies-and-signals.md`; rules: `specs/layers-heat-map/LAYERS_HEAT_MAP.md` |
 | Trading signals (`signals.js`: `#sigPanel`, `sg*`, `layersSignalHistory`) | `strategies-and-signals.md` |
 | Evidence cards on hover (`strategies-evidence.js`: `#layersTip`, `layersPic*`, `lyPicSvg`, `lyHoverOn`) | `strategies-and-signals.md`; `specs/strategies-evidence-card/` |
-| Simulated trades (the sums `scripts/sim.js`; the panel `sim-trades.js`, `#simPanel`) | `sim-trades.md` |
+| Trades: simulated trades, and the real positions read against the account limits (the sums and checks `scripts/sim.js`; the panel `sim-trades.js`, `#simPanel`) | `sim-trades.md` |
 | Stochastic charts — symbol rail (`charts-rail.js`: `renderWbSidebar()`, the POSITIONS / SYMBOL / ROSTER columns) | `charts-rail-and-slots.md` |
 | Stochastic charts — panes (`charts-panes.js`: `renderCharts`, `drawPane`; `charts-core.js`: settings, slots, loading; `charts-controls.js`: wiring) | `charts-panes-and-stochastics.md` |
 | Extended hours and day-% (`cfg.p3.ext`, `graftTodayBar()`) | `extended-hours-and-day-pct.md` |
