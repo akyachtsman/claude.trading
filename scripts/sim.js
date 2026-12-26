@@ -450,19 +450,21 @@ function simLimitCheck(row, now, nav, R = LAYERS_RULES, agg = null) {
    value; `light` the weather light ({ state } or null). Returns { invested, nStocks, index, counts, lines } with
    `invested` the share of the account held in positions (percent; a short counts by its size), `index` the index
    funds' share, `counts` how many positions stand in each state, and `lines` [{ k, state, text }]: the ceiling, the
-   number of single stocks, the index against its limit and today's size by the weather, and the calls in greed. */
+   number of single stocks (each counted once, however many accounts hold it), the index against its limit and today's
+   size by the weather, and the calls in greed. */
 function simLimitAccount(checked, nav, light, R = LAYERS_RULES) {
   const M = R.limits, lines = [], counts = { stop: 0, over: 0, near: 0, target: 0, outside: 0, holds: 0, unread: 0 };
-  let held = 0, index = 0, nStocks = 0, nCalls = 0, priced = true;
+  let held = 0, index = 0, nCalls = 0, priced = true;
+  const stocks = new Set();   /* a stock held in two accounts is one stock (Codex P2, PR #432) */
   for (const c of checked || []) {
     counts[c.check.state] += 1;
     if (c.now.value == null) { priced = false; continue; }
     held += Math.abs(c.now.value);
     if (c.check.group === 'index') index += Math.abs(c.now.value);
-    if (c.check.group === 'stock' && c.row.qty > 0) nStocks += 1;
+    if (c.check.group === 'stock' && c.row.qty > 0) stocks.add(c.row.sym);
     if (c.check.group === 'option' && c.row.qty > 0 && c.row.right === 'C') nCalls += 1;
   }
-  const ok = nav > 0, invested = ok ? held / nav * 100 : null, idx = ok ? index / nav * 100 : null;
+  const ok = nav > 0, invested = ok ? held / nav * 100 : null, idx = ok ? index / nav * 100 : null, nStocks = stocks.size;
   const add = (k, state, text) => lines.push({ k, state, text });
   if (invested == null) add('cap', 'unread', 'Invested: not read, the account\'s value is missing');
   else add('cap', invested > M.cap ? 'over' : 'holds', 'Invested ' + simShare(invested) + (invested > M.cap ? ': over your ' + M.cap + '% ceiling' : ', ceiling ' + M.cap + '%')

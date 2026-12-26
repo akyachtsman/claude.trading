@@ -608,3 +608,13 @@ test('simRealAgg: the same holding in two accounts is one position against its s
   assert.deepEqual(line(4), line(0), 'both rows of the holding say it');
   assert.deepEqual(line(3), [], 'a holding in one account reads as before');
 });
+
+test('simLimitAccount: a stock held in two accounts is counted once (Codex P2, PR #432)', () => {
+  const d = load();
+  const accts = [ACCT([POS('ZZQA', 10, 1000, 0), POS('ZZQB', 10, 1000, 0)], 100000, '1'), ACCT([POS('ZZQA', 10, 1000, 0), POS('ZZQB', 10, 1000, 0), POS('ZZQB', -5, -500, 0)], 100000, '2')];
+  const rows = d.simRealRows(accts), checked = rows.map(row => { const now = d.simRealNow(row, null); return { row, now, check: d.simLimitCheck(row, now, 200000) }; });
+  const a = J_(d.simLimitAccount(checked, 200000, null));
+  assert.equal(a.nStocks, 2);
+  assert.deepEqual(a.lines[1], { k: 'stocks', state: 'holds', text: '2 single stocks, limit 3' });
+  assert.equal(a.invested, 2.25, 'the ceiling still counts every row');
+});

@@ -52,7 +52,8 @@ Full list and the rules around each: [SECURITY.md](SECURITY.md).
 - The account limits (ruling S, rules v29, 2026-12-25) are words on the Strategies Chart: index up to 30%, three stocks
   of 5%, 0.5% a call on SPY and QQQ, never more than 50% invested, each with its exit. The owner ruled the worst
   drop (about 15%) and its split; the ceiling, the 7% index stop, the 21-session wait after a call sold at its line
-  and the 3% gap for a stock's call were decided on his go-ahead and wait on his review (rules file, ruling S).
+  and the 3% gap for a stock's call were decided on his go-ahead and KEPT by him on 2026-12-25 ("yes, proceed";
+  rules file, ruling S).
 - The Trades panel reads the real positions of IBKR's import against those limits (ruling T, rules v30, 2026-12-25).
   Decided to build it and waiting on his review: every account read together, SPY/VOO/IVV as the index and every
   other holding as a single stock, "near" at 2 points from a stop. Not read, for want of data in the import: purchase
