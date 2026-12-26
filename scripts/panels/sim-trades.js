@@ -298,12 +298,15 @@ const simAccounts = () => (!simOn() || !DESK.data ? [] : DESK.mode === 'demo' ||
 function simRealState() {
   const accounts = simAccounts();
   const nows = simRealRows(accounts).map(row => ({ row, now: simRealNow(row, DESK.mode === 'demo' ? null : simQuotes.get(row.sym)) }));
-  const nav = simRealNav(accounts, nows), light = lyData ? layersWeatherLight(lyData) : null;
-  const checked = nows.map(x => ({ row: x.row, now: x.now, check: simLimitCheck(x.row, x.now, nav) }));
+  const nav = simRealNav(accounts, nows), light = lyData ? layersWeatherLight(lyData) : null, agg = simRealAgg(nows);
+  const checked = nows.map(x => ({ row: x.row, now: x.now, check: simLimitCheck(x.row, x.now, nav, LAYERS_RULES, agg.get(x.row)) }));
   checked.sort((a, b) => SIM_ALERT_RANK[a.check.state] - SIM_ALERT_RANK[b.check.state] || Math.abs(b.now.value || 0) - Math.abs(a.now.value || 0));
   return { accounts, checked, nav, light, account: simLimitAccount(checked, nav, light) };
 }
 /* A simulated BUY of a stock is read against the same stop (its size is the simulation's, never the account's). */
+/* A price the last refresh could not read again is the last one read, and no longer "now" (Codex P2, PR #432). */
+const simPosStale = c => { const q = c.now.live && DESK.mode !== 'demo' ? simQuotes.get(c.row.sym) : null; return q && q.err ? q : null; };
+const simMinsOld = q => Math.max(1, Math.round((Date.now() - q.at) / 60000));
 function simTradeAlert(t, p, q) {
   if (t.closedAt || t.side !== 'buy' || p.kind !== 'stock' || !(Number(t.entry) > 0)) return null;
   const row = { sym: p.sym, kind: 'stock', under: p.under, qty: Number(t.qty), mult: 1, mkt: null, basis: Number(t.entry) * Number(t.qty) };
@@ -330,7 +333,9 @@ function simAlertsPaint(box, real) {
   box.dataset.alert = worst;
   const asOf = DESK.mode === 'demo' ? '' : real.accounts.map(a => a.asOf).filter(Boolean).sort().pop() || '';
   const head = el('p', 'sim-alh', 'Real money against your limits');
-  head.appendChild(el('span', 'sim-muted', DESK.mode === 'demo' ? ' · demo accounts' : (asOf ? ' · IBKR import of ' + fmtShortDate(asOf) : '') + (real.checked.some(c => c.now.live) ? ', prices now' : '')));
+  const old = real.checked.filter(c => simPosStale(c)).length, fresh = real.checked.some(c => c.now.live && !simPosStale(c));
+  head.appendChild(el('span', 'sim-muted', DESK.mode === 'demo' ? ' · demo accounts' : (asOf ? ' · IBKR import of ' + fmtShortDate(asOf) : '')
+    + (old ? ', ' + old + ' price' + (old === 1 ? '' : 's') + ' not refreshed' : fresh ? ', prices now' : '')));
   box.appendChild(head);
   for (const l of real.account.lines) box.appendChild(simAlertLine('p', 'sim-al', l));
   const n = SIM_ALERT_COUNT.filter(([k]) => real.account.counts[k] > 0).map(([k, w]) => real.account.counts[k] + ' ' + w);
@@ -349,7 +354,8 @@ function simPosRow(c) {
   name.append(tag, el('span', 'sim-side', (row.qty < 0 ? 'SHORT ' : '') + n.toLocaleString('en-US')));
   d.append(name, el('span', 'sim-r sim-mv', simMoney(now.value)));
   const what = row.kind === 'option' ? simContractLabel(row) : ((lyData && lyStock(row.under)) || {}).name || '';
-  d.append(el('span', 'sim-muted', what || ' '), el('span', 'sim-r' + (now.live ? '' : ' sim-muted'), now.live ? simPx(now.price) : 'as imported'));
+  const stale = simPosStale(c);
+  d.append(el('span', 'sim-muted', what || ' '), el('span', 'sim-r' + (now.live && !stale ? '' : ' sim-muted'), !now.live ? 'as imported' : simPx(now.price) + (stale ? ' · ' + simMinsOld(stale) + ' min old' : '')));
   const dayPct = now.live ? now.dayPct : row.dayPct;
   d.append(el('span', simTone(now.pnl), simSignedMoney(now.pnl) + ' ' + (now.pct == null ? '' : fmtPct(now.pct))),
     el('span', 'sim-r ' + simTone(dayPct), 'today ' + (dayPct == null ? '—' : fmtPct(dayPct))));
@@ -358,7 +364,8 @@ function simPosRow(c) {
   d.setAttribute('aria-label', row.under + (row.kind === 'option' ? ' ' + simContractLabel(row) : '') + ', real money, ' + (row.qty < 0 ? 'short ' : '') + n + ' ' + unit + (n === 1 ? '' : 's')
     + ', result ' + simSignedMoney(now.pnl) + (now.pct == null ? '' : ' ' + fmtPct(now.pct)) + '. ' + check.lines.map(l => l.text).join('. '));
   const q = simQuotes.get(row.sym);
-  if (!now.live && DESK.mode !== 'demo') d.title = 'No price could be read' + (q && q.err ? ' (' + q.err + ')' : '') + ': this is the value in IBKR\'s last import.';
+  if (stale) { d.dataset.stale = '1'; d.title = 'The last refresh failed (' + stale.err + '): this is the price read ' + simMinsOld(stale) + ' min ago, and the reading against the limits is as of then.'; }
+  else if (!now.live && DESK.mode !== 'demo') d.title = 'No price could be read' + (q && q.err ? ' (' + q.err + ')' : '') + ': this is the value in IBKR\'s last import.';
   return d;
 }
 function simSchedule() {

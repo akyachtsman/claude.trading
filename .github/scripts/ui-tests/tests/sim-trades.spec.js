@@ -726,6 +726,19 @@ test('S89: real positions sit beside the simulated trades, each marked REAL or S
   await pos('ZZQE').click();
   await expect(page.locator('#simDetailBackdrop')).toBeHidden();
 
+  // the same stock in two accounts is ONE position against its size: 4% and 4% are 8% (Codex P2)
+  await page.evaluate(() => {
+    DESK.data.accounts = [{ key: '1', label: 'Account one', nav: 100000, positions: [{ sym: 'ZZQF', qty: 80, mkt: 8000, dayPct: 0, unrl: 0 }] },
+      { key: '2', label: 'Account two', nav: 100000, positions: [{ sym: 'ZZQF', qty: 80, mkt: 8000, dayPct: 0, unrl: 0 }] }];
+    renderSim();
+  });
+  await expect(pos('ZZQF')).toHaveCount(2);
+  await expect(pos('ZZQF').first()).toHaveAttribute('data-alert', 'over');
+  await expect(pos('ZZQF').first().locator('.sim-alertl').last()).toHaveText('OVER 8% of the account across 2 accounts: over the 5% a position');
+  await expect(pos('ZZQF').last().locator('.sim-alertl').last()).toHaveText('OVER 8% of the account across 2 accounts: over the 5% a position');
+  await expect(pos('ZZQF').first()).toContainText('4% of the account · Account one');
+  await page.evaluate((p) => { DESK.data.accounts = [{ key: '1', label: 'Account one', nav: 200000, positions: p }]; renderSim(); }, S89_POS);
+
   // one kind at a time; the choice is kept in this browser
   const kind = k => page.locator(`#simTabs [data-kind="${k}"]`);
   await kind('real').click();
@@ -803,6 +816,11 @@ test('S89: real positions sit beside the simulated trades, each marked REAL or S
   expect(asked.includes('ZZQA:info'), 'the poll asked the price').toBe(true);
   // a price that fails keeps the last one read, never a made-up one; one never read stays as imported, and says so
   await expect(lpos('ZZQB').locator('.sim-mv'), 'the last price read stands').toHaveText('500.00');
+  // ... and is no longer called "now": the row says how old it is, the block how many were not refreshed (Codex P2)
+  await expect(lpos('ZZQB')).toContainText('50.00 · 1 min old');
+  await expect(lpos('ZZQB')).toHaveAttribute('title', /The last refresh failed \(no price\): this is the price read 1 min ago/);
+  await expect(lpos('ZZQA')).not.toHaveAttribute('data-stale', '1');
+  await expect(live.locator('#simAlerts .sim-alh')).toHaveText('Real money against your limits · IBKR import of Nov 13, 1 price not refreshed');
   await live.evaluate(() => { simQuotes.delete('ZZQB'); simQuotes.set('ZZQB', { err: 'no price' }); renderSim(); });
   await expect(lpos('ZZQB').locator('.sim-mv')).toHaveText('480.00');
   await expect(lpos('ZZQB')).toContainText('as imported');

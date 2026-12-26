@@ -564,3 +564,47 @@ test('simLimitAccount: the ceiling, the number of single stocks, the index again
   a = run([POS('ZZQS', -100, -30000, 0), POS('ZZQA', 100, 30000, 0)], 100000, null);
   assert.equal(a.invested, 60); assert.equal(a.nStocks, 1);
 });
+
+test('simRealNow: an option quoted at 0 has lost all it cost; a stock at 0 is no price (Codex P2, PR #432)', () => {
+  const d = load();
+  const [op, st] = d.simRealRows([ACCT([POS('SPY270115C00700000', 1, 1000, 0), POS('ZZQA', 100, 9300, -700)])]);
+  const o = d.simRealNow(op, { price: 0, prev: 2 });
+  assert.equal(o.live, true); assert.equal(o.value, 0); assert.equal(o.pnl, -1000); assert.equal(o.pct, -100);
+  assert.equal(d.simLimitCheck(op, o, 1000000).lines[0].text, 'At its line: the option is down 100% from cost, the line is 50%: sell');
+  assert.deepEqual(J_(d.simRealNow(st, { price: 0 })), J_(d.simRealNow(st, null)));
+  assert.equal(d.simRealNow(op, { price: -1 }).live, false);
+});
+
+test('simLimitCheck: a short is left by buying it back, and stands inside its stop (Codex P2, PR #432)', () => {
+  const d = load();
+  const ck = (q) => { const [r] = d.simRealRows([ACCT([POS('ZZQS', -100, -10000, 0)], 1000000)]); return J_(d.simLimitCheck(r, d.simRealNow(r, q), 1000000)); };
+  assert.equal(ck({ price: 106 }).lines[0].text, 'Past its 5% stop: down 6.0% from cost: buy it back');
+  assert.equal(ck({ price: 107.5 }).lines[0].text, 'Past its 5% stop: down 7.5% from cost, past the 7% you accept at most: buy it back');
+  assert.equal(ck({ price: 104 }).lines[0].text, 'Near its stop: 1.0 points inside the 5% stop');
+  assert.equal(ck({ price: 100 }).lines[0].text, 'Holds: 5.0 points inside its 5% stop');
+  assert.equal(ck({ price: 106 }).state, 'stop');
+});
+
+test('simRealAgg: the same holding in two accounts is one position against its size; every index fund is the index (Codex P2, PR #432)', () => {
+  const d = load();
+  const accts = [ACCT([POS('ZZQA', 80, 8000, 0), POS('SPY', 10, 20000, 0), POS('SPY270115C00700000', 1, 700, 0), POS('ZZQB', 10, 4000, 0)], 100000, '1'),
+    ACCT([POS('ZZQA', 80, 8000, -400), POS('VOO', 10, 44000, 0), POS('SPY   270115C00700000', 1, 600, 0), POS('ZZQA', -5, -500, 0)], 100000, '2')];
+  const nows = d.simRealRows(accts).map(row => ({ row, now: d.simRealNow(row, null) })), nav = d.simRealNav(accts, nows), agg = d.simRealAgg(nows);
+  assert.equal(nav, 200000);
+  const by = i => J_(agg.get(nows[i].row));
+  assert.deepEqual(by(0), { value: 16000, basis: 16400, n: 2 });   /* the long rows of both accounts; the short is its own */
+  assert.deepEqual(by(4), by(0));
+  assert.deepEqual(by(7), { value: 500, basis: 500, n: 1 }, 'the short of the same stock is not summed with the long');
+  assert.deepEqual(by(1), { value: 64000, basis: 64000, n: 2 });
+  assert.deepEqual(by(2), { value: 1300, basis: 1300, n: 2 });
+  assert.deepEqual(by(3), { value: 4000, basis: 4000, n: 1 });
+  const line = (i) => { const x = nows[i]; return J_(d.simLimitCheck(x.row, x.now, nav, d.LAYERS_RULES, agg.get(x.row))).lines.filter(l => l.k === 'size').map(l => l.text); };
+  /* each ZZQA row alone is 4% and inside 5%; together they are 8% */
+  assert.deepEqual(J_(d.simLimitCheck(nows[0].row, nows[0].now, nav)).lines.filter(l => l.k === 'size'), []);
+  assert.deepEqual(line(0), ['8% of the account across 2 accounts: over the 5% a position']);
+  assert.deepEqual(line(1), ['The index funds together are 32% of the account: over the 30% index limit']);   /* 10% + 22% */
+  assert.deepEqual(line(5), ['The index funds together are 32% of the account: over the 30% index limit']);
+  assert.deepEqual(line(2), ['Stake 0.7% of the account across 2 accounts: over the 0.5% a call']);   /* 700 + 600 of 200,000 */
+  assert.deepEqual(line(4), line(0), 'both rows of the holding say it');
+  assert.deepEqual(line(3), [], 'a holding in one account reads as before');
+});

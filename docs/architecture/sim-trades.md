@@ -27,8 +27,8 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   tab it lists the positions of IBKR's import (`DESK.data.accounts[].positions`, the same read the Accounts panel draws) above the simulated
   trades: a real position is a `.sim-pos` row (a `div`, it opens nothing) marked `REAL`, a simulated trade stays the `.sim-row` button and is
   marked `SIM`; `#simTabs [data-kind]` shows All, Real or Sim (`simKind`, `sim_kind_v1`). `simRealState()` builds the rows (`simRealRows`),
-  prices them (`simRealNow`: the poll's price, else the import's value, "as imported"), sums the account (`simRealNav`) and checks each
-  position (`simLimitCheck`) and the account (`simLimitAccount`); all five are pure, in `scripts/sim.js`, and every number of the reading is
+  prices them (`simRealNow`: the poll's price, else the import's value, "as imported"), sums the account (`simRealNav`) and each holding
+  across the accounts for its size (`simRealAgg`), and checks each position (`simLimitCheck`) and the account (`simLimitAccount`); all six are pure, in `scripts/sim.js`, and every number of the reading is
   `LAYERS_RULES.limits` and its `watch`. A row's `data-alert` is its worst state (`stop`, `over`, `near`, `target`, `outside`, `holds`,
   `unread`) and draws its box; each line carries a worded `.sim-flag` (EXIT, OVER, NEAR, TARGET, OUTSIDE). `#simAlerts` above the tabs holds
   the account's lines. A simulated stock BUY is read against the same stop (`simTradeAlert`), and a simulated call at its line, past its
@@ -47,5 +47,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
 - The alert red (`--sim-alert`) is a STATUS: a box and the fill of a worded flag, never the ink of a figure; profit and loss keep
   `--sim-gain` / `--sim-loss`. A state is always said in a word as well.
 - A position with no cost in the import is `unread`, never judged on a made-up 0; a price that cannot be read leaves the last one read or the
-  import's value, said on the row.
+  import's value, said on the row. A retained price is never called "now": the row says its age (`data-stale`, "· N min old") and the block
+  counts the prices not refreshed (Codex P2, PR #432).
+- A size limit is read on the holding across every account (`simRealAgg`), an exit on the row's own cost.
 - A new limit or threshold is a number in `LAYERS_RULES.limits`, changed with the rules file (the scoring master), never a literal in the panel.
