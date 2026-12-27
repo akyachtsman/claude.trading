@@ -220,10 +220,17 @@ test('a gauge\'s detail: every line is the rule\'s own figure, the sums add up, 
   /* the big needle, line by line */
   const big = d.layersGaugeDetail('big', input, breadth), adds = rows => rows.filter(r => /^adds /.test(r.v)).reduce((s, r) => s + num(r.v), 0);
   assert.deepEqual(J_(big.sections.map(s => s.h.replace(/,.*/, ''))), ['The buy side', 'The short side', 'The big needle', 'Days in this shade', 'Shown', 'Sources']);
-  assert.ok(Math.abs(adds(big.sections[0].rows) - g.buy) <= 0.6, 'the buy lines add up to the buy side');
-  assert.ok(Math.abs(adds(big.sections[1].rows) - g.short) <= 0.6, 'the short lines add up to the short side');
-  assert.equal(big.sections[0].rows.at(-1).v, String(g.buy)); assert.equal(big.sections[1].rows.at(-1).v, String(g.short));
-  assert.equal(big.sections[2].rows[0].k, 'Buy side ' + g.buy + ' minus short side ' + g.short);
+  assert.ok(Math.abs(adds(big.sections[0].rows.slice(0, -1)) - g.parts.buyV) <= 0.02, 'the buy lines add up to the buy side');
+  assert.ok(Math.abs(adds(big.sections[1].rows.slice(0, -1)) - g.parts.shortV) <= 0.02, 'the short lines add up to the short side');
+  const one = v => (Math.round(v * 100) / 100).toFixed(2);   /* the detail's own two decimals */
+  assert.equal(big.sections[0].rows.at(-1).v, one(g.parts.buyV)); assert.equal(big.sections[1].rows.at(-1).v, one(g.parts.shortV));
+  assert.equal(big.sections[2].rows[0].k, 'Buy side ' + one(g.parts.buyV) + ' minus short side ' + one(g.parts.shortV) + ', rounded to a whole point');
+  /* two sides that each round one way and subtract the other: the line shows them as summed, so it still adds up */
+  const both = d.layersGauges(inputOf({ vix: 21.3, fg: 50, was: 100, now: 99 }), 55), bd = d.layersGaugeDetail('big', inputOf({ vix: 21.3, fg: 50, was: 100, now: 99 }), 55);
+  assert.notEqual(both.buy - both.short, both.big, 'the whole numbers alone would not add up here');
+  const ops = bd.sections[2].rows[0].k.match(/Buy side ([\d.]+) minus short side ([\d.]+)/).slice(1).map(Number);
+  assert.equal(Math.round(ops[0] - ops[1]), both.big, 'the operands shown give the needle shown');
+  assert.equal(num(bd.sections[2].rows[0].v), both.big);
   assert.equal(num(big.sections[2].rows[0].v), g.big); assert.equal(big.sections[2].rows[1].v, g.word);
   assert.equal(big.sections[3].rows.at(-1).v, g.note);
   assert.match(big.sections[4].rows[0].k, /Stochastic.*Cyclicals/);
@@ -234,6 +241,11 @@ test('a gauge\'s detail: every line is the rule\'s own figure, the sums add up, 
   const g2 = d.layersGauges(noVix, breadth), b2 = d.layersGaugeDetail('big', noVix, breadth);
   assert.deepEqual(J_(g2.parts.buy.map(p => [p.k, Math.round(p.share)])), [['breadth', 50], ['fearGreed', 50]]);
   assert.match(b2.sections[0].rows[0].k, /^VIX: no reading today, left out$/);
+  /* ...and a gauge's own line says today's share, not only the share it has when every reading is there */
+  assert.match(d.layersGaugeDetail('fearGreed', noVix, breadth).sections[2].rows[0].k, /^25% of the buy side \(50% today: VIX missing\), counted only while it leans buy$/);
+  assert.equal(d.layersGaugeDetail('fearGreed', input, breadth).sections[2].rows[0].k, '25% of the buy side, counted only while it leans buy');
+  const fgPart = g2.parts.buy.find(p => p.k === 'fearGreed');
+  assert.equal(d.layersGaugeDetail('fearGreed', noVix, breadth).sections[2].rows[0].v, 'adds ' + one(fgPart.adds) + ' today');
   assert.equal(d.layersGaugeDetail('vix', noVix, breadth).sections[1].rows[1].k, 'No reading today, so no needle');
   /* a stale Fear & Greed says so on its own line */
   const stale = J_(input); stale.fearGreed = [{ d: '2026-01-05', v: 20 }];

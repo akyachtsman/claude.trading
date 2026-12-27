@@ -229,17 +229,20 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   /* the big gauge: its lines add up to the number on its face */
   await page.locator('#ggBig button.gg-open').click();
   await expect(page.locator('#ggDetailTitle')).toHaveText('Buy or short');
-  const bigWant = await page.evaluate(() => ({ buy: ggData.buy, short: ggData.short, read: document.getElementById('ggRead').firstChild.textContent, word: ggData.word }));
-  await expect(page.locator('#ggDetailBody .gg-dli--key .gg-dk').nth(2)).toHaveText('Buy side ' + bigWant.buy + ' minus short side ' + bigWant.short);
+  const bigWant = await page.evaluate(() => ({ buy: (Math.round(ggData.parts.buyV * 100) / 100).toFixed(2), short: (Math.round(ggData.parts.shortV * 100) / 100).toFixed(2), read: document.getElementById('ggRead').firstChild.textContent, word: ggData.word }));
+  await expect(page.locator('#ggDetailBody .gg-dli--key .gg-dk').nth(2)).toHaveText('Buy side ' + bigWant.buy + ' minus short side ' + bigWant.short + ', rounded to a whole point');
   await expect(page.locator('#ggDetailBody .gg-dli--key .gg-dv').nth(2)).toHaveText(bigWant.read);
   expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(['The buy side', 'The short side', 'The big needle', 'Days in this shade, 1993 to 2026', 'Shown, not counted (weight 0)', 'Sources']);
   const adds = await page.locator('#ggDetailBody .gg-dsec').first().locator('.gg-dv').allTextContents();
-  expect(Math.abs(adds.filter(t => /^adds /.test(t)).reduce((n, t) => n + Number(t.slice(5)), 0) - bigWant.buy), 'the buy lines add up').toBeLessThanOrEqual(0.6);
+  expect(Math.abs(adds.filter(t => /^adds /.test(t)).reduce((n, t) => n + Number(t.slice(5)), 0) - Number(bigWant.buy)), 'the buy lines add up').toBeLessThanOrEqual(0.02);
   /* a new close arriving with the list open redraws it */
   await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); delete input.market.vix; ggSetInput(input, 50); });
   await expect(lines.first().locator('.gg-dk')).toHaveText('VIX: no reading today, left out');
+  /* ...and the way back is the NEW dial (the redraw replaced every button): Escape returns the focus to it */
+  expect(await page.evaluate(() => document.getElementById('ggDetailBackdrop').contains(document.activeElement)), 'the focus stays in the list').toBe(true);
   await page.keyboard.press('Escape');
   await expect(back).toBeHidden();
+  expect(await page.evaluate(() => { const a = document.activeElement; return [a.dataset.open, a.isConnected, a === document.querySelector('#ggBig .gg-open')]; })).toEqual(['big', true, true]);
   /* the options tile has no reading to list: a click on it opens nothing */
   await page.locator('.gg-tile--shadow').click();
   await expect(back).toBeHidden();

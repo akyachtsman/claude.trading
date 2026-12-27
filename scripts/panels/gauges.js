@@ -221,7 +221,7 @@ function ggSetInput(input, breadth) {
   ggWireDetail();
   renderGauges();
   ggPaintLamp();
-  if (ggOpen) ggDetailFill(ggOpen);   /* a new close arrived with the list open: it shows the new figures */
+  if (ggOpen && ggDetailFill(ggOpen)) ggDetailRebind();   /* a new close arrived with the list open: it shows the new figures */
 }
 /* ── A gauge's detail: its readings with their dates, the needle's arithmetic, its part in the big needle, its own
    record and its source, line by line and numbered (layersGaugeDetail in scripts/layers.js gives every line). ── */
@@ -248,6 +248,14 @@ function ggDetailFill(k) {
   }));
   body.dataset.k = k;
   return true;
+}
+/* renderGauges replaced every dial, so the open list's way back is the NEW button of the same gauge: the dialog is
+   opened again where it stands (openModal's own re-open), with the focus left where it is. */
+function ggDetailRebind() {
+  const back = document.getElementById('ggDetailBackdrop'), held = document.activeElement;
+  const btn = document.querySelector('#gaugesPanel .gg-open[data-open="' + ggOpen + '"]');
+  if (!back || back.hidden || !btn) return;
+  openModal(back, { initialFocus: back.contains(held) ? held : document.getElementById('ggDetailClose'), restoreFocusTo: btn, onDismiss: closeGaugeDetail });
 }
 function closeGaugeDetail() { ggOpen = null; closeModal(document.getElementById('ggDetailBackdrop')); }
 function openGaugeDetail(k, opener) {

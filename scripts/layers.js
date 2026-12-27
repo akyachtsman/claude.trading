@@ -1602,20 +1602,20 @@ function layersGaugeEachWords(e, side) {
    panel's dialog: every figure is this file's own, so the list can never say something the gauge does not read. */
 function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_RECORD) {
   const g = layersGauges(input, breadth, G, REC), sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
-  const one = v => (Math.round(v * 10) / 10).toFixed(1), pct = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + '%';
+  const two = v => (Math.round(v * 100) / 100).toFixed(2), pct = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + '%';
   const nameOf = key => G.list.find(d => d.k === key).name, days = n => n.toLocaleString('en-US');
   const sources = keys => keys.map(key => ({ k: nameOf(key), v: LAYERS_GAUGE_SRC[key] }));
   if (k === 'big') {
     const sideRows = (W, parts, word) => Object.keys(W).map(key => {
       const t = g.list.find(x => x.k === key), p = parts.find(x => x.k === key);
       if (!p) return { k: t.name + ': no reading today, left out', v: '—' };
-      return { k: t.name + ': needle ' + sign(t.needle) + (p.lean >= 0.05 ? ', leans ' + word + ' by ' + one(p.lean) : ', not on the ' + word + ' side') + '; its share ' + Math.round(p.share) + '%', v: 'adds ' + one(p.adds) };
+      return { k: t.name + ': needle ' + sign(t.needle) + (p.lean >= 0.005 ? ', leans ' + word + ' by ' + two(p.lean) : ', not on the ' + word + ' side') + '; its share ' + Math.round(p.share) + '%', v: 'adds ' + two(p.adds) };
     });
     const zero = g.list.filter(t => !t.side).map(t => t.name), has = g.big != null, z = G.zones, r = g.record;
     const sections = [
-      { h: 'The buy side', rows: [...sideRows(G.buy, g.parts.buy, 'buy'), { k: 'Buy side, the sum', v: g.buy == null ? '—' : String(g.buy), sum: true }] },
-      { h: 'The short side', rows: [...sideRows(G.short, g.parts.short, 'short'), { k: 'Short side, the sum', v: g.short == null ? '—' : String(g.short), sum: true }] },
-      { h: 'The big needle', rows: has ? [{ k: 'Buy side ' + g.buy + ' minus short side ' + g.short, v: sign(g.big), sum: true },
+      { h: 'The buy side', rows: [...sideRows(G.buy, g.parts.buy, 'buy'), { k: 'Buy side, the sum', v: g.buy == null ? '—' : two(g.parts.buyV), sum: true }] },
+      { h: 'The short side', rows: [...sideRows(G.short, g.parts.short, 'short'), { k: 'Short side, the sum', v: g.short == null ? '—' : two(g.parts.shortV), sum: true }] },
+      { h: 'The big needle', rows: has ? [{ k: 'Buy side ' + two(g.parts.buyV) + ' minus short side ' + two(g.parts.shortV) + ', rounded to a whole point', v: sign(g.big), sum: true },
         { k: 'Its shade: ' + (g.zone === 3 ? 'from −20 to +20' : g.zone > 3 ? 'above ' + sign(z[g.zone]) + (g.zone < 6 ? ', up to ' + sign(z[g.zone + 1]) : '') : 'below ' + sign(z[g.zone + 1]) + (g.zone > 0 ? ', down to ' + sign(z[g.zone]) : '')), v: g.word }]
         : [{ k: 'Cannot be read today' + (g.missing.length ? ': ' + g.missing.join(', ') + ' missing' : ''), v: '—' }] },
     ];
@@ -1648,7 +1648,7 @@ function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GA
     { h: 'The needle', rows: [{ k: 'The whole scale: S at ' + end(-100) + ', 0 at ' + end(0) + ', B at ' + end(100), v: '−100 to +100' }, where,
       { k: t.needle == null ? 'No lean without a reading' : t.needle > G.zones[4] ? 'Past +20, so it leans buy' : t.needle < G.zones[3] ? 'Past −20, so it leans short' : 'Between −20 and +20, so it has no lean', v: t.why || '—', words: true }] },
     { h: 'In the big needle', rows: [t.side
-      ? { k: G[t.side][k] + '% of the ' + t.side + ' side, counted only while it leans ' + t.side, v: part ? 'adds ' + one(part.adds) + ' today' : 'left out today' }
+      ? { k: G[t.side][k] + '% of the ' + t.side + ' side' + (part && Math.round(part.share) !== G[t.side][k] ? ' (' + Math.round(part.share) + '% today: ' + g.missing.join(', ') + ' missing)' : '') + ', counted only while it leans ' + t.side, v: part ? 'adds ' + two(part.adds) + ' today' : 'left out today' }
       : { k: 'Weight 0: shown, not counted', v: 'adds 0' }] },
     { h: 'On its own, ' + e.from.slice(0, 4) + ' to ' + REC.to.slice(0, 4) + ': the S&P 500 over the next 21 sessions', rows: [
       { k: 'Any day it had a reading', v: 'rose ' + e.any[0][0] + '%, ' + pct(e.any[0][1]) }, ...rec('buy'), ...rec('short')] },
@@ -1701,7 +1701,7 @@ function layersGauges(input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_REC
     buy: b.v == null ? null : Math.round(b.v), short: s.v == null ? null : Math.round(s.v),
     big: e, zone, word: have ? G.words[zone] : null,
     missing: names([...b.missing, ...s.missing]),
-    parts: { buy: b.parts, short: s.parts },
+    parts: { buy: b.parts, short: s.parts, buyV: b.v, shortV: s.v },   /* the sides as summed, before rounding */
     stale: Object.keys(old).map(k => ({ k, name: G.list.find(d => d.k === k).name, d: old[k] })),
     record: have ? REC.zones[zone] : null, note: have ? REC.notes[zone] : null, all: REC.all, measured: REC.measured, from: REC.from, to: REC.to };
 }
