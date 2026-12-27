@@ -21,7 +21,7 @@ Read by `ui-tester` and the Playwright kit at runtime.
 - One scenario per row, numbered from S5, beyond the generic S1–S4 and NAV / CTRL / ENTRY / DISMISS.
 - Where a scenario lives (`.github/scripts/ui-tests/tests/`): the generic ones in `app.spec.js`; every other in the
   spec file of its panel (`accounts`, `ask`, `charts`, `charts-rail`, `charts-symbols`, `economy`, `economy-yields`,
-  `heatmap`, `markets`, `news`, `shell`, `signals`, `sim-trades`, `strategies`, `watchlists`). A new scenario goes in
+  `gauges`, `heatmap`, `markets`, `news`, `shell`, `signals`, `sim-trades`, `strategies`, `watchlists`). A new scenario goes in
   its panel's file and takes the next free number. Fixtures and the helpers two files share are in `lib/desk.js`; a
   helper one file uses stays in that file. Every spec file imports `test` from `lib/desk.js`, never from
   `@playwright/test`. `tools/unit/ui-specs.test.mjs` holds this (ids unique, the import, 150 KB a file).
@@ -141,3 +141,4 @@ Full record: `docs/testing/sandboxed-local-runs.md`.
 | S87 | The panel strip; panels start beside Markets and News; heatmap read only when open |
 | S88 | An Economy chart opens big: crosshair, zoom, its own span; closing leaves the panel as it was |
 | S89 | Real positions beside the simulated trades: REAL or SIM, boxed and flagged past a limit, re-read on the poll |
+| S90 | Gauges: one big buy-or-short gauge over a small gauge for every reading |

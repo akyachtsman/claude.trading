@@ -740,6 +740,7 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   expect(optCalls.length, 'switched off: desk-options is never called either').toBe(0);
   await expect(live.locator('#layersPanel')).toBeHidden();
   await expect(live.locator('#sigPanel'), 'switched off: the Trading signals panel stays hidden too').toBeHidden();
+  await expect(live.locator('#gaugesPanel'), 'switched off: the Gauges panel stays hidden too').toBeHidden();
   await shut(live);
 
   // 2. Switched on, the first sweep not finished: still hidden, nothing scored.
@@ -750,6 +751,7 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   await live.waitForTimeout(500);
   expect(await live.evaluate(() => [document.getElementById('layersPanel').hidden, lyData === null])).toEqual([true, true]);
   expect(await live.evaluate(() => [document.getElementById('sigPanel').hidden, sgHist === null]), 'no payload: no signals panel').toEqual([true, true]);
+  expect(await live.evaluate(() => [document.getElementById('gaugesPanel').hidden, ggData === null, !!document.querySelector('#ggBig svg')]), 'no payload: no gauges, real data or nothing').toEqual([true, true, false]);
 
   // 3. A payload: scored and shown, EOD, the close it is for; the demo's own line is not there.
   answers.push({ target: demo.asOf, done: 590, total: 590, payload: payload() });
@@ -887,6 +889,15 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   const want = await page.evaluate(() => { const h = layersSignalHistory(buildDemoLayersInput(new Date())); return [h.rows.length, h.rows.filter(r => r.etf).length]; });
   expect(await live.evaluate(() => [sgHist.rows.length, sgHist.rows.filter(r => r.etf).length]), 'the payload gives the demo\'s own signals, the ETF\'s included').toEqual(want);
   expect(want[1], 'the demo ETF has signals to carry').toBeGreaterThan(0);
+  // The Gauges panel (S90) reads the same payload and that day's breadth: shown, the same lamp and stamp, the rules' own big needle.
+  await expect(live.locator('#gaugesPanel')).toBeVisible();
+  await expect(live.locator('#ggLamp')).toHaveText('EOD');
+  await expect(live.locator('#ggStamp')).toHaveText('Close of ' + day);
+  const wantGg = await live.evaluate(() => { const g = layersGauges(lyInput, lyData.breadth); return [(g.big > 0 ? '+' : g.big < 0 ? '−' : '') + Math.abs(g.big) + ' of 100', g.word, g.list.map(x => x.needle).join()]; });
+  await expect(live.locator('#ggRead')).toHaveText(wantGg[0]);
+  await expect(live.locator('#ggWord')).toHaveText(wantGg[1]);
+  expect(await live.locator('#ggRows .gg-tile').evaluateAll(t => t.slice(0, 13).map(x => x.dataset.needle).join()), 'thirteen needles off the payload').toBe(wantGg[2]);
+  await expect(live.locator('#panelStrip a[data-strip="gauges"]')).toBeVisible();
 
   // 4. The next session is still being gathered: named in the stamp, nothing rescored.
   const next = prev(demo.asOf, -1);
@@ -907,6 +918,9 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   await expect(live.locator('#layersStamp')).toContainText('feed unreachable');
   await expect(live.locator('#sigLamp'), 'the signals panel follows the feed\'s lamp').toHaveText('STALE');
   await expect(live.locator('#sigStamp')).toContainText('feed unreachable');
+  await expect(live.locator('#ggLamp'), 'the Gauges panel follows the feed\'s lamp').toHaveText('STALE');
+  await expect(live.locator('#ggStamp')).toContainText('feed unreachable');
+  await expect(live.locator('#ggBig svg'), 'and keeps its last good render').toBeVisible();
   await expect(live.locator('#layersPanel')).toBeVisible();
   await expect(live.locator('#layersGrid .ly-tile').first()).toBeVisible();
 

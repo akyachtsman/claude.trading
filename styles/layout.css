@@ -38,8 +38,8 @@
      `position: fixed; inset: 0`, and a max-width with auto margins centres such a
      box at 1880px, so on a wider window the scrim stopped short of both edges and,
      the page behind being inert, the strips either side did nothing (audit 2026-10-06). */
-  .shell > *:not(.area-charts):not(.area-layers):not(.ly-row):not(.area-signals):not(.heat-panel):not(.area-accounts):not(.masthead):not(.wl-area):not(:where(main)),
-  .shell > :where(main) > *:not(.area-charts):not(.area-layers):not(.ly-row):not(.area-signals):not(.heat-panel):not(.area-accounts):not(.masthead):not(.wl-area):not(.modal-backdrop) { max-width: 1880px; margin-inline: auto; }
+  .shell > *:not(.area-charts):not(.area-gauges):not(.area-layers):not(.ly-row):not(.area-signals):not(.heat-panel):not(.area-accounts):not(.masthead):not(.wl-area):not(:where(main)),
+  .shell > :where(main) > *:not(.area-charts):not(.area-gauges):not(.area-layers):not(.ly-row):not(.area-signals):not(.heat-panel):not(.area-accounts):not(.masthead):not(.wl-area):not(.modal-backdrop) { max-width: 1880px; margin-inline: auto; }
 
   /* masthead */
   .masthead { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; padding: var(--space-2) 0 var(--space-4); }
@@ -1641,6 +1641,107 @@
   .sig-controls select, #sigSide button { min-height: 44px; font-size: 16px; }
   .sig-tk { min-height: 44px; min-width: 44px; }
 }
+
+/* ── Gauges (owner ruling U, 2026-12-26 and 2026-12-27) ────────────────────────────────────────────────────────────────
+   One big buy-or-short fuel gauge over a small gauge for every market reading, full width above the Strategies Chart
+   row with that row's inset. The finish is the one the owner picked, black and cream: a black face, cream marks, an
+   orange needle, a chrome rim, on a panel darker than the Strategies Chart's. GREEN AND RED HERE MEAN BUY AND SHORT,
+   by his own words ("towards green, it's for going long ... it goes red"): the panel's named exception to "gain and
+   loss colours are P&L only", in this scope alone and never as the only sign (S and B on the dial, the side and the
+   weight in words on every gauge, the number and the word under the big one). A gauge that weighs nothing has a grey
+   arc. No overscroll-behavior (the page-wide ban, S42); nothing here scrolls. */
+.gg-scope {
+  --gg-surface-1: #1B1D21; --gg-surface-2: #101114; --gg-surface-3: #0C0D0F;
+  --gg-line: #2E3138; --gg-ink: #F1EEE8; --gg-ink-2: #A9AFB8; --gg-accent: #FF8A3D;
+  --gg-cream: #F3E9CF; --gg-cream-2: #B9B09A;
+  --gg-g1: #A8E6BF; --gg-g2: #4CC97E; --gg-g3: #12A150;   /* buy, light to deep */
+  --gg-r1: #F5B5B5; --gg-r2: #EE6A6A; --gg-r3: #D92B2B;   /* short, light to deep */
+  --gg-flat: #3A3D44;                                     /* neutral, and every shade of a gauge that weighs 0 */
+  --gg-buy-bg: #143524; --gg-buy-ink: #7BE3A6; --gg-short-bg: #3B1717; --gg-short-ink: #FF9A9A; --gg-zero-bg: #23262B; --gg-zero-ink: #A9AFB8;
+  background: linear-gradient(180deg, var(--gg-surface-1), var(--gg-surface-2) 60%, var(--gg-surface-3));
+  color: var(--gg-ink); border-color: var(--gg-line);
+}
+.area-gauges { min-width: 0; margin-block: 0.5in 0; margin-inline: calc(0.5in - var(--space-4)); overflow: hidden; }
+.area-gauges[hidden] { display: none; }
+.gg-defs { position: absolute; }
+.gg-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--gg-line); }
+.gg-head .panel-title { color: var(--gg-ink); overflow: visible; }
+.gg-sub { font: 400 var(--font-sm)/1.4 var(--font-sans); color: var(--gg-ink-2); }
+.gg-head .stamp { margin-left: auto; color: var(--gg-ink-2); }
+.gg-top { display: grid; grid-template-columns: minmax(330px, 440px) minmax(0, 1fr); border-bottom: 1px solid var(--gg-line); }
+.gg-bigw { padding: 20px var(--space-4) 14px; text-align: center; border-right: 1px solid var(--gg-line); min-width: 0; }
+.gg-cap { margin-bottom: var(--space-2); font: 600 var(--font-xs)/1.3 var(--font-sans); letter-spacing: .16em; text-transform: uppercase; color: var(--gg-ink-2); }
+.gg-fan { display: block; margin: 0 auto; max-width: 100%; height: auto; }
+.gg-read { margin-top: 6px; font: 600 32px/1.2 var(--font-mono); color: var(--gg-ink); }
+.gg-read small { margin-left: 6px; font: 500 14px/1 var(--font-sans); color: var(--gg-ink-2); }
+.gg-chip { display: inline-flex; margin-top: 2px; padding: 4px 14px; border-radius: var(--radius-pill); font: 600 14px/1.4 var(--font-sans); }
+.gg-chip--buy, .gg-w--buy { background: var(--gg-buy-bg); color: var(--gg-buy-ink); }
+.gg-chip--short, .gg-w--short { background: var(--gg-short-bg); color: var(--gg-short-ink); }
+.gg-chip--flat, .gg-w--zero { background: var(--gg-zero-bg); color: var(--gg-zero-ink); }
+.gg-side { display: flex; flex-direction: column; justify-content: center; gap: 13px; padding: var(--space-4) 22px; min-width: 0; }
+.gg-sum, .gg-words, .gg-note { margin: 0; max-width: 760px; font: 400 var(--font-sm)/1.5 var(--font-sans); color: var(--gg-ink-2); }
+.gg-sum b, .gg-words b { font-weight: 600; color: var(--gg-ink); }
+.gg-stale b { color: var(--gg-accent); }
+.gg-note { font-size: var(--font-xs); }
+.gg-bars { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; max-width: 560px; font: 400 var(--font-sm)/1.4 var(--font-sans); }
+.gg-bar-k { color: var(--gg-ink-2); }
+.gg-bar-v { font: 600 var(--font-sm)/1.4 var(--font-mono); color: var(--gg-ink); }
+.gg-track { height: 8px; border-radius: var(--radius-pill); background: var(--gg-zero-bg); overflow: hidden; }
+.gg-fill { display: block; height: 100%; border-radius: var(--radius-pill); }
+.gg-fill--buy { background: var(--gg-g2); }
+.gg-fill--short { background: var(--gg-r2); }
+.gg-rec { display: flex; flex-wrap: wrap; gap: 10px 28px; }
+.gg-rec-k { display: block; font: 400 var(--font-2xs)/1.4 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--gg-ink-2); }
+.gg-rec-v { font: 600 var(--font-base)/1.4 var(--font-mono); color: var(--gg-ink); }
+.gg-row { display: grid; }
+.gg-row--1 { grid-template-columns: 4fr 3fr; }
+.gg-row--2 { grid-template-columns: 2fr 4fr 1fr; border-top: 1px solid var(--gg-line); }
+.gg-grp { min-width: 0; border-right: 1px solid var(--gg-line); }
+.gg-grp:last-child { border-right: 0; }
+.gg-grp-h { margin: 0; padding: 10px 14px 0; font: 600 var(--font-2xs)/1.4 var(--font-sans); letter-spacing: .1em; text-transform: uppercase; color: var(--gg-accent); }
+.gg-tiles { display: grid; grid-template-columns: repeat(var(--gg-n, 1), minmax(0, 1fr)); }
+.gg-tile { padding: 6px 4px 12px; text-align: center; min-width: 0; }
+.gg-name { margin: 0 0 4px; font: 600 12.5px/1.4 var(--font-sans); color: var(--gg-ink); }
+.gg-tile .gg-fan { width: clamp(136px, 62%, 190px); }
+.gg-val { margin-top: 3px; font: 600 var(--font-base)/1.4 var(--font-mono); color: var(--gg-ink); }
+.gg-unit { min-height: 28px; font: 400 var(--font-2xs)/1.25 var(--font-sans); color: var(--gg-ink-2); }
+.gg-w { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: var(--radius-pill); font: 600 var(--font-2xs)/1.5 var(--font-sans); }
+.gg-w--zero { font-weight: 500; }
+.gg-tile--shadow .gg-val { color: var(--gg-ink-2); }
+.gg-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 9px 18px 11px; border-top: 1px solid var(--gg-line); font: 400 var(--font-xs)/1.4 var(--font-sans); color: var(--gg-ink-2); }
+.gg-key { display: inline-block; width: 22px; height: 6px; margin-right: 6px; border-radius: var(--radius-pill); vertical-align: middle; }
+.gg-key--buy { background: linear-gradient(90deg, var(--gg-g1), var(--gg-g2), var(--gg-g3)); }
+.gg-key--short { background: linear-gradient(90deg, var(--gg-r3), var(--gg-r2), var(--gg-r1)); }
+.gg-key--zero { background: var(--gg-flat); }
+/* the dial itself */
+.gg-face { fill: url(#ggFace); stroke: url(#ggChrome); stroke-linejoin: round; }
+.gg-rim { fill: none; stroke: url(#ggChrome); stroke-linecap: round; }
+.gg-gloss { fill: url(#ggGloss); pointer-events: none; }
+.gg-band { fill: none; }
+.gg-z0 { stroke: var(--gg-r3); } .gg-z1 { stroke: var(--gg-r2); } .gg-z2 { stroke: var(--gg-r1); }
+.gg-zn { stroke: var(--gg-flat); }   /* neutral, and every shade of a gauge that weighs 0 */
+.gg-z4 { stroke: var(--gg-g1); } .gg-z5 { stroke: var(--gg-g2); } .gg-z6 { stroke: var(--gg-g3); }
+.gg-tick { stroke: var(--gg-cream); }
+.gg-tick--minor { stroke: var(--gg-cream-2); }
+.gg-t { font-family: var(--font-sans); font-weight: 500; text-anchor: middle; dominant-baseline: central; fill: var(--gg-cream); }
+.gg-t--zero, .gg-t--s, .gg-t--b { font-weight: 600; }
+.gg-t--s { fill: var(--gg-r2); }
+.gg-t--b { fill: var(--gg-g2); }
+.gg-t--face { fill: var(--gg-cream-2); letter-spacing: .22em; }
+.gg-t--over { paint-order: stroke; stroke: var(--gg-surface-2); stroke-width: 4px; stroke-linejoin: round; }   /* over the needle, so it never hides a number */
+.gg-needle { filter: url(#ggShadow); }
+.gg-needle polygon { fill: url(#ggNeedle); }
+@media (max-width: 860px) {
+  .gg-top { grid-template-columns: minmax(0, 1fr); }
+  .gg-bigw { border-right: 0; border-bottom: 1px solid var(--gg-line); }
+  .gg-row--1, .gg-row--2 { grid-template-columns: minmax(0, 1fr); }
+  .gg-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gg-grp { border-right: 0; border-top: 1px solid var(--gg-line); }
+  .gg-row--1 .gg-grp:first-child { border-top: 0; }
+  .gg-head .stamp { margin-left: 0; }
+  .gg-side { padding-inline: var(--space-4); }
+}
+@media (max-width: 640px) { .area-gauges { margin-inline: 0; } }
 
 /* ── The panel strip (dashboard review U3, owner 2026-12-09) ─────────────────────────────────────────────────────────
    One link per panel with a dot mirroring its lamp, at the top of <main> and sticky while the page scrolls. It scrolls

@@ -812,7 +812,7 @@ test('S87: the panel strip mirrors every lamp and jumps to its panel; live panel
   });
   expect(strip.first, 'the strip is the first thing in <main>').toBe(true);
   expect(strip.sticky).toBe('sticky');
-  expect(strip.links.map(l => l.key)).toEqual(['markets', 'news', 'ask', 'econ', 'layers', 'sim', 'signals', 'charts', 'watchlists', 'heatmap', 'accounts']);
+  expect(strip.links.map(l => l.key)).toEqual(['markets', 'news', 'ask', 'econ', 'gauges', 'layers', 'sim', 'signals', 'charts', 'watchlists', 'heatmap', 'accounts']);
   expect(strip.order, 'the links follow the page order').toBe(true);
   expect(strip.dotsAreNotLamps, 'its dots are not .lamp elements (S5 counts every lamp)').toBe(true);
   for (const [i, l] of strip.links.entries()) {

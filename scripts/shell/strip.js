@@ -5,10 +5,10 @@
 /* ── The panel strip (dashboard review U3, owner 2026-12-09 "Yes to all") ───────────────────────────────────────────
    A slim strip that stays at the top of the page while it scrolls: one link per panel, in page order, each with a dot
    mirroring that panel's own lamp. A click (or Enter) brings the panel up under the strip and puts focus on its title.
-   A panel that is hidden (the Strategies Chart, Simulated trades and Trading signals before their feeds answer) has
+   A panel that is hidden (Gauges, the Strategies Chart, Trades and Trading signals before their feeds answer) has
    no link. STALE and NO DATA say their word in the strip, so a stale panel shows from anywhere on the page; every
    other state is the dot alone, with the word, what it means and when the next refresh is due in the link's tooltip —
-   one wording for all eleven lamps (STRIP_MEANS). The strip only READS the lamps: a MutationObserver on each lamp and
+   one wording for all twelve lamps (STRIP_MEANS). The strip only READS the lamps: a MutationObserver on each lamp and
    on each panel's `hidden` repaints it, so no render path has to remember it. Its dots are NOT `.lamp` elements (S5
    counts every lamp on the page). The page's scroll-padding-top follows the strip's height (--strip-h), so anything
    scrolled into view — a jump, a focused control, the test runner's clicks — lands below it, not under it. */
@@ -18,6 +18,7 @@ const STRIP_PANELS = [
   ['news', 'News', '#newsLamp', 'newsTitle'],
   ['ask', 'Ask', '#askLamp', 'askTitle'],
   ['econ', 'Economy', '#econLamp', 'econTitle'],
+  ['gauges', 'Gauges', '#ggLamp', 'ggTitle'],
   ['layers', 'Strategies', '#layersLamp', 'layersTitle'],
   ['sim', 'Sim trades', '#simLamp', 'simTitle'],
   ['signals', 'Signals', '#sigLamp', 'sigTitle'],
@@ -57,7 +58,7 @@ function stripDue(key) {
     case 'news': case 'charts': case 'watchlists': return at(feedPollDueAt);
     case 'heatmap': return hmOpen ? at(feedPollDueAt) : 'Read when you open it.';
     case 'econ': return at(econState.dueAt);
-    case 'layers': case 'signals': return at(lyPollDueAt);
+    case 'gauges': case 'layers': case 'signals': return at(lyPollDueAt);
     case 'sim': return at(simDueAt);
     case 'ask': return 'Answers when asked.';
     case 'accounts': return 'Read when the desk is unlocked; the broker statement syncs twice a day.';

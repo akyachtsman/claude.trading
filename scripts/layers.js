@@ -36,6 +36,9 @@
    a fund whose call was sold at its line takes no new call for `wait` sessions (layersOptionsCheck). No score changed.
    v30 (2026-12-25, the owner's ask for alerts on his positions): `limits.watch` says how a held position is read
    against the limits (sim.js simLimitCheck, simLimitAccount; the Trades panel). No score changed.
+   v31 (2026-12-27, the owner's gauges, ruling U): LAYERS_GAUGES turns thirteen market readings into needles on one
+   scale and sums them into one big needle (layersGauges; LAYERS_GAUGES_RECORD is what the S&P 500 did at each shade);
+   the Gauges panel draws them. The weights and scales are code.TRADE's PROPOSAL, not ruled. No score changed.
 
    Plain functions, no DOM: scripts/panels/strategies.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -51,7 +54,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v30',                 /* the rules file version these numbers come from */
+  version: 'v31',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -1397,6 +1400,172 @@ function layersLimits(light, R = LAYERS_RULES, REC = LAYERS_LIMITS_RECORD) {
     rule: 'Never more than ' + pc(M.cap) + ' of the account invested across the three, and nothing borrowed. A new position that would pass it waits.',
     exit: null };
   return { drop: M.drop, state, index, options, stocks, account, all: [index, options, stocks, account], record: REC };
+}
+/* ── the gauges (owner ruling U, 2026-12-26 and 2026-12-27; rules v31; the rules file's section 4, "The gauges") ─────
+   Thirteen market readings, each turned into a NEEDLE on one scale: 0 straight up is neutral, +100 is all the way to
+   B (buy), −100 all the way to S (short). `scale` is a reading's own fixed table, [raw value, needle] pairs oldest
+   rule first by raw value; between two pairs the needle moves in a straight line and past the ends it stops. The big
+   needle is a weighted sum: the BUY side is the `buy` readings, each counted only while it leans buy (a needle above
+   0) and weighted by its share; the SHORT side is the `short` reading, counted only while it leans short; the big
+   needle is buy side minus short side. Every other reading is drawn and weighs 0. `zones` are the seven shades' edges
+   and `words` their names, deep red first.
+   RULED by the owner: the panel, the scale's direction and colours, a small gauge for every indicator and one big
+   weighted gauge. PROPOSED by code.TRADE and NOT ruled, each his to change by an edit to this table: the weights,
+   every `scale`, the zone edges and the zone words. A reading, never an order: nothing here sizes or places a trade. */
+const lyGgSym = half => Object.freeze([...half, [0, 0], ...half.slice().reverse().map(([x, n]) => [-x, -n])]);
+const LAYERS_GAUGES = Object.freeze({
+  status: 'proposed',
+  zones: Object.freeze([-100, -73, -47, -20, 20, 47, 73, 100]),
+  words: Object.freeze(['Short', 'Lean short', 'Caution', 'Neutral', 'Lean buy', 'Buy', 'Strong buy']),
+  buy: Object.freeze({ vix: 50, breadth: 25, fearGreed: 25 }),   /* shares of the buy side, in percent */
+  short: Object.freeze({ cross: 100 }),
+  sessions: 21,                                                  /* "one month" in the readings below */
+  year: 252,                                                     /* the 12-month return's sessions */
+  fgStaleDays: 7,                                                /* a Fear & Greed reading older than this, in calendar days before the scored close, is left out (the Strategies Chart's own test for STALE) */
+  groups: Object.freeze([['Mood', 4], ['Momentum', 3], ['Sentiment', 2], ['Macro', 4]]),   /* the list below, in order */
+  list: Object.freeze([
+    { k: 'vix', name: 'VIX', unit: 'fear index', scale: Object.freeze([[10, -100], [12, -73], [14, -47], [16, -20], [18, 0], [20, 20], [25, 47], [30, 73], [40, 100]]) },
+    { k: 'breadth', name: 'Breadth', unit: 'stocks above their 50-day', scale: Object.freeze([[5, 100], [15, 73], [25, 47], [45, 20], [55, 0], [65, -20], [75, -47], [85, -73], [95, -100]]) },
+    { k: 'fearGreed', name: 'Fear & Greed', unit: 'CNN index, 0 to 100', scale: Object.freeze([[5, 100], [15, 73], [25, 47], [45, 20], [50, 0], [60, -20], [75, -47], [85, -73], [95, -100]]) },
+    { k: 'stoch', name: 'Stochastic', unit: 'S&P 13-week %K', scale: Object.freeze([[0, 100], [10, 73], [20, 47], [30, 20], [50, 0], [70, -20], [80, -47], [90, -73], [100, -100]]) },
+    { k: 'spx200', name: 'S&P vs 200-day', unit: 'against its average', scale: Object.freeze([[-15, -100], [-9, -73], [-5, -47], [-2, -20], [0, 0], [3, 20], [7, 47], [11, 73], [15, 100]]) },
+    { k: 'cross', name: '50-day vs 200-day', unit: 'the two averages', scale: Object.freeze([[-8, -100], [-4, -73], [-2, -47], [-1, -20], [0, 0], [2, 20], [4, 47], [7, 73], [10, 100]]) },
+    { k: 'year', name: '12-month return', unit: 'S&P 500', scale: Object.freeze([[-30, -100], [-18, -73], [-10, -47], [-3, -20], [0, 0], [10, 20], [20, 47], [30, 73], [40, 100]]) },
+    { k: 'junk', name: 'Junk bonds', unit: 'vs Treasuries, 1 month', scale: lyGgSym([[-6, 100], [-4, 73], [-2.5, 47], [-1, 20]]) },
+    { k: 'cyclicals', name: 'Cyclicals', unit: 'vs staples, 1 month', scale: lyGgSym([[-12, 100], [-8, 73], [-5, 47], [-2, 20]]) },
+    { k: 'yield', name: '10-year yield', unit: 'change, 1 month', scale: lyGgSym([[-0.6, 100], [-0.4, 73], [-0.25, 47], [-0.1, 20]]) },
+    { k: 'dollar', name: 'Dollar', unit: 'change, 1 month', scale: lyGgSym([[-5, 100], [-3, 73], [-2, 47], [-1, 20]]) },
+    { k: 'oil', name: 'Oil', unit: 'change, 1 month', scale: lyGgSym([[-25, 100], [-15, 73], [-10, 47], [-5, 20]]) },
+    { k: 'world', name: 'World stocks', unit: 'ex-US, vs 200-day', scale: Object.freeze([[-15, -100], [-9, -73], [-5, -47], [-2, -20], [0, 0], [3, 20], [7, 47], [11, 73], [15, 100]]) },
+  ].map(Object.freeze)),
+});
+/* What the S&P 500 (SPY, bought at the next open, held 21 sessions) did on the days the big needle stood in each
+   shade: code.TRADE's measurement of 2026-12-26 on SPY's daily bars from `from` to `to` (8,314 days with an outcome;
+   breadth from 2018 and Fear & Greed from 2011, the buy side read on what existed, as layersGauges does). Deep red
+   first, as LAYERS_GAUGES.words. days / spells (runs of the shade more than 21 sessions apart: the honest count);
+   up = % of the days followed by a higher index, avg = the average move in %; `trade` = [winners %, average %,
+   stopped %] of a BUY with a 7% stop on the green and neutral shades and of a SHORT with a 5% stop on the red ones
+   (the owner's own limits); `since` = the same up and avg on 2010 to 2026 alone, with `sinceTrade` the short's
+   [winners %, average %] there on the red shades. `all` is every day. A re-measurement replaces this table whole,
+   with its date; no rule reads it and nothing here scores. */
+const LAYERS_GAUGES_RECORD = Object.freeze({
+  measured: '2026-12-26', from: '1993-01-29', to: '2026-12-24',
+  all: Object.freeze({ days: 8314, up: 65, avg: 0.9 }),
+  zones: Object.freeze([
+    { days: 61, spells: 6, up: 34, avg: -2.5, trade: [57, 1.8, 18], since: [45, -1.7], sinceTrade: [45, 0.9] },
+    { days: 319, spells: 17, up: 57, avg: -0.1, trade: [41, 0.1, 28], since: [76, 2.3], sinceTrade: [23, -2.0] },
+    { days: 450, spells: 28, up: 54, avg: -0.3, trade: [44, 0.2, 29], since: [68, 2.0], sinceTrade: [30, -1.7] },
+    { days: 5516, spells: 41, up: 66, avg: 0.8, trade: [65, 0.7, 10], since: [68, 0.9], sinceTrade: null },
+    { days: 1362, spells: 64, up: 65, avg: 1.1, trade: [63, 0.6, 17], since: [68, 1.3], sinceTrade: null },
+    { days: 452, spells: 44, up: 71, avg: 2.7, trade: [71, 2.6, 10], since: [73, 2.9], sinceTrade: null },
+    { days: 154, spells: 18, up: 73, avg: 3.6, trade: [58, 1.2, 31], since: [67, 3.9], sinceTrade: null },
+  ].map(Object.freeze)),
+  /* the honest sentence under each shade's numbers, deep red first */
+  notes: Object.freeze([
+    'The only shade where a short with a 5% stop paid, and it rests on few days in four years (2001, 2008, 2019, 2022); in 2019 the S&P 500 rose every time.',
+    'At this shade a short paid before 2010 (66%) and has lost since. Only the deepest red has a case for a short.',
+    'The S&P 500 rose less often here, but a short did not pay: it won before 2010 and has lost since. A caution, not a short.',
+    'No lean either way: the S&P 500 rose about as often as on any day.',
+    'A light lean: about the same as any day, no edge shown.',
+    'Held in both halves of the record. Fear deepens before it turns: buy in parts over several days.',
+    'Rose more often and further than on any day in both halves, but a 7% stop was hit on almost a third of these days. Fear deepens before it turns: buy in parts over several days.',
+  ]),
+});
+/* A reading on its scale: the needle, −100 to +100, unrounded; null when the reading is missing. */
+function layersGaugeNeedle(scale, raw) {
+  if (!Number.isFinite(raw)) return null;
+  if (raw <= scale[0][0]) return scale[0][1];
+  for (let i = 1; i < scale.length; i++) {
+    const [x0, n0] = scale[i - 1], [x1, n1] = scale[i];
+    if (raw <= x1) return n0 + (raw - x0) / (x1 - x0) * (n1 - n0);
+  }
+  return scale[scale.length - 1][1];
+}
+/* The shade a needle stands in, 0 (deep red) to 6 (deep green): a shade starts PAST its inner edge, so the middle
+   one holds both of its edges (−20 and +20 are neutral) and +47 is still the light green. */
+function layersGaugeZone(v, G = LAYERS_GAUGES) {
+  const z = G.zones;
+  return v > z[6] ? 6 : v > z[5] ? 5 : v > z[4] ? 4 : v >= z[3] ? 3 : v >= z[2] ? 2 : v >= z[1] ? 1 : 0;
+}
+/* The thirteen raw readings off the daily feed's input (the Strategies Chart's own; nothing new is fetched) and the
+   scored day's breadth. The S&P 500 is SPY on its ADJUSTED close, as in the measurement, and so are the two bond funds,
+   the two sector funds and the world fund. Two series are the feed's and not the measurement's, both on gauges that
+   weigh 0: oil is Brent (the measurement read WTI) and world stocks are ACWX (it read EFA). NaN where the feed lacks
+   the series or the history. A Fear & Greed reading that `layersGaugeStale` names is NaN too: an old reading is not
+   today's, and it carries a quarter of the buy side. */
+/* The readings too old to stand under the scored close's date: { k: the reading's own date }. Only Fear & Greed can
+   be: its history is a community file that can stop while the daily feed goes on (ruling H), and every other reading
+   is cut from series that end on the scored close. A reading with no date, or a feed with no close date, is not
+   called stale: nothing here is guessed. */
+function layersGaugeStale(input, G = LAYERS_GAUGES) {
+  const fg = (input && input.fearGreed) || [], at = fg.length ? fg[fg.length - 1].d : null;
+  const days = (Date.parse(input && input.asOf) - Date.parse(at)) / 86400000;
+  return days > G.fgStaleDays ? { fearGreed: at } : {};
+}
+function layersGaugeReadings(input, breadth, G = LAYERS_GAUGES) {
+  const m = (input && input.market) || {}, f = (input && input.funds) || {}, n = G.sessions;
+  const cl = s => (s && s.c) || null, adj = s => (s && (s.a || s.c)) || null;
+  const last = a => lyBack(a, 0), sma = (a, len) => lySmaAt(a, len, a ? a.length - 1 : -1);
+  const rel = (a, b) => lyPct(last(a) / last(b), lyBack(a, n) / lyBack(b, n));
+  const spy = adj(m.spy), fg = (input && input.fearGreed) || [];
+  const hasBars = m.spy && [m.spy.h, m.spy.l, m.spy.c].every(Array.isArray);
+  const wk = hasBars ? stochSeries(m.spy, WSTOCH).k : [];
+  return {
+    vix: last(cl(m.vix)),
+    breadth: lyNum(breadth),
+    fearGreed: lyNum(fg.length && !layersGaugeStale(input, G).fearGreed ? fg[fg.length - 1].v : NaN),
+    stoch: wk.length ? lyNum(wk[wk.length - 1]) : NaN,
+    spx200: lyPct(last(spy), sma(spy, 200)),
+    cross: lyPct(sma(spy, 50), sma(spy, 200)),
+    year: lyPct(last(spy), lyBack(spy, G.year)),
+    junk: rel(adj(m.hyg), adj(m.ief)),
+    cyclicals: rel(adj(f.XLY), adj(f.XLP)),
+    yield: last(cl(m.tnx)) - lyBack(cl(m.tnx), n),
+    dollar: lyPct(last(cl(m.dxy)), lyBack(cl(m.dxy), n)),
+    oil: lyPct(last(cl(m.brent)), lyBack(cl(m.brent), n)),
+    world: lyPct(last(adj(m.acwx)), sma(adj(m.acwx), 200)),
+  };
+}
+/* A reading as the tile prints it. */
+function layersGaugeText(k, raw) {
+  if (!Number.isFinite(raw)) return '—';
+  if (k === 'vix') return raw.toFixed(1);
+  if (k === 'breadth') return Math.round(raw) + '%';
+  if (k === 'fearGreed' || k === 'stoch') return String(Math.round(raw));
+  if (k === 'yield') return (raw >= 0 ? '+' : '−') + Math.abs(raw).toFixed(2);
+  return fmtPct(raw);
+}
+/* The whole panel's numbers: every small gauge ({ k, name, unit, raw, text, needle (whole points, null when the
+   reading is missing), side 'buy' | 'short' | null, weight (its share of its side, 0 when it weighs nothing) }), the
+   two sides, the big needle and its shade. The buy side is read on the buy readings that exist (their shares
+   re-based to 100) and `missing` names the ones that do not; with no buy reading at all, or without the short
+   side's reading, there is no big needle (`big` null): the panel says so and draws nothing in its place. `stale`
+   lists the missing readings that are missing because they are too old ([{ k, name, d: the reading's date }]). */
+function layersGauges(input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_RECORD) {
+  const raw = layersGaugeReadings(input, breadth, G), exact = {}, old = layersGaugeStale(input, G);
+  const list = G.list.map(d => {
+    const e = layersGaugeNeedle(d.scale, raw[d.k]);
+    exact[d.k] = e;
+    const side = d.k in G.buy ? 'buy' : d.k in G.short ? 'short' : null;
+    return { k: d.k, name: d.name, unit: d.unit, raw: Number.isFinite(raw[d.k]) ? raw[d.k] : null, text: layersGaugeText(d.k, raw[d.k]),
+      needle: e == null ? null : Math.round(e), side, weight: side === 'buy' ? G.buy[d.k] : side === 'short' ? G.short[d.k] : 0 };
+  });
+  const sideOf = (W, sign) => {
+    let w = 0, s = 0; const missing = [];
+    for (const k of Object.keys(W)) { if (exact[k] == null) { missing.push(k); continue; } w += W[k]; s += W[k] * Math.max(sign * exact[k], 0); }
+    return { v: w ? s / w : null, missing };
+  };
+  const b = sideOf(G.buy, 1), s = sideOf(G.short, -1);
+  const have = b.v != null && s.v != null && !s.missing.length;
+  /* the shade is read on the whole number the panel prints, so a needle shown at an edge stands on the edge's own rule */
+  const e = have ? Math.round(Math.max(-100, Math.min(100, b.v - s.v))) : null, zone = have ? layersGaugeZone(e, G) : null;
+  const names = ks => ks.map(k => G.list.find(d => d.k === k).name);
+  return { asOf: (input && input.asOf) || null, status: G.status, list,
+    buy: b.v == null ? null : Math.round(b.v), short: s.v == null ? null : Math.round(s.v),
+    big: e, zone, word: have ? G.words[zone] : null,
+    missing: names([...b.missing, ...s.missing]),
+    stale: Object.keys(old).map(k => ({ k, name: G.list.find(d => d.k === k).name, d: old[k] })),
+    record: have ? REC.zones[zone] : null, note: have ? REC.notes[zone] : null, all: REC.all, measured: REC.measured, from: REC.from, to: REC.to };
 }
 function lyHzWeights(h, R = LAYERS_RULES, haveOptions = false) {
   const w = R.horizons.layers[h];
