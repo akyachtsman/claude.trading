@@ -1692,7 +1692,15 @@
 .gg-why { margin: 0 auto 3px; max-width: 27ch; min-height: 2.5em; font: 400 10.5px/1.25 var(--font-sans); color: var(--gg-ink-2); }
 .gg-tile[data-lean="buy"] .gg-why, .gg-tile[data-lean="short"] .gg-why { color: var(--gg-ink); }
 .gg-dial { display: flex; align-items: center; justify-content: center; gap: 4px; }
-.gg-tile .gg-fan { flex: 0 1 72px; width: 72px; min-width: 60px; margin: 0; }   /* the dial gives way before a reading is cut off */
+.gg-open { display: block; margin: 0 auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: 10px; max-width: 100%; }
+.gg-open:focus-visible { outline: 2px solid var(--gg-accent); outline-offset: 2px; }
+.gg-open .gg-fan { width: 100%; }
+.gg-bigw .gg-open { width: 226px; }
+.gg-tile, .gg-bigw { cursor: pointer; }
+.gg-tile--shadow { cursor: default; }
+.gg-tile:hover .gg-name, .gg-bigw:hover .gg-cap { color: var(--gg-accent); }
+.gg-tile--shadow:hover .gg-name { color: inherit; }
+.gg-tile .gg-open, .gg-tile--shadow .gg-dial > .gg-fan { flex: 0 1 72px; width: 72px; min-width: 60px; margin: 0; }   /* the dial gives way before a reading is cut off */
 .gg-reading { flex: none; text-align: left; }
 .gg-val { font: 600 12.5px/1.3 var(--font-mono); color: var(--gg-ink); white-space: nowrap; }
 .gg-unit { margin-top: 2px; font: 400 var(--font-2xs)/1.25 var(--font-sans); color: var(--gg-ink-2); }
@@ -1720,6 +1728,25 @@
 .gg-key--buy { background: linear-gradient(90deg, var(--gg-g1), var(--gg-g2), var(--gg-g3)); }
 .gg-key--short { background: linear-gradient(90deg, var(--gg-r3), var(--gg-r2), var(--gg-r1)); }
 .gg-key--zero { background: var(--gg-flat); }
+/* a gauge's detail: numbered lines, what on the left and the figure on the right */
+.modal-panel.gg-detail { max-width: 760px; }
+.gg-detail .panel-title { color: var(--ly-ink); flex-shrink: 0; }
+.gg-detail .panel-body { display: flex; flex-direction: column; gap: var(--space-3); font: 400 var(--font-sm)/1.45 var(--font-sans); color: var(--ly-ink); }
+.gg-detail .panel-body > * { flex: 0 0 auto; }
+.gg-dh { margin: 0 0 2px; font: 600 var(--font-2xs)/1.3 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ly-accent); }
+.gg-dl { margin: 0; padding: 0 0 0 2.2em; }
+.gg-dli { padding: 4px 0; border-bottom: 1px solid var(--ly-border); }
+.gg-dli::marker { color: var(--ly-ink-2); font: 400 var(--font-xs)/1 var(--font-mono); }
+.gg-dli:last-child { border-bottom: 0; }
+.gg-dk { display: inline-block; width: 58%; vertical-align: top; color: var(--ly-ink-2); }
+.gg-dv { display: inline-block; width: 42%; vertical-align: top; text-align: right; font: 600 var(--font-sm)/1.45 var(--font-mono); color: var(--ly-ink); overflow-wrap: anywhere; }
+.gg-dli--key .gg-dk { color: var(--ly-ink); font-weight: 600; }
+.gg-dli--key .gg-dv { color: var(--ly-accent); }
+.gg-dli--words .gg-dk { width: 38%; }
+.gg-dli--words .gg-dv { width: 62%; font: 400 var(--font-sm)/1.45 var(--font-sans); }
+@media (max-width: 560px) {
+  .gg-dk, .gg-dv, .gg-dli--words .gg-dk, .gg-dli--words .gg-dv { display: block; width: auto; text-align: left; }
+}
 /* the dial itself */
 .gg-face { fill: url(#ggFace); stroke: url(#ggChrome); stroke-linejoin: round; }
 .gg-rim { fill: none; stroke: url(#ggChrome); stroke-linecap: round; }
@@ -1743,7 +1770,7 @@
   .gg-main { grid-template-columns: minmax(0, 1fr); }
   .gg-bigw { grid-template-columns: auto auto; justify-content: center; align-items: center; column-gap: 18px; border-right: 0; }
   .gg-bigw .gg-cap { grid-column: 1 / -1; }
-  .gg-bigw .gg-fan { grid-row: 2 / span 2; }
+  .gg-bigw .gg-open { grid-row: 2 / span 2; }
   .gg-bigw .gg-read { align-self: end; }
   .gg-bigw .gg-chip { align-self: start; justify-self: center; }
   .gg-side { grid-template-columns: minmax(0, 1fr); }
@@ -1752,7 +1779,7 @@
   .gg-head .stamp { margin-left: 0; }
 }
 @media (max-width: 480px) {
-  .gg-fan--big { width: 190px; }
+  .gg-bigw .gg-open { width: 190px; }
   .gg-bigw { column-gap: 12px; }
 }
 @media (max-width: 640px) { .area-gauges { margin-inline: 0; } }

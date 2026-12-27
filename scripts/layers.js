@@ -61,7 +61,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v32',                 /* the rules file version these numbers come from */
+  version: 'v33',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -1463,6 +1463,21 @@ const LAYERS_GAUGES_RECORD = Object.freeze({
     { days: 452, spells: 44, up: 71, avg: 2.7, trade: [71, 2.6, 10], since: [73, 2.9], sinceTrade: null },
     { days: 154, spells: 18, up: 73, avg: 3.6, trade: [58, 1.2, 31], since: [67, 3.9], sinceTrade: null },
   ].map(Object.freeze)),
+  /* Each gauge ON ITS OWN (measured 2026-12-27, the same days and the same next-open, 21-session outcome): the S&P 500
+     with the gauge's printed needle past +20 (its buy side) and past −20 (its short side), against any day the gauge
+     had a reading. Three spans each: the whole record, before 2010, 2010 on (null where the reading did not exist yet).
+     any = [rose %, average %]; a side = [days, spells, rose %, average %]. Cyclicals as the owner reads it. */
+  each: Object.freeze({
+    vix: { from: '1993-01-29', any: [[65, 0.9], [62, 0.7], [68, 1.1]], buy: [[3149, 46, 64, 1.2], [1946, 12, 59, 0.6], [1203, 35, 71, 2.2]], short: [[3355, 23, 67, 0.7], [1539, 4, 68, 0.9], [1816, 19, 66, 0.6]] },
+    breadth: { from: '2017-12-27', any: [[67, 1.1], null, [67, 1.1]], buy: [[574, 23, 69, 2.2], null, [574, 23, 69, 2.2]], short: [[894, 20, 65, 0.6], null, [894, 20, 65, 0.6]] },
+    fearGreed: { from: '2011-01-03', any: [[68, 1.1], null, [68, 1.1]], buy: [[1666, 38, 69, 1.5], null, [1666, 38, 69, 1.5]], short: [[1316, 40, 68, 1.0], null, [1316, 40, 68, 1.0]] },
+    stoch: { from: '1993-06-30', any: [[65, 0.9], [62, 0.7], [68, 1.1]], buy: [[933, 32, 64, 1.4], [617, 17, 58, 0.0], [316, 15, 77, 4.2]], short: [[5143, 40, 66, 0.9], [2246, 24, 65, 0.9], [2897, 17, 67, 0.8]] },
+    spx200: { from: '1993-11-11', any: [[65, 0.9], [62, 0.7], [68, 1.1]], buy: [[5452, 22, 68, 1.0], [2314, 12, 67, 1.1], [3138, 11, 69, 0.9]], short: [[1386, 23, 58, 0.7], [930, 11, 51, -0.6], [456, 12, 74, 3.4]] },
+    cross: { from: '1993-11-11', any: [[65, 0.9], [62, 0.7], [68, 1.1]], buy: [[5673, 20, 67, 1.0], [2376, 12, 65, 1.1], [3297, 9, 68, 0.9]], short: [[1611, 13, 57, 0.4], [1008, 5, 49, -0.7], [603, 8, 71, 2.1]] },
+    year: { from: '1994-01-27', any: [[65, 0.9], [62, 0.7], [68, 1.1]], buy: [[5107, 22, 67, 1.0], [2113, 10, 66, 1.1], [2994, 13, 68, 0.8]], short: [[1314, 7, 56, 0.3], [1013, 2, 52, -0.4], [301, 5, 69, 2.8]] },
+    junk: { from: '2007-05-10', any: [[66, 0.9], [53, -0.5], [68, 1.1]], buy: [[1277, 66, 62, 0.7], [298, 7, 47, -1.3], [979, 59, 67, 1.3]], short: [[1858, 59, 67, 0.9], [267, 8, 59, 0.6], [1591, 52, 68, 1.0]] },
+    cyclicals: { from: '1999-01-25', any: [[64, 0.8], [58, 0.2], [68, 1.1]], buy: [[2219, 84, 63, 0.6], [862, 29, 59, 0.5], [1357, 56, 66, 0.7]], short: [[1848, 86, 62, 0.9], [801, 33, 54, -0.1], [1047, 53, 68, 1.6]] },
+  }),
   /* the honest sentence under each shade's numbers, deep red first */
   notes: Object.freeze([
     'The only shade where a short with a 5% stop paid, and it rests on few days in four years (2001, 2008, 2019, 2022); in 2019 the S&P 500 rose every time.',
@@ -1525,6 +1540,121 @@ function layersGaugeReadings(input, breadth, G = LAYERS_GAUGES) {
     cyclicals: rel(adj(f.XLY), adj(f.XLP)),
   };
 }
+/* Where each reading comes from, as the detail list names it. */
+const LAYERS_GAUGE_SRC = Object.freeze({
+  vix: 'Yahoo Finance, ^VIX, daily close',
+  breadth: 'Counted by this dashboard from the daily closes of the S&P 500 stocks (Yahoo Finance)',
+  fearGreed: 'CNN Fear & Greed index, from the public history file github.com/whit3rabbit/fear-greed-data',
+  stoch: 'Yahoo Finance, SPY, daily high, low and close',
+  spx200: 'Yahoo Finance, SPY, adjusted daily close',
+  cross: 'Yahoo Finance, SPY, adjusted daily close',
+  year: 'Yahoo Finance, SPY, adjusted daily close',
+  junk: 'Yahoo Finance, HYG and IEF, adjusted daily closes',
+  cyclicals: 'Yahoo Finance, XLY and XLP, adjusted daily closes',
+});
+/* The numbers ONE gauge's reading is cut from, line by line (owner 2026-12-27: "details of where all the indicators
+   and the sources ... Line by line list"): each { k: what, d: its date or null, v: the figure as printed }, the last
+   one the reading itself (`reading: true`), the very figure layersGaugeReadings gives. */
+function layersGaugeInputs(k, input, breadth, G = LAYERS_GAUGES) {
+  const m = (input && input.market) || {}, f = (input && input.funds) || {}, n = G.sessions;
+  const raw = layersGaugeReadings(input, breadth, G)[k], asOf = (input && input.asOf) || null;
+  const arr = (s, adj) => (s && ((adj && s.a) || s.c)) || null;
+  const at = (s, back, adj) => { const a = arr(s, adj), i = a ? a.length - 1 - back : -1; return { v: lyAt(a, i), d: s && Array.isArray(s.t) && i >= 0 ? s.t[i] || null : null }; };
+  const row = (what, p, text) => ({ k: what, d: p.d || null, v: text == null ? lyF2(p.v) : text });
+  const avg = (s, len) => { const a = arr(s, true); return { v: lySmaAt(a, len, a ? a.length - 1 : -1), d: at(s, 0, true).d }; };
+  const reading = (what, d) => ({ k: what, d: d || null, v: layersGaugeText(k, raw), reading: true });
+  const pair = (A, a, B, b) => [row(A + ' adjusted close', at(a, 0, true)), row(A + ', ' + n + ' sessions earlier', at(a, n, true)),
+    row(B + ' adjusted close', at(b, 0, true)), row(B + ', ' + n + ' sessions earlier', at(b, n, true)),
+    reading(A + ' divided by ' + B + ', now against ' + n + ' sessions earlier')];
+  if (k === 'vix') return [reading('VIX close', at(m.vix, 0).d)];
+  if (k === 'breadth') return [reading('S&P 500 stocks above their own 50-day average', asOf)];
+  if (k === 'fearGreed') {
+    const fg = (input && input.fearGreed) || [], last = fg[fg.length - 1], old = layersGaugeStale(input, G).fearGreed;
+    if (!last) return [reading('CNN Fear & Greed index', null)];
+    return old ? [{ k: 'CNN Fear & Greed index, its last reading', d: last.d || null, v: String(Math.round(lyNum(last.v))) },
+      { k: 'More than ' + G.fgStaleDays + ' days before this close: left out', d: null, v: '—', reading: true }]
+      : [reading('CNN Fear & Greed index', last.d)];
+  }
+  if (k === 'stoch') {
+    const s = m.spy, ok = s && [s.h, s.l, s.c].every(Array.isArray) && s.c.length >= WSTOCH.k;
+    if (!ok) return [reading('SPY 13-week %K', null)];
+    const hi = Math.max(...s.h.slice(-WSTOCH.k)), lo = Math.min(...s.l.slice(-WSTOCH.k)), c = at(s, 0);
+    return [row('SPY close', c), { k: 'SPY highest high of the last ' + WSTOCH.k + ' sessions', d: null, v: lyF2(hi) }, { k: 'SPY lowest low of the last ' + WSTOCH.k + ' sessions', d: null, v: lyF2(lo) },
+      { k: 'Where the close stands in that range (0 the low, 100 the high)', d: null, v: hi === lo ? '50' : String(Math.round((c.v - lo) / (hi - lo) * 100)) },
+      reading('That figure averaged over ' + WSTOCH.kSmooth + ' sessions: the 13-week %K', c.d)];
+  }
+  if (k === 'spx200') return [row('SPY adjusted close', at(m.spy, 0, true)), row('SPY 200-day average', avg(m.spy, 200)), reading('The close against the average')];
+  if (k === 'cross') return [row('SPY 50-day average', avg(m.spy, 50)), row('SPY 200-day average', avg(m.spy, 200)), reading('The 50-day against the 200-day')];
+  if (k === 'year') return [row('SPY adjusted close', at(m.spy, 0, true)), row('SPY, ' + G.year + ' sessions earlier', at(m.spy, G.year, true)), reading('The change over 12 months')];
+  if (k === 'junk') return pair('HYG', m.hyg, 'IEF', m.ief);
+  if (k === 'cyclicals') return pair('XLY', f.XLY, 'XLP', f.XLP);
+  return [];
+}
+/* One side of one gauge's own record against any day, in a few words: where it stood ahead of (buy) or behind
+   (short) any day on BOTH the share of rising months and the average. */
+function layersGaugeEachWords(e, side) {
+  const better = i => { const a = e.any[i], x = e[side][i]; return !a || !x ? null : side === 'buy' ? x[2] > a[0] && x[3] > a[1] : x[2] < a[0] && x[3] < a[1]; };
+  const first = better(1), since = better(2), w = side === 'buy' ? 'ahead of' : 'behind';
+  if (first == null) return since ? 'Measured since ' + e.from.slice(0, 4) + ' only: ' + w + ' any day' : 'Measured since ' + e.from.slice(0, 4) + ' only: not ' + w + ' any day';
+  return first && since ? w.charAt(0).toUpperCase() + w.slice(1) + ' any day in both halves' : first ? w.charAt(0).toUpperCase() + w.slice(1) + ' any day before 2010 only' : since ? w.charAt(0).toUpperCase() + w.slice(1) + ' any day since 2010 only' : 'Not ' + w + ' any day in either half';
+}
+/* The whole detail of one gauge, or of the big needle (k 'big'), as sections of lines { k, v, d?, src? } for the
+   panel's dialog: every figure is this file's own, so the list can never say something the gauge does not read. */
+function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_RECORD) {
+  const g = layersGauges(input, breadth, G, REC), sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
+  const two = v => (Math.round(v * 100) / 100).toFixed(2), pct = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + '%';
+  const nameOf = key => G.list.find(d => d.k === key).name, days = n => n.toLocaleString('en-US');
+  const sources = keys => keys.map(key => ({ k: nameOf(key), v: LAYERS_GAUGE_SRC[key] }));
+  if (k === 'big') {
+    const sideRows = (W, parts, word) => Object.keys(W).map(key => {
+      const t = g.list.find(x => x.k === key), p = parts.find(x => x.k === key);
+      if (!p) return { k: t.name + ': no reading today, left out', v: '—' };
+      return { k: t.name + ': needle ' + sign(t.needle) + (p.lean >= 0.005 ? ', leans ' + word + ' by ' + two(p.lean) : ', not on the ' + word + ' side') + '; its share ' + Math.round(p.share) + '%', v: 'adds ' + two(p.adds) };
+    });
+    const zero = g.list.filter(t => !t.side).map(t => t.name), has = g.big != null, z = G.zones, r = g.record;
+    const sections = [
+      { h: 'The buy side', rows: [...sideRows(G.buy, g.parts.buy, 'buy'), { k: 'Buy side, the sum', v: g.buy == null ? '—' : two(g.parts.buyV), sum: true }] },
+      { h: 'The short side', rows: [...sideRows(G.short, g.parts.short, 'short'), { k: 'Short side, the sum', v: g.short == null ? '—' : two(g.parts.shortV), sum: true }] },
+      { h: 'The big needle', rows: has ? [{ k: 'Buy side ' + two(g.parts.buyV) + ' minus short side ' + two(g.parts.shortV) + ', rounded to a whole point', v: sign(g.big), sum: true },
+        { k: 'Its shade: ' + (g.zone === 3 ? 'from −20 to +20' : g.zone > 3 ? 'above ' + sign(z[g.zone]) + (g.zone < 6 ? ', up to ' + sign(z[g.zone + 1]) : '') : 'below ' + sign(z[g.zone + 1]) + (g.zone > 0 ? ', down to ' + sign(z[g.zone]) : '')), v: g.word }]
+        : [{ k: 'Cannot be read today' + (g.missing.length ? ': ' + g.missing.join(', ') + ' missing' : ''), v: '—' }] },
+    ];
+    if (has) sections.push({ h: 'Days in this shade, ' + REC.from.slice(0, 4) + ' to ' + REC.to.slice(0, 4), rows: [
+      { k: 'Days like this', v: days(r.days) + ' in ' + r.spells + ' spells' },
+      { k: 'The S&P 500 rose over the next 21 sessions', v: r.up + '% of the time (any day ' + REC.all.up + '%)' },
+      { k: 'Average over those 21 sessions', v: pct(r.avg) + ' (any day ' + pct(REC.all.avg) + ')' },
+      { k: 'Since 2010', v: 'rose ' + r.since[0] + '%, ' + pct(r.since[1]) },
+      { k: g.zone < 3 ? 'A short with a 5% stop' : 'A buy with a 7% stop', v: 'won ' + r.trade[0] + '%, ' + pct(r.trade[1]) + ' a trade, stop hit ' + r.trade[2] + '%' },
+      { k: 'What the record says', v: g.note, words: true }] });
+    sections.push({ h: 'Shown, not counted (weight 0)', rows: [{ k: zero.join(', '), v: 'adds 0' }] });
+    sections.push({ h: 'Sources', rows: sources([...Object.keys(G.buy), ...Object.keys(G.short)]), src: true });
+    return { k, name: 'Buy or short', asOf: g.asOf, sections };
+  }
+  const d = G.list.find(x => x.k === k), t = g.list.find(x => x.k === k), e = REC.each[k];
+  if (!d) return null;
+  const sc = d.scale, txt = v => layersGaugeText(k, v), raw = t.raw;
+  let where;
+  if (raw == null) where = { k: 'No reading today, so no needle', v: '—' };
+  else if (raw <= sc[0][0] || raw >= sc[sc.length - 1][0]) where = { k: 'At or past the end of its scale (' + txt(raw <= sc[0][0] ? sc[0][0] : sc[sc.length - 1][0]) + ')', v: 'needle ' + sign(t.needle) };
+  else { const i = sc.findIndex(p => raw <= p[0]); where = { k: 'On its scale ' + txt(sc[i - 1][0]) + ' stands at ' + sign(sc[i - 1][1]) + ' and ' + txt(sc[i][0]) + ' at ' + sign(sc[i][1]) + ', a straight line between', v: 'needle ' + sign(t.needle) }; }
+  const end = n => txt(sc.find(p => p[1] === n)[0]);
+  const part = t.side ? g.parts[t.side].find(p => p.k === k) : null;
+  const rec = side => { const x = e[side], lab = side === 'buy' ? 'Needle past +20 (its buy side)' : 'Needle past −20 (its short side)';
+    return [{ k: lab, v: days(x[0][0]) + ' days in ' + x[0][1] + ' spells: rose ' + x[0][2] + '%, ' + pct(x[0][3]) },
+      { k: '… before 2010, and since', v: (x[1] ? x[1][2] + '%, ' + pct(x[1][3]) : 'no reading yet') + ' · ' + x[2][2] + '%, ' + pct(x[2][3]) },
+      { k: '… against any day', v: layersGaugeEachWords(e, side), words: true }]; };
+  return { k, name: d.name, asOf: g.asOf, sections: [
+    { h: 'The reading', rows: layersGaugeInputs(k, input, breadth, G) },
+    { h: 'The needle', rows: [{ k: 'The whole scale: S at ' + end(-100) + ', 0 at ' + end(0) + ', B at ' + end(100), v: '−100 to +100' }, where,
+      { k: t.needle == null ? 'No lean without a reading' : t.needle > G.zones[4] ? 'Past +20, so it leans buy' : t.needle < G.zones[3] ? 'Past −20, so it leans short' : 'Between −20 and +20, so it has no lean', v: t.why || '—', words: true }] },
+    { h: 'In the big needle', rows: [t.side
+      ? { k: G[t.side][k] + '% of the ' + t.side + ' side' + (part && Math.round(part.share) !== G[t.side][k] ? ' (' + Math.round(part.share) + '% today: ' + g.missing.join(', ') + ' missing)' : '') + ', counted only while it leans ' + t.side, v: part ? 'adds ' + two(part.adds) + ' today' : 'left out today' }
+      : { k: 'Weight 0: shown, not counted', v: 'adds 0' }] },
+    { h: 'On its own, ' + e.from.slice(0, 4) + ' to ' + REC.to.slice(0, 4) + ': the S&P 500 over the next 21 sessions', rows: [
+      { k: 'Any day it had a reading', v: 'rose ' + e.any[0][0] + '%, ' + pct(e.any[0][1]) }, ...rec('buy'), ...rec('short')] },
+    { h: 'Source', rows: [{ k: d.name, v: LAYERS_GAUGE_SRC[k] }], src: true },
+  ] };
+}
 /* Why a small gauge leans the way it does, in a few words: the gauge's own phrase for the short side, for the buy
    side, or for neither while its printed needle stands inside the neutral shade (−20 to +20, the big gauge's own
    edges). The usual reasoning behind the lean, never a measured promise: no gauge held its lean alone (section 4). */
@@ -1556,9 +1686,11 @@ function layersGauges(input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_REC
       why: e == null ? null : layersGaugeWhy(d, Math.round(e), G) };
   });
   const sideOf = (W, sign) => {
-    let w = 0, s = 0; const missing = [];
-    for (const k of Object.keys(W)) { if (exact[k] == null) { missing.push(k); continue; } w += W[k]; s += W[k] * Math.max(sign * exact[k], 0); }
-    return { v: w ? s / w : null, missing };
+    let w = 0, s = 0; const missing = [], have = [];
+    for (const k of Object.keys(W)) { if (exact[k] == null) { missing.push(k); continue; } w += W[k]; s += W[k] * Math.max(sign * exact[k], 0); have.push(k); }
+    /* each counted gauge's part: its share of the readings that exist, the points it leans this way, and what it adds */
+    const parts = have.map(k => ({ k, share: W[k] / w * 100, lean: Math.max(sign * exact[k], 0), adds: W[k] * Math.max(sign * exact[k], 0) / w }));
+    return { v: w ? s / w : null, missing, parts };
   };
   const b = sideOf(G.buy, 1), s = sideOf(G.short, -1);
   const have = b.v != null && s.v != null && !s.missing.length;
@@ -1569,6 +1701,7 @@ function layersGauges(input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_REC
     buy: b.v == null ? null : Math.round(b.v), short: s.v == null ? null : Math.round(s.v),
     big: e, zone, word: have ? G.words[zone] : null,
     missing: names([...b.missing, ...s.missing]),
+    parts: { buy: b.parts, short: s.parts, buyV: b.v, shortV: s.v },   /* the sides as summed, before rounding */
     stale: Object.keys(old).map(k => ({ k, name: G.list.find(d => d.k === k).name, d: old[k] })),
     record: have ? REC.zones[zone] : null, note: have ? REC.notes[zone] : null, all: REC.all, measured: REC.measured, from: REC.from, to: REC.to };
 }

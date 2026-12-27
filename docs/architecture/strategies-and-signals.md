@@ -91,7 +91,10 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   shrink it"): `.gg-main` holds the big gauge beside `#ggRows` above 1180px and above it below; the groups flow side by side
   (`.gg-grp` flex, 140px a gauge), `#ggSide` is one strip under them, and S90 holds a height ceiling for each width. Each tile is
   name, `.gg-why` (the gauge's own phrase for the side its needle stands on, `layersGaugeWhy`), `.gg-dial` (dial, reading,
-  weight) and `.gg-unit` (the symbol).
+  weight) and `.gg-unit` (the symbol). Each dial is a `button.gg-open` (rules v33, owner 2026-12-27: "when I click on the gauge,
+  I need details ... Line by line list"): `openGaugeDetail` fills `#ggDetailBackdrop` from `layersGaugeDetail` (pure, in
+  `scripts/layers.js`: readings with dates, the needle's sum, its share, `LAYERS_GAUGES_RECORD.each`, `LAYERS_GAUGE_SRC`) through
+  `openModal`; a click anywhere on a tile or on the big gauge presses its button, and a new close redraws an open list.
 - **Evidence cards on hover (owner 2026-12-08: the readings behind a rating "as a hover over to support the rating in each of the
   pertinent display boxes" → "proceed")** — the ONE card `#layersTip` (now in its own `.ly-scope` wrapper after `.ly-row`, outside the
   Strategies Chart's section, which stays hidden in live until its feed answers) serves the Strategies Chart (tiles, cells, ledger boxes,

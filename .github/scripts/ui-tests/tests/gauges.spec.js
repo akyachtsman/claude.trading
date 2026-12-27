@@ -187,5 +187,65 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await page.evaluate(() => ggSetInput(buildDemoLayersInput(new Date()), 50));
   await expect(page.locator('#ggSide .gg-stale')).toHaveCount(0);
   await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-unit')).toHaveText('CNN index, 0 to 100');
+
+  // 8. A click on a gauge opens its detail, line by line (the owner, 2026-12-27: "when I click on the gauge, I need
+  //    details of where all the indicators and the sources you're getting to actually come up with your conclusion.
+  //    Line by line list."): the readings with their dates, the needle's sum, its weight, its own record, its source.
+  const back = page.locator('#ggDetailBackdrop'), lines = page.locator('#ggDetailBody .gg-dli');
+  await expect(back).toBeHidden();
+  const cyc = page.locator('.gg-tile[data-k="cyclicals"]');
+  await expect(cyc.locator('button.gg-open')).toHaveAttribute('aria-label', 'Cyclicals: show its readings and sources, line by line');
+  await cyc.locator('button.gg-open').click();
+  await expect(back).toBeVisible();
+  await expect(page.locator('#ggDetailTitle')).toHaveText('Cyclicals');
+  await expect(page.locator('#ggDetailSub')).toContainText('how this gauge is read · close of ');
+  const wantCyc = await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); return layersGaugeDetail('cyclicals', input, layersScore(input).breadth); });
+  expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(wantCyc.sections.map(x => x.h));
+  expect(await lines.locator('.gg-dv').allTextContents(), 'every figure is the rule\'s own').toEqual(wantCyc.sections.flatMap(x => x.rows.map(r => r.v)));
+  expect(await lines.count()).toBe(17);
+  /* numbered straight through, 1 to 17, across the sections */
+  expect(await page.locator('#ggDetailBody .gg-dl').evaluateAll(l => l.map(o => o.start))).toEqual([1, 6, 9, 10, 17]);
+  /* the reading's last line is the tile's own figure, with the dates of the closes it is cut from */
+  await expect(lines.nth(4).locator('.gg-dv')).toHaveText(await cyc.locator('.gg-val').textContent());
+  await expect(lines.nth(0).locator('.gg-dk')).toHaveText(/^XLY adjusted close, [A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+  await expect(lines.nth(16).locator('.gg-dv')).toHaveText('Yahoo Finance, XLY and XLP, adjusted daily closes');
+  /* the list fits the screen and scrolls inside itself */
+  expect(await page.evaluate(() => { const p = document.getElementById('ggDetailPanel').getBoundingClientRect();
+    return [document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, p.left >= 0, p.right <= innerWidth + 0.5, p.bottom <= innerHeight + 0.5,
+      [...document.querySelectorAll('#ggDetailBody .gg-dk, #ggDetailBody .gg-dv')].every(e => e.scrollWidth <= e.clientWidth + 1)]; })).toEqual([true, true, true, true, true]);
+  /* Escape closes it and the dial has the focus back */
+  await page.keyboard.press('Escape');
+  await expect(back).toBeHidden();
+  expect(await page.evaluate(() => document.activeElement && document.activeElement.dataset.open)).toBe('cyclicals');
+  /* the keyboard opens it too, and so does a click on the gauge's name */
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#ggDetailTitle')).toHaveText('Cyclicals');
+  await page.locator('#ggDetailClose').click();
+  await expect(back).toBeHidden();
+  await page.locator('.gg-tile[data-k="vix"] .gg-name').click();
+  await expect(page.locator('#ggDetailTitle')).toHaveText('VIX');
+  await expect(lines.first().locator('.gg-dk')).toContainText('VIX close, ');
+  await page.keyboard.press('Escape');
+  /* the big gauge: its lines add up to the number on its face */
+  await page.locator('#ggBig button.gg-open').click();
+  await expect(page.locator('#ggDetailTitle')).toHaveText('Buy or short');
+  const bigWant = await page.evaluate(() => ({ buy: (Math.round(ggData.parts.buyV * 100) / 100).toFixed(2), short: (Math.round(ggData.parts.shortV * 100) / 100).toFixed(2), read: document.getElementById('ggRead').firstChild.textContent, word: ggData.word }));
+  await expect(page.locator('#ggDetailBody .gg-dli--key .gg-dk').nth(2)).toHaveText('Buy side ' + bigWant.buy + ' minus short side ' + bigWant.short + ', rounded to a whole point');
+  await expect(page.locator('#ggDetailBody .gg-dli--key .gg-dv').nth(2)).toHaveText(bigWant.read);
+  expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(['The buy side', 'The short side', 'The big needle', 'Days in this shade, 1993 to 2026', 'Shown, not counted (weight 0)', 'Sources']);
+  const adds = await page.locator('#ggDetailBody .gg-dsec').first().locator('.gg-dv').allTextContents();
+  expect(Math.abs(adds.filter(t => /^adds /.test(t)).reduce((n, t) => n + Number(t.slice(5)), 0) - Number(bigWant.buy)), 'the buy lines add up').toBeLessThanOrEqual(0.02);
+  /* a new close arriving with the list open redraws it */
+  await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); delete input.market.vix; ggSetInput(input, 50); });
+  await expect(lines.first().locator('.gg-dk')).toHaveText('VIX: no reading today, left out');
+  /* ...and the way back is the NEW dial (the redraw replaced every button): Escape returns the focus to it */
+  expect(await page.evaluate(() => document.getElementById('ggDetailBackdrop').contains(document.activeElement)), 'the focus stays in the list').toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(back).toBeHidden();
+  expect(await page.evaluate(() => { const a = document.activeElement; return [a.dataset.open, a.isConnected, a === document.querySelector('#ggBig .gg-open')]; })).toEqual(['big', true, true]);
+  /* the options tile has no reading to list: a click on it opens nothing */
+  await page.locator('.gg-tile--shadow').click();
+  await expect(back).toBeHidden();
+  await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('Click a gauge for its readings and sources, line by line.');
   expect(errs, 'no page errors').toEqual([]);
 });
