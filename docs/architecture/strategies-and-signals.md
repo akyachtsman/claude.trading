@@ -87,7 +87,11 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   Chart's lamp and stamp (called by `lyPaintLiveLamp`), `renderGauges` rebuilds the panel, `ggFan` builds one dial as SVG with
   `svgEl` (text by `textContent`; the gradients and the needle's shadow are the static `<defs>` in `.gg-defs`). The finish is the
   owner's pick, black and cream; its inks are `--gg-*` in `.gg-scope`. The strip links to it (`gauges`). Tested by
-  `tools/unit/gauges.test.mjs` and S90 (S83 for its live feed).
+  `tools/unit/gauges.test.mjs` and S90 (S83 for its live feed). Compact since rules v32 (owner 2026-12-27, "way too big. Let's
+  shrink it"): `.gg-main` holds the big gauge beside `#ggRows` above 1180px and above it below; the groups flow side by side
+  (`.gg-grp` flex, 140px a gauge), `#ggSide` is one strip under them, and S90 holds a height ceiling for each width. Each tile is
+  name, `.gg-why` (the gauge's own phrase for the side its needle stands on, `layersGaugeWhy`), `.gg-dial` (dial, reading,
+  weight) and `.gg-unit` (the symbol).
 - **Evidence cards on hover (owner 2026-12-08: the readings behind a rating "as a hover over to support the rating in each of the
   pertinent display boxes" → "proceed")** — the ONE card `#layersTip` (now in its own `.ly-scope` wrapper after `.ly-row`, outside the
   Strategies Chart's section, which stays hidden in live until its feed answers) serves the Strategies Chart (tiles, cells, ledger boxes,

@@ -22,7 +22,7 @@ const inputOf = ({ vix, fg, was = 100, now = 100, fgAt = '2026-12-24' }) => {
 
 test('the gauge tables: thirteen gauges in four groups, every scale from one end to the other through 0, buy shares of 100, frozen', () => {
   const d = load(), G = d.LAYERS_GAUGES;
-  assert.equal(d.LAYERS_RULES.version, 'v31');
+  assert.equal(d.LAYERS_RULES.version, 'v32');
   assert.equal(G.status, 'proposed', 'the weights are a proposal until the owner rules on them');
   assert.ok(Object.isFrozen(G) && Object.isFrozen(G.list) && Object.isFrozen(G.buy) && Object.isFrozen(G.zones));
   assert.deepEqual(J_(G.list.map(x => x.k)), ['vix', 'breadth', 'fearGreed', 'stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals', 'yield', 'dollar', 'oil', 'world']);
@@ -121,6 +121,33 @@ test('a missing reading: the buy side is read on the others; without the short s
   const e = d.layersGauges({}, NaN);
   assert.equal(e.big, null); assert.equal(e.list.length, 13);
   assert.ok(e.list.every(g => g.needle === null && g.text === '—'));
+});
+
+test('every gauge says why it leans: the short phrase below the neutral shade, the buy phrase above it, a third inside it', () => {
+  const d = load(), G = d.LAYERS_GAUGES;
+  for (const g of G.list) {
+    assert.ok(Object.isFrozen(g.why), g.k);
+    const all = [g.why.short, g.why.flat, g.why.buy];
+    assert.equal(new Set(all).size, 3, g.k + ': three different phrases');
+    for (const w of all) assert.ok(typeof w === 'string' && w.length >= 12 && w.length <= 50 && /\.$/.test(w), g.k + ': a brief sentence (' + w + ')');
+    /* the edges are the big gauge's own neutral shade: ±20 is still neutral */
+    assert.deepEqual([-100, -21, -20, 0, 20, 21, 100].map(n => d.layersGaugeWhy(g, n)), [g.why.short, g.why.short, g.why.flat, g.why.flat, g.why.flat, g.why.buy, g.why.buy], g.k);
+    assert.ok(g.unit.length <= 24, g.k + ': the line under the dial stays one line (' + g.unit + ')');
+  }
+  /* the owner's own example: a weak dollar helps stocks, a strong one leans short */
+  const dollar = G.list.find(x => x.k === 'dollar');
+  assert.match(dollar.why.buy, /weaker dollar/); assert.match(dollar.why.short, /stronger dollar/);
+  assert.ok(d.layersGaugeNeedle(dollar.scale, -3) > 20 && d.layersGaugeNeedle(dollar.scale, 3) < -20, 'a falling dollar leans buy, a rising one short');
+  /* each phrase stands on the side its scale leans: the buy phrase where the raw reading sends the needle right */
+  const hi = { vix: 'high', breadth: 'Few', fearGreed: 'fearful', stoch: 'oversold', spx200: 'above', cross: 'above', year: 'Up', junk: 'lag', cyclicals: 'lag', yield: 'Falling', dollar: 'weaker', oil: 'Cheaper', world: 'above' };
+  for (const g of G.list) assert.ok(g.why.buy.includes(hi[g.k]), g.k + ': ' + g.why.buy);
+  /* the symbols are named where a reading is a fund's */
+  assert.deepEqual(J_(['stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals', 'world'].map(k => G.list.find(x => x.k === k).unit)),
+    ['SPY, 13-week %K', 'SPY vs its 200-day', 'SPY, the two averages', 'SPY over 12 months', 'HYG vs IEF, 1 month', 'XLY vs XLP, 1 month', 'ACWX vs its 200-day']);
+  /* on a tile: the phrase of the side the printed needle stands on, and none without a reading */
+  const a = d.layersGauges(inputOf({ vix: 30, fg: 50, now: 100 }), 55), by = Object.fromEntries(a.list.map(x => [x.k, x]));
+  assert.deepEqual([by.vix.why, by.breadth.why, by.fearGreed.why, by.oil.why], ['Fear is high: sellers may be nearly done.', 'About half of stocks hold their 50-day.', 'The crowd is neither fearful nor greedy.', null]);
+  assert.equal(d.layersGauges(inputOf({ vix: 12, fg: 90 }), 90).list[0].why, 'Fear is low: the market is complacent.');
 });
 
 test('a Fear & Greed reading more than seven days older than the close is left out, named with its date, and never moves the needle', () => {

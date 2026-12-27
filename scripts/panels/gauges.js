@@ -20,10 +20,10 @@ const ggRad = d => d * Math.PI / 180;
 const ggF = n => (Math.round(n * 10) / 10).toString();
 const ggSign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
 const GG_SIDE = 60, GG_SWEEP = 50;   /* the fan's sides stand 60° off straight up; the scale runs 50° either way */
-const GG_BIG = 400, GG_SMALL = 136;   /* drawn widths in px; the SVG scales down with its box */
+const GG_BIG = 400, GG_SMALL = 136;   /* the dials' own drawing widths; the stylesheet sets how wide each is shown */
 /* The 14th tile: the options market's calls against puts has no measured record yet (the options lean runs in shadow,
    ruling M), so it is named, drawn without a needle and weighs nothing. */
-const GG_SHADOW = Object.freeze({ name: 'Calls vs puts', text: 'in shadow', unit: 'no record yet' });
+const GG_SHADOW = Object.freeze({ name: 'Calls vs puts', text: 'shadow', unit: 'no record yet', why: 'The options lean is not counted yet.' });
 const GG_SHADOW_GROUP = 'Options market';
 let ggUid = 0;
 
@@ -63,8 +63,8 @@ function ggFan(S, v, kind, label) {
     add('line', { x1: ggF(x1), y1: ggF(y1), x2: ggF(x2), y2: ggF(y2), class: k === 1 ? 'gg-tick gg-tick--minor' : 'gg-tick', 'stroke-width': w });
   }
   const text = (r, at, str, cls, size) => { const [tx, ty] = pt(r, at); add('text', { x: ggF(tx), y: ggF(ty), class: 'gg-t ' + cls, 'font-size': size }, str); };
-  text(rt - lM - (big ? 17 : 10), -GG_SWEEP, 'S', 'gg-t--s', big ? 28 : 13);
-  text(rt - lM - (big ? 17 : 10), GG_SWEEP, 'B', 'gg-t--b', big ? 28 : 13);
+  text(rt - lM - (big ? 17 : 10), -GG_SWEEP, 'S', 'gg-t--s', big ? 28 : 16);
+  text(rt - lM - (big ? 17 : 10), GG_SWEEP, 'B', 'gg-t--b', big ? 28 : 16);
   add('path', { d: shape, class: 'gg-gloss' });
   if (v != null) {
     const nw = big ? 4.2 : 2.3, tip = cy - (rt - 1);
@@ -89,9 +89,16 @@ function ggScaleWords(d) {
   return 'S at ' + at(-100) + ', 0 at ' + at(0) + ', B at ' + at(100);
 }
 function ggWeightChip(g) {
-  if (g.side === 'buy') return el('span', 'gg-w gg-w--buy', 'buy side ' + g.weight + '%');
-  if (g.side === 'short') return el('span', 'gg-w gg-w--short', 'short side ' + g.weight + '%');
+  if (g.side === 'buy') return el('span', 'gg-w gg-w--buy', 'buy ' + g.weight + '%');
+  if (g.side === 'short') return el('span', 'gg-w gg-w--short', 'short ' + g.weight + '%');
   return el('span', 'gg-w gg-w--zero', 'weight 0');
+}
+/* A small dial with its reading and its weight beside it: the tile's one row that is not words. */
+function ggDial(fan, text, chip) {
+  const row = el('div', 'gg-dial'), read = el('div', 'gg-reading');
+  read.append(el('div', 'gg-val', text), chip);
+  row.append(fan, read);
+  return row;
 }
 function ggTile(g) {
   const d = LAYERS_GAUGES.list.find(x => x.k === g.k), box = el('div', 'gg-tile');
@@ -100,16 +107,19 @@ function ggTile(g) {
   box.dataset.k = g.k;
   box.dataset.needle = g.needle == null ? '' : String(g.needle);
   box.title = g.name + ': ' + ggScaleWords(d) + '.';
-  box.append(el('h4', 'gg-name', g.name), ggFan(GG_SMALL, g.needle, g.side || 'none', g.name + ': ' + g.text + ', ' + lean),
-    el('div', 'gg-val', g.needle == null ? 'not available' : g.text), el('div', 'gg-unit', old ? 'stale: last reading ' + lyDay(old.d) : g.unit), ggWeightChip(g));
+  box.dataset.lean = g.needle == null ? '' : g.why === d.why.buy ? 'buy' : g.why === d.why.short ? 'short' : 'flat';
+  box.append(el('h4', 'gg-name', g.name), el('p', 'gg-why', g.why || 'No reading today.'),
+    ggDial(ggFan(GG_SMALL, g.needle, g.side || 'none', g.name + ': ' + g.text + ', ' + lean + (g.why ? '. ' + g.why : '')), g.needle == null ? 'not available' : g.text, ggWeightChip(g)),
+    el('div', 'gg-unit', old ? 'stale: last reading ' + lyDay(old.d) : g.unit));
   return box;
 }
 function ggShadowTile() {
   const box = el('div', 'gg-tile gg-tile--shadow');
   box.dataset.k = 'options';
   box.title = GG_SHADOW.name + ': read by the options feed, with no measured record yet, so it has no needle and no weight.';
-  box.append(el('h4', 'gg-name', GG_SHADOW.name), ggFan(GG_SMALL, null, 'none', GG_SHADOW.name + ': in shadow, no needle'),
-    el('div', 'gg-val', GG_SHADOW.text), el('div', 'gg-unit', GG_SHADOW.unit), el('span', 'gg-w gg-w--zero', 'weight 0'));
+  box.append(el('h4', 'gg-name', GG_SHADOW.name), el('p', 'gg-why', GG_SHADOW.why),
+    ggDial(ggFan(GG_SMALL, null, 'none', GG_SHADOW.name + ': in shadow, no needle'), GG_SHADOW.text, el('span', 'gg-w gg-w--zero', 'weight 0')),
+    el('div', 'gg-unit', GG_SHADOW.unit));
   return box;
 }
 const ggPct = v => fmtPct(v).replace(/\.(\d)\d%$/, '.$1%');   /* the record's own one decimal */
@@ -151,26 +161,26 @@ function renderGauges() {
   big.dataset.big = has ? String(d.big) : '';
   big.dataset.zone = has ? String(d.zone) : '';
 
-  const sum = el('p', 'gg-sum');
+  /* under the gauges, one strip: the sum in words and bars, the shade's record, what the record says */
+  const sum = el('p', 'gg-sum'), how = el('div', 'gg-how'), says = el('div', 'gg-says');
   if (has) {
-    sum.append('The big needle is the weighted sum of the small gauges: ', el('b', '', 'buy side ' + d.buy), ' minus ', el('b', '', 'short side ' + d.short),
-      '. The scale is points, not a percent chance: 0 is neutral, B is 100 to the buy side, S is 100 to the short side.');
+    sum.append('The big needle is ', el('b', '', 'buy side ' + d.buy), ' minus ', el('b', '', 'short side ' + d.short), ', in points, not a percent chance: S is −100, B is +100.');
   } else {
     sum.textContent = 'The big needle cannot be read today: ' + (d.missing.length ? d.missing.join(', ') + (d.missing.length > 1 ? ' are' : ' is') + ' not available.' : 'its readings are not available.');
   }
   const bars = el('div', 'gg-bars');
   bars.append(...ggBar('Buy side', d.buy, 'gg-fill--buy'), ...ggBar('Short side', d.short, 'gg-fill--short'));
-  side.replaceChildren(sum, bars);
+  how.append(sum, bars);
   if (has) {
     const r = d.record, words = el('p', 'gg-words');
     words.append(el('b', '', r.days.toLocaleString('en-US') + ' days like this in ' + r.spells + ' spells since 1993.'), ' ' + d.note);
-    side.append(ggRecord(d), words);
-    if (d.missing.length) side.append(el('p', 'gg-words', d.missing.join(', ') + (d.missing.length > 1 ? ' are' : ' is') + ' not available today: the buy side is read on the others.'));
+    says.append(words);
+    if (d.missing.length) says.append(el('p', 'gg-words', d.missing.join(', ') + (d.missing.length > 1 ? ' are' : ' is') + ' not available today: the buy side is read on the others.'));
   }
-  side.append(...ggStaleWords(d));
-  side.append(el('p', 'gg-note', 'The weights are a first proposal and yours to change. A reading of the record since 1993, never an order: it places no trade.'));
+  says.append(...ggStaleWords(d));
+  side.replaceChildren(how, ...(has ? [ggRecord(d)] : []), ...(says.childNodes.length ? [says] : []));
 
-  /* the small gauges, in the rules' own groups: Mood and Momentum on the first row, the rest and the shadow tile below */
+  /* the small gauges, in the rules' own groups; the groups flow side by side as far as the panel is wide */
   const groups = [];
   let at = 0;
   for (const [name, n] of LAYERS_GAUGES.groups) { groups.push([name, d.list.slice(at, at + n).map(ggTile)]); at += n; }
