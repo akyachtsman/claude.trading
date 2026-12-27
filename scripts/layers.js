@@ -41,7 +41,11 @@
    the Gauges panel draws them. The weights and scales are code.TRADE's PROPOSAL, not ruled. No score changed.
    v32 (2026-12-27, the owner's "a little brief phrase ... For what reason are you tilting towards the left or the right?"):
    every gauge in LAYERS_GAUGES carries a `why` for each side and its unit names its symbol (SPY, HYG, ACWX ...);
-   layersGauges gives each tile the phrase for the side its needle stands on. No number changed.
+   layersGauges gives each tile the phrase for the side its needle stands on. Same day, his rulings on which gauges
+   belong: the Macro group is gone (10-year yield, dollar, oil, world stocks: "If it's not affecting me, it has to be
+   somewhere else, like the economy panel"), so the panel has nine gauges; and Cyclicals leans his way (cyclicals
+   leading staples is the buy side, "money moving into the cyclicals ... would be a buy"; it was drawn contrarian).
+   Both weigh 0: the big needle, its shades and its record are unchanged.
 
    Plain functions, no DOM: scripts/panels/strategies.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -1425,7 +1429,7 @@ const LAYERS_GAUGES = Object.freeze({
   sessions: 21,                                                  /* "one month" in the readings below */
   year: 252,                                                     /* the 12-month return's sessions */
   fgStaleDays: 7,                                                /* a Fear & Greed reading older than this, in calendar days before the scored close, is left out (the Strategies Chart's own test for STALE) */
-  groups: Object.freeze([['Mood', 4], ['Momentum', 3], ['Sentiment', 2], ['Macro', 4]]),   /* the list below, in order */
+  groups: Object.freeze([['Mood', 4], ['Momentum', 3], ['Sentiment', 2]]),   /* the list below, in order */
   list: Object.freeze([
     { k: 'vix', name: 'VIX', unit: 'VIX index', why: Object.freeze({ short: 'Fear is low: the market is complacent.', flat: 'Fear is ordinary.', buy: 'Fear is high: sellers may be nearly done.' }), scale: Object.freeze([[10, -100], [12, -73], [14, -47], [16, -20], [18, 0], [20, 20], [25, 47], [30, 73], [40, 100]]) },
     { k: 'breadth', name: 'Breadth', unit: 'S&P stocks above 50-day', why: Object.freeze({ short: 'Most stocks hold their 50-day: stretched.', flat: 'About half of stocks hold their 50-day.', buy: 'Few stocks hold their 50-day: washed out.' }), scale: Object.freeze([[5, 100], [15, 73], [25, 47], [45, 20], [55, 0], [65, -20], [75, -47], [85, -73], [95, -100]]) },
@@ -1435,11 +1439,7 @@ const LAYERS_GAUGES = Object.freeze({
     { k: 'cross', name: '50-day vs 200-day', unit: 'SPY, the two averages', why: Object.freeze({ short: 'The 50-day is below the 200-day: downtrend.', flat: 'The two averages are close together.', buy: 'The 50-day is above the 200-day: uptrend.' }), scale: Object.freeze([[-8, -100], [-4, -73], [-2, -47], [-1, -20], [0, 0], [2, 20], [4, 47], [7, 73], [10, 100]]) },
     { k: 'year', name: '12-month return', unit: 'SPY over 12 months', why: Object.freeze({ short: 'Down over 12 months: weakness tends to last.', flat: 'An ordinary 12 months: no lean.', buy: 'Up over 12 months: strength tends to last.' }), scale: Object.freeze([[-30, -100], [-18, -73], [-10, -47], [-3, -20], [0, 0], [10, 20], [20, 47], [30, 73], [40, 100]]) },
     { k: 'junk', name: 'Junk bonds', unit: 'HYG vs IEF, 1 month', why: Object.freeze({ short: 'Credit is complacent: junk bonds beat Treasuries.', flat: 'Junk bonds and Treasuries moved together.', buy: 'Credit is fearful: junk bonds lag Treasuries.' }), scale: lyGgSym([[-6, 100], [-4, 73], [-2.5, 47], [-1, 20]]) },
-    { k: 'cyclicals', name: 'Cyclicals', unit: 'XLY vs XLP, 1 month', why: Object.freeze({ short: 'The crowd is confident: cyclicals beat staples.', flat: 'Cyclicals and staples moved together.', buy: 'The crowd is defensive: cyclicals lag staples.' }), scale: lyGgSym([[-12, 100], [-8, 73], [-5, 47], [-2, 20]]) },
-    { k: 'yield', name: '10-year yield', unit: '10-year, 1 month', why: Object.freeze({ short: 'Rising yields make stocks worth less.', flat: 'Yields are little changed.', buy: 'Falling yields make stocks worth more.' }), scale: lyGgSym([[-0.6, 100], [-0.4, 73], [-0.25, 47], [-0.1, 20]]) },
-    { k: 'dollar', name: 'Dollar', unit: 'dollar index, 1 month', why: Object.freeze({ short: 'A stronger dollar hurts US firms that sell abroad.', flat: 'The dollar is little changed.', buy: 'A weaker dollar helps US firms that sell abroad.' }), scale: lyGgSym([[-5, 100], [-3, 73], [-2, 47], [-1, 20]]) },
-    { k: 'oil', name: 'Oil', unit: 'Brent, 1 month', why: Object.freeze({ short: 'Dearer oil raises costs for US companies.', flat: 'Oil is little changed.', buy: 'Cheaper oil lowers costs for US companies.' }), scale: lyGgSym([[-25, 100], [-15, 73], [-10, 47], [-5, 20]]) },
-    { k: 'world', name: 'World stocks', unit: 'ACWX vs its 200-day', why: Object.freeze({ short: 'A downtrend abroad weighs on US stocks.', flat: 'Stocks abroad are close to their 200-day.', buy: 'An uptrend abroad supports US stocks.' }), scale: Object.freeze([[-15, -100], [-9, -73], [-5, -47], [-2, -20], [0, 0], [3, 20], [7, 47], [11, 73], [15, 100]]) },
+    { k: 'cyclicals', name: 'Cyclicals', unit: 'XLY vs XLP, 1 month', why: Object.freeze({ short: 'Cyclicals lag staples: investors turn cautious.', flat: 'Cyclicals and staples moved together.', buy: 'Cyclicals lead staples: investors want risk.' }), scale: lyGgSym([[-12, -100], [-8, -73], [-5, -47], [-2, -20]]) },
   ].map(Object.freeze)),
 });
 /* What the S&P 500 (SPY, bought at the next open, held 21 sessions) did on the days the big needle stood in each
@@ -1490,7 +1490,7 @@ function layersGaugeZone(v, G = LAYERS_GAUGES) {
   const z = G.zones;
   return v > z[6] ? 6 : v > z[5] ? 5 : v > z[4] ? 4 : v >= z[3] ? 3 : v >= z[2] ? 2 : v >= z[1] ? 1 : 0;
 }
-/* The thirteen raw readings off the daily feed's input (the Strategies Chart's own; nothing new is fetched) and the
+/* The nine raw readings off the daily feed's input (the Strategies Chart's own; nothing new is fetched) and the
    scored day's breadth. The S&P 500 is SPY on its ADJUSTED close, as in the measurement, and so are the two bond funds,
    the two sector funds and the world fund. Two series are the feed's and not the measurement's, both on gauges that
    weigh 0: oil is Brent (the measurement read WTI) and world stocks are ACWX (it read EFA). NaN where the feed lacks
@@ -1523,10 +1523,6 @@ function layersGaugeReadings(input, breadth, G = LAYERS_GAUGES) {
     year: lyPct(last(spy), lyBack(spy, G.year)),
     junk: rel(adj(m.hyg), adj(m.ief)),
     cyclicals: rel(adj(f.XLY), adj(f.XLP)),
-    yield: last(cl(m.tnx)) - lyBack(cl(m.tnx), n),
-    dollar: lyPct(last(cl(m.dxy)), lyBack(cl(m.dxy), n)),
-    oil: lyPct(last(cl(m.brent)), lyBack(cl(m.brent), n)),
-    world: lyPct(last(adj(m.acwx)), sma(adj(m.acwx), 200)),
   };
 }
 /* Why a small gauge leans the way it does, in a few words: the gauge's own phrase for the short side, for the buy
@@ -1541,7 +1537,6 @@ function layersGaugeText(k, raw) {
   if (k === 'vix') return raw.toFixed(1);
   if (k === 'breadth') return Math.round(raw) + '%';
   if (k === 'fearGreed' || k === 'stoch') return String(Math.round(raw));
-  if (k === 'yield') return (raw >= 0 ? '+' : '−') + Math.abs(raw).toFixed(2);
   return fmtPct(raw);
 }
 /* The whole panel's numbers: every small gauge ({ k, name, unit, raw, text, needle (whole points, null when the

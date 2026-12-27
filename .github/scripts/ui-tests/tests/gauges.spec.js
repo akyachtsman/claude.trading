@@ -7,7 +7,7 @@ import { test, expect, gotoDemo } from './lib/desk.js';
 // gauge in the car"; "smaller gages for all the indicators below, and then one big gauge, which would be a weighted sum of
 // all the other gages on top"). On the demo: the panel sits right above the Strategies Chart row with a Demo lamp; the big
 // gauge's number, word and needle are layersGauges() over the demo input (the sums themselves are tools/unit/gauges.test.mjs);
-// thirteen small gauges in four groups plus the options tile in shadow, each with its needle, its reading and its side and
+// nine small gauges in three groups plus the options tile in shadow, each with its needle, its reading and its side and
 // weight in words; green is drawn only on a gauge that counts toward buy and red only on the one that counts toward short;
 // the record of the big needle's shade is printed; the panel strip links to it; nothing scrolls sideways and every dial
 // fits its tile. Live it rides on the Strategies Chart's feed (S83).
@@ -60,9 +60,9 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(page.locator('#gaugesPanel .gg-legend .gg-note'), 'the weights are said to be a proposal, and the panel an order of nothing').toContainText('first proposal');
   await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('never an order');
 
-  // 3. The small gauges: thirteen in four groups and the options tile in shadow, each the rules' own needle and reading.
-  expect(await page.locator('#ggRows .gg-grp-h').allTextContents()).toEqual(['Mood', 'Momentum', 'Sentiment', 'Macro', 'Options market']);
-  expect(await page.locator('#ggRows .gg-grp').evaluateAll(g => g.map(x => x.querySelectorAll('.gg-tile').length))).toEqual([4, 3, 2, 4, 1]);
+  // 3. The small gauges: nine in three groups (no Macro: the owner, 2026-12-27) and the options tile in shadow, each the rules' own needle and reading.
+  expect(await page.locator('#ggRows .gg-grp-h').allTextContents()).toEqual(['Mood', 'Momentum', 'Sentiment', 'Options market']);
+  expect(await page.locator('#ggRows .gg-grp').evaluateAll(g => g.map(x => x.querySelectorAll('.gg-tile').length))).toEqual([4, 3, 2, 1]);
   const tiles = await page.locator('#ggRows .gg-tile').evaluateAll(ts => ts.map(t => {
     const needle = t.querySelector('.gg-needle'), svg = t.querySelector('svg');
     return { k: t.dataset.k, name: t.querySelector('.gg-name').textContent, val: t.querySelector('.gg-val').textContent, chip: t.querySelector('.gg-w').textContent,
@@ -71,7 +71,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
       needle: t.dataset.needle, turn: needle ? needle.getAttribute('transform') : null, label: svg.getAttribute('aria-label'), role: svg.getAttribute('role'), title: t.title,
       bands: [...svg.querySelectorAll('.gg-band')].map(b => b.getAttribute('class').replace('gg-band ', '')), ticks: svg.querySelectorAll('.gg-tick').length };
   }));
-  expect(tiles.length).toBe(14);
+  expect(tiles.length).toBe(10);
   const chip = g => (g.side === 'buy' ? 'buy ' + g.weight + '%' : g.side === 'short' ? 'short ' + g.weight + '%' : 'weight 0');
   const GREY = ['gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn'];
   for (const [i, g] of want.list.entries()) {
@@ -92,29 +92,32 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   }
   expect(want.list.filter(g => g.side === 'buy').map(g => [g.k, g.weight]), 'the proposed buy side').toEqual([['vix', 50], ['breadth', 25], ['fearGreed', 25]]);
   expect(want.list.filter(g => g.side === 'short').map(g => [g.k, g.weight]), 'the proposed short side').toEqual([['cross', 100]]);
-  expect([tiles[13].k, tiles[13].name, tiles[13].val, tiles[13].chip, tiles[13].turn, tiles[13].bands], 'the options tile: named, no needle, no weight')
+  expect([tiles[9].k, tiles[9].name, tiles[9].val, tiles[9].chip, tiles[9].turn, tiles[9].bands], 'the options tile: named, no needle, no weight')
     .toEqual(['options', 'Calls vs puts', 'shadow', 'weight 0', null, GREY]);
 
   // 4. Green and red are the dial's own colours, and the arc of a gauge that weighs nothing is grey.
   const paint = await page.evaluate(() => {
     const s = sel => getComputedStyle(document.querySelector(sel)).stroke;
-    return { g: s('#ggBig .gg-z6'), r: s('#ggBig .gg-z0'), n: s('#ggBig .gg-zn'), zero: s('.gg-tile[data-k="oil"] .gg-band') };
+    return { g: s('#ggBig .gg-z6'), r: s('#ggBig .gg-z0'), n: s('#ggBig .gg-zn'), zero: s('.gg-tile[data-k="junk"] .gg-band') };
   });
   expect(paint.g).toBe('rgb(18, 161, 80)');
   expect(paint.r).toBe('rgb(217, 43, 43)');
   expect(paint.zero).toBe(paint.n);
 
   expect(want.list.find(g => g.k === 'stoch').unit, 'the Stochastic names its symbol').toBe('SPY, 13-week %K');
-  expect(new Set(want.list.map(g => g.why)).size, 'thirteen phrases of their own').toBe(13);
-  // ...and the phrase follows the needle to the other side (the owner's dollar: weak helps stocks, strong leans short)
+  expect(new Set(want.list.map(g => g.why)).size, 'nine phrases of their own').toBe(9);
+  // ...and the phrase follows the needle to the other side. Cyclicals leans the owner's way (2026-12-27: "Money moving
+  // into the cyclicals. That would be a buy, and money moving out would be a sell"): leading staples is the buy side.
   const sides = await page.evaluate(() => {
-    const read = () => { const t = document.querySelector('.gg-tile[data-k="dollar"]'); return [t.dataset.lean, t.querySelector('.gg-why').textContent]; };
-    const make = to => { const input = buildDemoLayersInput(new Date()), c = input.market.dxy.c; c[c.length - 1] = c[c.length - 22] * to; ggSetInput(input, 50); return read(); };
-    const out = [make(1.04), make(0.96), make(1)];
+    const read = () => { const t = document.querySelector('.gg-tile[data-k="cyclicals"]'); return [t.dataset.lean, t.querySelector('.gg-why').textContent, Number(t.dataset.needle) > 0]; };
+    const make = to => { const input = buildDemoLayersInput(new Date()), y = input.funds.XLY, p = input.funds.XLP;
+      for (const f of [y, p]) for (const key of ['a', 'c']) if (f[key]) f[key][f[key].length - 1] = f[key][f[key].length - 22] * (f === y ? to : 1);
+      ggSetInput(input, 50); return read(); };
+    const out = [make(1.06), make(0.94), make(1)];
     const input = buildDemoLayersInput(new Date()); ggSetInput(input, layersScore(input).breadth);
     return out;
   });
-  expect(sides).toEqual([['short', 'A stronger dollar hurts US firms that sell abroad.'], ['buy', 'A weaker dollar helps US firms that sell abroad.'], ['flat', 'The dollar is little changed.']]);
+  expect(sides).toEqual([['buy', 'Cyclicals lead staples: investors want risk.', true], ['short', 'Cyclicals lag staples: investors turn cautious.', false], ['flat', 'Cyclicals and staples moved together.', false]]);
 
   // 5. It fits: no sideways scroll, every dial inside its box, nothing wider than the panel.
   const fitOf = () => page.evaluate(() => {

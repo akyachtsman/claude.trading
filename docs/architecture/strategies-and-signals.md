@@ -79,7 +79,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
 - **Gauges** (owner ruling U, 2026-12-26 and 2026-12-27: "a panel that has these gauge indicators, like the oil level gauge in the
   car"; "smaller gages for all the indicators below, and then one big gauge, which would be a weighted sum"; rules file section 4,
   "The gauges"; rules v31). `#gaugesPanel` sits right above `#layersRow`. The sums are pure and in `scripts/layers.js`:
-  `LAYERS_GAUGES` (thirteen gauges, each a `scale` of [raw value, needle] pairs; `buy` and `short` weights; `zones`, `words`),
+  `LAYERS_GAUGES` (nine gauges in Mood, Momentum and Sentiment since rules v32; the Macro group was removed at the owner's word, 2026-12-27; each a `scale` of [raw value, needle] pairs; `buy` and `short` weights; `zones`, `words`),
   `layersGaugeReadings` (the raw readings off the Strategies input and the scored day's breadth; SPY and the funds on adjusted
   closes), `layersGaugeStale` (a Fear & Greed reading over 7 days older than the close is left out and named), `layersGaugeNeedle`, `layersGaugeZone`, `layersGauges` (every tile, the two sides, the big needle, its shade and that
   shade's row of `LAYERS_GAUGES_RECORD`). `scripts/panels/gauges.js` draws them: `ggSetInput(input, breadth)` is called beside
