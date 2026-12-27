@@ -16,6 +16,8 @@
    input (desk-layers), so the panel rides that feed — its lamp and stamp are the Strategies Chart's, it is drawn on
    made-up data under ?demo=1, and in live it stays hidden until a real payload has been scored. No feed is added. */
 let ggData = null;
+let ggInput = null;   /* the scored input and its breadth, kept for the detail list: [input, breadth] */
+let ggOpen = null;    /* the gauge whose detail is open ('big' or a gauge's key), null when shut */
 const ggRad = d => d * Math.PI / 180;
 const ggF = n => (Math.round(n * 10) / 10).toString();
 const ggSign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
@@ -100,16 +102,26 @@ function ggDial(fan, text, chip) {
   row.append(fan, read);
   return row;
 }
+/* The dial itself is the button that opens the gauge's detail (owner 2026-12-27: "when I click on the gauge, I need
+   details of where all the indicators and the sources ... Line by line list"); a click anywhere on its tile presses it. */
+function ggOpener(fan, k, name) {
+  const b = el('button', 'gg-open');
+  b.type = 'button'; b.dataset.open = k;
+  b.setAttribute('aria-haspopup', 'dialog');
+  b.setAttribute('aria-label', name + ': show its readings and sources, line by line');
+  b.appendChild(fan);
+  return b;
+}
 function ggTile(g) {
   const d = LAYERS_GAUGES.list.find(x => x.k === g.k), box = el('div', 'gg-tile');
   const old = ggData && (ggData.stale || []).find(x => x.k === g.k);
   const lean = g.needle == null ? 'no reading' : g.needle === 0 ? 'needle at 0' : 'needle ' + ggSign(g.needle) + ' of 100, toward ' + (g.needle > 0 ? 'B (buy)' : 'S (short)');
   box.dataset.k = g.k;
   box.dataset.needle = g.needle == null ? '' : String(g.needle);
-  box.title = g.name + ': ' + ggScaleWords(d) + '.';
+  box.title = g.name + ': ' + ggScaleWords(d) + '. Click for its readings and sources.';
   box.dataset.lean = g.needle == null ? '' : g.why === d.why.buy ? 'buy' : g.why === d.why.short ? 'short' : 'flat';
   box.append(el('h4', 'gg-name', g.name), el('p', 'gg-why', g.why || 'No reading today.'),
-    ggDial(ggFan(GG_SMALL, g.needle, g.side || 'none', g.name + ': ' + g.text + ', ' + lean + (g.why ? '. ' + g.why : '')), g.text, ggWeightChip(g)),
+    ggDial(ggOpener(ggFan(GG_SMALL, g.needle, g.side || 'none', g.name + ': ' + g.text + ', ' + lean + (g.why ? '. ' + g.why : '')), g.k, g.name), g.text, ggWeightChip(g)),
     el('div', 'gg-unit', old ? 'stale: last reading ' + lyDay(old.d) : g.unit));
   return box;
 }
@@ -157,7 +169,7 @@ function renderGauges() {
   if (has) read.appendChild(el('small', '', ' of 100'));
   const word = el('span', 'gg-chip gg-chip--' + tone, has ? d.word : 'No reading');
   word.id = 'ggWord';
-  big.replaceChildren(el('div', 'gg-cap', 'Buy or short'), ggFan(GG_BIG, d.big, 'both', bigLabel), read, word);
+  big.replaceChildren(el('div', 'gg-cap', 'Buy or short'), ggOpener(ggFan(GG_BIG, d.big, 'both', bigLabel), 'big', 'Buy or short'), read, word);
   big.dataset.big = has ? String(d.big) : '';
   big.dataset.zone = has ? String(d.zone) : '';
 
@@ -204,9 +216,55 @@ function ggSetInput(input, breadth) {
   const sec = document.getElementById('gaugesPanel');
   if (!sec || !input) return;
   try { ggData = layersGauges(input, breadth); } catch (e) { console.warn('Gauges: the readings failed', e && e.message); return; }
+  ggInput = [input, breadth];
   sec.hidden = false;
+  ggWireDetail();
   renderGauges();
   ggPaintLamp();
+  if (ggOpen) ggDetailFill(ggOpen);   /* a new close arrived with the list open: it shows the new figures */
+}
+/* ── A gauge's detail: its readings with their dates, the needle's arithmetic, its part in the big needle, its own
+   record and its source, line by line and numbered (layersGaugeDetail in scripts/layers.js gives every line). ── */
+function ggDetailFill(k) {
+  const body = document.getElementById('ggDetailBody'), title = document.getElementById('ggDetailTitle'), sub = document.getElementById('ggDetailSub');
+  if (!body || !ggInput) return false;
+  let d = null;
+  try { d = layersGaugeDetail(k, ggInput[0], ggInput[1]); } catch (e) { console.warn('Gauges: the detail failed', e && e.message); }
+  if (!d) return false;
+  title.textContent = d.name;
+  sub.textContent = (k === 'big' ? 'how the big needle is summed' : 'how this gauge is read') + (d.asOf ? ' · close of ' + lyDay(d.asOf) : '');
+  let n = 0;
+  body.replaceChildren(...d.sections.map(sec => {
+    const box = el('section', 'gg-dsec'), list = el('ol', 'gg-dl');
+    list.start = n + 1;
+    for (const row of sec.rows) {
+      n++;
+      const li = el('li', 'gg-dli' + (row.reading || row.sum ? ' gg-dli--key' : '') + (row.words || sec.src ? ' gg-dli--words' : ''));
+      li.append(el('span', 'gg-dk', row.k + (row.d ? ', ' + lyDay(row.d) : '')), el('span', 'gg-dv', row.v));
+      list.appendChild(li);
+    }
+    box.append(el('h3', 'gg-dh', sec.h), list);
+    return box;
+  }));
+  body.dataset.k = k;
+  return true;
+}
+function closeGaugeDetail() { ggOpen = null; closeModal(document.getElementById('ggDetailBackdrop')); }
+function openGaugeDetail(k, opener) {
+  if (!ggDetailFill(k)) return;
+  ggOpen = k;
+  openModal(document.getElementById('ggDetailBackdrop'), { initialFocus: document.getElementById('ggDetailClose'), restoreFocusTo: opener, onDismiss: closeGaugeDetail });
+}
+/* One listener for the panel: the dial's own button, or a click anywhere on its tile or on the big gauge. */
+function ggWireDetail() {
+  const sec = document.getElementById('gaugesPanel'), close = document.getElementById('ggDetailClose');
+  if (!sec || !close || sec.dataset.wired) return;
+  sec.dataset.wired = '1';
+  sec.addEventListener('click', ev => {
+    const box = ev.target.closest('.gg-tile, .gg-bigw'), btn = box && box.querySelector('.gg-open');
+    if (btn) openGaugeDetail(btn.dataset.open, btn);
+  });
+  close.addEventListener('click', closeGaugeDetail);
 }
 function ggPaintLamp() {
   const lamp = document.getElementById('ggLamp'), stamp = document.getElementById('ggStamp');
