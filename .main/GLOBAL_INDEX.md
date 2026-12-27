@@ -36,4 +36,5 @@ This is a code project: the shared index's "Code work" table applies in full.
 - **Percentages**: a price change shows 2 decimals (finance convention); allocation-style percentages
   stay whole. → [CODING.md](CODING.md)
 - **Gain/loss colours**: P&L only, except the digits of the Economy panel's change figure (owner,
-  2026-10-02). → [CODING.md](CODING.md)
+  2026-10-02); green and red also mean buy and short on the Gauges panel's dials, in its own inks (owner,
+  2026-12-26, ruling U). → [CODING.md](CODING.md)

@@ -26,7 +26,9 @@ its load-bearing rules.
   Lift `inert` BEFORE `opener.focus()`.
 - Series colours and order are CVD-validated (`--color-series-1..3`): never reorder.
 - Gain/loss colours are P&L only, never decorative. The one exception: the digits after the arrow in the
-  Economy panel's change figure (`economy-panel.md`). Errors and status use `--color-danger` /
+  Economy panel's change figure (`economy-panel.md`). The Strategies Chart and the Gauges panel carry their own
+  BUY / SELL and buy / short inks inside their scopes (`.ly-scope`, `.gg-scope`; rules file, rulings A and U): never
+  the P&L tokens, never outside those scopes. Errors and status use `--color-danger` /
   `--color-status-live`; dark-context loss TEXT uses `--color-loss-text` (`--color-loss` #e11d1d is 3.87:1 on surface-2,
   so it stays for candles and bands only).
 - Never `overscroll-behavior: contain` or any `-y` form on this page: it eats the wheel when the

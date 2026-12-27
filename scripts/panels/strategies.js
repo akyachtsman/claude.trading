@@ -790,6 +790,7 @@ function startLayers() {
     renderLayers();
     simRepaint();   /* the simulated trades' demo trades are opened on these demo stocks */
     sgSetInput(input);   /* the Trading signals panel: the same input, every session of the last year */
+    ggSetInput(input, lyData.breadth);   /* the Gauges panel: the same input and the scored day's breadth */
   }, 0);
 }
 

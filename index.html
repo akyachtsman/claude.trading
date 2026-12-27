@@ -9,10 +9,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles/tokens.css?v=20261225zc">
-<link rel="stylesheet" href="styles/components.css?v=20261225zc">
-<link rel="stylesheet" href="styles/legacy.css?v=20261225zc">
-<link rel="stylesheet" href="styles/layout.css?v=20261225zc">
+<link rel="stylesheet" href="styles/tokens.css?v=20261227a">
+<link rel="stylesheet" href="styles/components.css?v=20261227a">
+<link rel="stylesheet" href="styles/legacy.css?v=20261227a">
+<link rel="stylesheet" href="styles/layout.css?v=20261227a">
 </head>
 <body>
 <div class="shell legacy-screen">
@@ -425,6 +425,40 @@
 
 
 
+  <!-- The Gauges panel (owner ruling U, 2026-12-26 and 2026-12-27; the rules: specs/layers-heat-map/LAYERS_HEAT_MAP.md,
+       section 4, "The gauges"): one big buy-or-short fuel gauge over a small gauge for every market reading, right
+       above the Strategies Chart, whose daily feed it rides (no feed of its own). Drawn on demo data under ?demo=1;
+       `hidden` stays on in live until that feed has served a payload (real data or nothing). Its numbers are
+       layersGauges() in scripts/layers.js; scripts/panels/gauges.js draws them. -->
+  <section class="panel area-gauges ly-scope gg-scope" id="gaugesPanel" aria-labelledby="ggTitle" hidden>
+    <!-- the gauges' shared paints: the chrome rim, the black face, the orange needle, the glass highlight -->
+    <svg class="gg-defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="ggChrome" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fafafa"/><stop offset=".3" stop-color="#8d9096"/><stop offset=".55" stop-color="#e9eaec"/><stop offset=".8" stop-color="#5f6268"/><stop offset="1" stop-color="#c9cbd0"/></linearGradient>
+        <radialGradient id="ggFace" cx=".5" cy=".25" r=".9"><stop offset="0" stop-color="#2a2d33"/><stop offset=".7" stop-color="#111215"/><stop offset="1" stop-color="#060607"/></radialGradient>
+        <linearGradient id="ggNeedle" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff7a2e"/><stop offset=".5" stop-color="#ff4a12"/><stop offset="1" stop-color="#d93a08"/></linearGradient>
+        <linearGradient id="ggGloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".2"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
+        <filter id="ggShadow" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.5" flood-color="#000" flood-opacity=".55"/></filter>
+      </defs>
+    </svg>
+    <div class="gg-head">
+      <h2 class="panel-title" id="ggTitle">Gauges</h2>
+      <span class="gg-sub">S&amp;P 500 · the month ahead</span>
+      <span class="lamp" id="ggLamp">Loading</span>
+      <span class="stamp" id="ggStamp">—</span>
+    </div>
+    <div class="gg-top">
+      <div class="gg-bigw" id="ggBig"></div>
+      <div class="gg-side" id="ggSide"></div>
+    </div>
+    <div class="gg-rows" id="ggRows"></div>
+    <p class="gg-legend">
+      <span><i class="gg-key gg-key--buy"></i>counts toward buy</span>
+      <span><i class="gg-key gg-key--short"></i>counts toward short</span>
+      <span><i class="gg-key gg-key--zero"></i>shown, weight 0</span>
+    </p>
+  </section>
+
   <!-- The Strategies Chart (the Layers Heat Map until the owner renamed it, 2026-11-15) and, beside it, the Simulated trades
        panel (owner 2026-11-15), one row: the row carries the 0.5in inset the Layers panel had alone. -->
   <div class="ly-row" id="layersRow">
@@ -836,40 +870,41 @@
 
 </div>
 
-<script src="scripts/config.js?v=20261225zc"></script>
-<script src="scripts/data.js?v=20261225zc"></script>
-<script src="scripts/layers.js?v=20261225zc"></script>
-<script src="scripts/sim.js?v=20261225zc"></script>
-<script src="scripts/core/dom.js?v=20261225zc"></script>
-<script src="scripts/core/modal.js?v=20261225zc"></script>
-<script src="scripts/core/state.js?v=20261225zc"></script>
-<script src="scripts/core/tables.js?v=20261225zc"></script>
-<script src="scripts/core/stamps.js?v=20261225zc"></script>
-<script src="scripts/panels/markets.js?v=20261225zc"></script>
-<script src="scripts/panels/accounts.js?v=20261225zc"></script>
-<script src="scripts/panels/watchlists.js?v=20261225zc"></script>
-<script src="scripts/panels/watchlist-edit.js?v=20261225zc"></script>
-<script src="scripts/panels/symbol-detail.js?v=20261225zc"></script>
-<script src="scripts/panels/news.js?v=20261225zc"></script>
-<script src="scripts/panels/ask.js?v=20261225zc"></script>
-<script src="scripts/panels/heatmap.js?v=20261225zc"></script>
-<script src="scripts/panels/charts-core.js?v=20261225zc"></script>
-<script src="scripts/panels/charts-rail.js?v=20261225zc"></script>
-<script src="scripts/panels/charts-panes.js?v=20261225zc"></script>
-<script src="scripts/panels/charts-controls.js?v=20261225zc"></script>
-<script src="scripts/panels/economy.js?v=20261225zc"></script>
-<script src="scripts/panels/economy-feeds.js?v=20261225zc"></script>
-<script src="scripts/panels/economy-big-chart.js?v=20261225zc"></script>
-<script src="scripts/panels/strategies-feed.js?v=20261225zc"></script>
-<script src="scripts/panels/strategies.js?v=20261225zc"></script>
-<script src="scripts/panels/strategies-evidence.js?v=20261225zc"></script>
-<script src="scripts/panels/strategies-card.js?v=20261225zc"></script>
-<script src="scripts/panels/signals.js?v=20261225zc"></script>
-<script src="scripts/panels/sim-trades.js?v=20261225zc"></script>
-<script src="scripts/shell/masthead.js?v=20261225zc"></script>
-<script src="scripts/shell/lock.js?v=20261225zc"></script>
-<script src="scripts/shell/poller.js?v=20261225zc"></script>
-<script src="scripts/shell/strip.js?v=20261225zc"></script>
-<script src="scripts/shell/boot.js?v=20261225zc"></script>
+<script src="scripts/config.js?v=20261227a"></script>
+<script src="scripts/data.js?v=20261227a"></script>
+<script src="scripts/layers.js?v=20261227a"></script>
+<script src="scripts/sim.js?v=20261227a"></script>
+<script src="scripts/core/dom.js?v=20261227a"></script>
+<script src="scripts/core/modal.js?v=20261227a"></script>
+<script src="scripts/core/state.js?v=20261227a"></script>
+<script src="scripts/core/tables.js?v=20261227a"></script>
+<script src="scripts/core/stamps.js?v=20261227a"></script>
+<script src="scripts/panels/markets.js?v=20261227a"></script>
+<script src="scripts/panels/accounts.js?v=20261227a"></script>
+<script src="scripts/panels/watchlists.js?v=20261227a"></script>
+<script src="scripts/panels/watchlist-edit.js?v=20261227a"></script>
+<script src="scripts/panels/symbol-detail.js?v=20261227a"></script>
+<script src="scripts/panels/news.js?v=20261227a"></script>
+<script src="scripts/panels/ask.js?v=20261227a"></script>
+<script src="scripts/panels/heatmap.js?v=20261227a"></script>
+<script src="scripts/panels/charts-core.js?v=20261227a"></script>
+<script src="scripts/panels/charts-rail.js?v=20261227a"></script>
+<script src="scripts/panels/charts-panes.js?v=20261227a"></script>
+<script src="scripts/panels/charts-controls.js?v=20261227a"></script>
+<script src="scripts/panels/economy.js?v=20261227a"></script>
+<script src="scripts/panels/economy-feeds.js?v=20261227a"></script>
+<script src="scripts/panels/economy-big-chart.js?v=20261227a"></script>
+<script src="scripts/panels/strategies-feed.js?v=20261227a"></script>
+<script src="scripts/panels/strategies.js?v=20261227a"></script>
+<script src="scripts/panels/strategies-evidence.js?v=20261227a"></script>
+<script src="scripts/panels/strategies-card.js?v=20261227a"></script>
+<script src="scripts/panels/signals.js?v=20261227a"></script>
+<script src="scripts/panels/gauges.js?v=20261227a"></script>
+<script src="scripts/panels/sim-trades.js?v=20261227a"></script>
+<script src="scripts/shell/masthead.js?v=20261227a"></script>
+<script src="scripts/shell/lock.js?v=20261227a"></script>
+<script src="scripts/shell/poller.js?v=20261227a"></script>
+<script src="scripts/shell/strip.js?v=20261227a"></script>
+<script src="scripts/shell/boot.js?v=20261227a"></script>
 </body>
 </html>

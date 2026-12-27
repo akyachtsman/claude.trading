@@ -1,0 +1,201 @@
+'use strict';
+/* scripts/panels/gauges.js — the Gauges panel.
+   One of the page's scripts: index.html loads them in order and they share one scope. */
+
+/* ── The Gauges panel (owner ruling U, 2026-12-26 and 2026-12-27; the rules file's section 4, "The gauges") ─────────
+   "A panel that has these gauge indicators, like the oil level gauge in the car"; "smaller gages for all the
+   indicators below, and then one big gauge, which would be a weighted sum of all the other gages on top". One big
+   buy-or-short gauge over a small gauge for every market reading, drawn as the classic fuel gauge of his sketch (an
+   arc on top, two straight sides running out from a cut-off bottom) in the finish he picked, black and cream: black
+   face, cream marks, an orange needle, a chrome rim. 0 straight up is neutral, B on the right is 100 points to the buy
+   side and S on the left 100 to the short side; the scale is POINTS, never a percent chance. Green and red on the arc
+   are his own words for buy and short (the panel's named exception to "gain and loss colours are P&L only"); a
+   gauge that weighs nothing in the big needle has a grey arc, and each gauge says its side and weight in words.
+
+   Nothing here is a rule: scripts/layers.js layersGauges() computes every number from the Strategies Chart's own daily
+   input (desk-layers), so the panel rides that feed — its lamp and stamp are the Strategies Chart's, it is drawn on
+   made-up data under ?demo=1, and in live it stays hidden until a real payload has been scored. No feed is added. */
+let ggData = null;
+const ggRad = d => d * Math.PI / 180;
+const ggF = n => (Math.round(n * 10) / 10).toString();
+const ggSign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
+const GG_SIDE = 60, GG_SWEEP = 50;   /* the fan's sides stand 60° off straight up; the scale runs 50° either way */
+const GG_BIG = 400, GG_SMALL = 136;   /* drawn widths in px; the SVG scales down with its box */
+/* The 14th tile: the options market's calls against puts has no measured record yet (the options lean runs in shadow,
+   ruling M), so it is named, drawn without a needle and weighs nothing. */
+const GG_SHADOW = Object.freeze({ name: 'Calls vs puts', text: 'in shadow', unit: 'no record yet' });
+const GG_SHADOW_GROUP = 'Options market';
+let ggUid = 0;
+
+/* One fuel gauge as an SVG. `v` the needle in points (−100…+100; null draws the face without a needle), `kind` which
+   side of the arc is coloured ('both' the big gauge, 'buy', 'short', 'none'), `label` its accessible name. */
+function ggFan(S, v, kind, label) {
+  const big = S > 300, id = 'ggClip' + (++ggUid);
+  const pad = big ? 8 : 5, cx = S / 2, R = (S / 2 - pad) / Math.sin(ggRad(GG_SIDE)), cy = pad + R;
+  const pt = (r, deg) => [cx + r * Math.sin(ggRad(deg)), cy - r * Math.cos(ggRad(deg))];
+  const deg = x => x / 100 * GG_SWEEP;
+  const [ax, ay] = pt(R, -GG_SIDE), [bx, by] = pt(R, GG_SIDE), [dx, dy] = pt(R * 0.3, -GG_SIDE), [ex, ey] = pt(R * 0.3, GG_SIDE);
+  const H = dy + pad + (big ? 3 : 2);
+  const shape = 'M' + ggF(dx) + ' ' + ggF(dy) + ' L' + ggF(ax) + ' ' + ggF(ay) + ' A' + ggF(R) + ' ' + ggF(R) + ' 0 0 1 ' + ggF(bx) + ' ' + ggF(by) + ' L' + ggF(ex) + ' ' + ggF(ey) + ' Z';
+  const svg = svgEl('svg', { viewBox: '0 0 ' + S + ' ' + ggF(H), width: S, height: ggF(H), role: 'img', 'aria-label': label, class: 'gg-fan' + (big ? ' gg-fan--big' : '') });
+  const add = (tag, attrs, text) => { const n = svgEl(tag, attrs); if (text !== undefined) n.textContent = text; svg.appendChild(n); return n; };
+  const rim = big ? 7 : 4.5;
+  add('path', { d: shape, class: 'gg-face', 'stroke-width': rim });
+  const clip = add('clipPath', { id });
+  clip.appendChild(svgEl('path', { d: shape }));
+
+  /* the painted band: seven shades, deep red on the left to deep green on the right */
+  const rb = R - (big ? 18 : 10), bw = big ? 7 : 4, Z = LAYERS_GAUGES.zones;
+  for (let i = 0; i < 7; i++) {
+    const a = Z[i], b = Z[i + 1], red = i < 3, green = i > 3;
+    const on = (red && (kind === 'both' || kind === 'short')) || (green && (kind === 'both' || kind === 'buy'));
+    const [x1, y1] = pt(rb, deg(a) + (a > -100 ? 0.6 : 0)), [x2, y2] = pt(rb, deg(b) - (b < 100 ? 0.6 : 0));
+    add('path', { d: 'M' + ggF(x1) + ' ' + ggF(y1) + ' A' + ggF(rb) + ' ' + ggF(rb) + ' 0 0 1 ' + ggF(x2) + ' ' + ggF(y2), class: 'gg-band gg-z' + (on ? i : 'n'), 'stroke-width': bw });
+  }
+  /* the ticks: the big dial one every 5 points (longer at the 10s, bold at the 20s), a small one every 10 */
+  const rt = rb - bw / 2 - (big ? 5 : 3), lM = big ? 22 : 10;
+  for (let x = -100; x <= 100; x += big ? 5 : 10) {
+    const ab = Math.abs(x), end = ab === 100 || ab === 0;
+    const k = big ? (ab % 20 === 0 ? 3 : ab % 10 === 0 ? 2 : 1) : (ab % 100 === 0 ? 3 : ab % 50 === 0 ? 2 : 1);
+    const len = k === 3 ? lM * (end ? 1 : 0.86) : k === 2 ? lM * 0.6 : lM * 0.36;
+    const w = k === 3 ? (end ? (big ? 5 : 2.6) : (big ? 3 : 2)) : k === 2 ? (big ? 1.8 : 1.5) : (big ? 1.1 : 0.9);
+    const [x1, y1] = pt(rt, deg(x)), [x2, y2] = pt(rt - len, deg(x));
+    add('line', { x1: ggF(x1), y1: ggF(y1), x2: ggF(x2), y2: ggF(y2), class: k === 1 ? 'gg-tick gg-tick--minor' : 'gg-tick', 'stroke-width': w });
+  }
+  const text = (r, at, str, cls, size) => { const [tx, ty] = pt(r, at); add('text', { x: ggF(tx), y: ggF(ty), class: 'gg-t ' + cls, 'font-size': size }, str); };
+  text(rt - lM - (big ? 17 : 10), -GG_SWEEP, 'S', 'gg-t--s', big ? 28 : 13);
+  text(rt - lM - (big ? 17 : 10), GG_SWEEP, 'B', 'gg-t--b', big ? 28 : 13);
+  add('path', { d: shape, class: 'gg-gloss' });
+  if (v != null) {
+    const nw = big ? 4.2 : 2.3, tip = cy - (rt - 1);
+    const g = add('g', { 'clip-path': 'url(#' + id + ')' });
+    const turn = svgEl('g', { transform: 'rotate(' + ggF(deg(Math.max(-100, Math.min(100, v)))) + ' ' + ggF(cx) + ' ' + ggF(cy) + ')', class: 'gg-needle' });
+    turn.appendChild(svgEl('polygon', { points: ggF(cx - nw) + ',' + ggF(cy) + ' ' + ggF(cx + nw) + ',' + ggF(cy) + ' ' + ggF(cx + 0.6) + ',' + ggF(tip) + ' ' + ggF(cx - 0.6) + ',' + ggF(tip) }));
+    g.appendChild(turn);
+  }
+  /* the numbers and the face's name are painted OVER the needle, each with a dark edge: most days the needle stands
+     near 0, and a needle that hid the 0 would hide the one number the reader looks for */
+  if (big) {
+    for (const x of [-80, -60, -40, -20, 0, 20, 40, 60, 80]) text(rt - lM - 15, deg(x), String(Math.abs(x)), 'gg-t--over ' + (x === 0 ? 'gg-t--zero' : 'gg-t--num'), x === 0 ? 19 : 15);
+    add('text', { x: ggF(cx), y: ggF(cy - R * 0.46), class: 'gg-t gg-t--over gg-t--face', 'font-size': 13 }, 'S&P 500');
+  }
+  add('path', { d: 'M' + ggF(dx) + ' ' + ggF(dy) + ' L' + ggF(ex) + ' ' + ggF(ey), class: 'gg-rim', 'stroke-width': rim });
+  return svg;
+}
+
+/* A gauge's scale in a sentence, for its tooltip and its accessible name: where the needle stands at S, 0 and B. */
+function ggScaleWords(d) {
+  const at = n => { const p = d.scale.find(r => r[1] === n); return p ? layersGaugeText(d.k, p[0]) : '—'; };
+  return 'S at ' + at(-100) + ', 0 at ' + at(0) + ', B at ' + at(100);
+}
+function ggWeightChip(g) {
+  if (g.side === 'buy') return el('span', 'gg-w gg-w--buy', 'buy side ' + g.weight + '%');
+  if (g.side === 'short') return el('span', 'gg-w gg-w--short', 'short side ' + g.weight + '%');
+  return el('span', 'gg-w gg-w--zero', 'weight 0');
+}
+function ggTile(g) {
+  const d = LAYERS_GAUGES.list.find(x => x.k === g.k), box = el('div', 'gg-tile');
+  const lean = g.needle == null ? 'no reading' : g.needle === 0 ? 'needle at 0' : 'needle ' + ggSign(g.needle) + ' of 100, toward ' + (g.needle > 0 ? 'B (buy)' : 'S (short)');
+  box.dataset.k = g.k;
+  box.dataset.needle = g.needle == null ? '' : String(g.needle);
+  box.title = g.name + ': ' + ggScaleWords(d) + '.';
+  box.append(el('h4', 'gg-name', g.name), ggFan(GG_SMALL, g.needle, g.side || 'none', g.name + ': ' + g.text + ', ' + lean),
+    el('div', 'gg-val', g.needle == null ? 'not available' : g.text), el('div', 'gg-unit', g.unit), ggWeightChip(g));
+  return box;
+}
+function ggShadowTile() {
+  const box = el('div', 'gg-tile gg-tile--shadow');
+  box.dataset.k = 'options';
+  box.title = GG_SHADOW.name + ': read by the options feed, with no measured record yet, so it has no needle and no weight.';
+  box.append(el('h4', 'gg-name', GG_SHADOW.name), ggFan(GG_SMALL, null, 'none', GG_SHADOW.name + ': in shadow, no needle'),
+    el('div', 'gg-val', GG_SHADOW.text), el('div', 'gg-unit', GG_SHADOW.unit), el('span', 'gg-w gg-w--zero', 'weight 0'));
+  return box;
+}
+const ggPct = v => fmtPct(v).replace(/\.(\d)\d%$/, '.$1%');   /* the record's own one decimal */
+function ggRecord(d) {
+  const r = d.record, short = d.zone < 3, wrap = el('div', 'gg-rec');
+  const cell = (k, v) => { const c = el('div', 'gg-rec-cell'); c.append(el('span', 'gg-rec-k', k), el('b', 'gg-rec-v', v)); wrap.appendChild(c); };
+  cell('S&P rose over a month', r.up + '%');
+  cell('Average', ggPct(r.avg));
+  cell(short ? 'A short, 5% stop' : 'A buy, 7% stop', r.trade[0] + '% · ' + ggPct(r.trade[1]));
+  cell('Stop was hit', r.trade[2] + '%');
+  if (short && r.sinceTrade) cell('Since 2010, a short', r.sinceTrade[0] + '% · ' + ggPct(r.sinceTrade[1]));
+  else cell('Since 2010', r.since[0] + '% · ' + ggPct(r.since[1]));
+  return wrap;
+}
+function ggBar(name, v, cls) {
+  const track = el('span', 'gg-track'), fill = el('i', 'gg-fill ' + cls);
+  fill.style.width = Math.max(0, Math.min(100, v || 0)) + '%';
+  track.appendChild(fill);
+  return [el('span', 'gg-bar-k', name), track, el('span', 'gg-bar-v', v == null ? '—' : String(v))];
+}
+
+function renderGauges() {
+  const d = ggData, big = document.getElementById('ggBig'), side = document.getElementById('ggSide'), rows = document.getElementById('ggRows');
+  if (!d || !big || !side || !rows) return;
+  ggUid = 0;
+  const has = d.big != null, tone = !has || d.zone === 3 ? 'flat' : d.zone > 3 ? 'buy' : 'short';
+  const bigLabel = has ? 'Buy or short: ' + ggSign(d.big) + ' of 100, ' + d.word : 'Buy or short: no reading';
+  const read = el('div', 'gg-read', has ? ggSign(d.big) : '—');
+  read.id = 'ggRead';
+  if (has) read.appendChild(el('small', '', ' of 100'));
+  const word = el('span', 'gg-chip gg-chip--' + tone, has ? d.word : 'No reading');
+  word.id = 'ggWord';
+  big.replaceChildren(el('div', 'gg-cap', 'Buy or short'), ggFan(GG_BIG, d.big, 'both', bigLabel), read, word);
+  big.dataset.big = has ? String(d.big) : '';
+  big.dataset.zone = has ? String(d.zone) : '';
+
+  const sum = el('p', 'gg-sum');
+  if (has) {
+    sum.append('The big needle is the weighted sum of the small gauges: ', el('b', '', 'buy side ' + d.buy), ' minus ', el('b', '', 'short side ' + d.short),
+      '. The scale is points, not a percent chance: 0 is neutral, B is 100 to the buy side, S is 100 to the short side.');
+  } else {
+    sum.textContent = 'The big needle cannot be read today: ' + (d.missing.length ? d.missing.join(', ') + (d.missing.length > 1 ? ' are' : ' is') + ' not available.' : 'its readings are not available.');
+  }
+  const bars = el('div', 'gg-bars');
+  bars.append(...ggBar('Buy side', d.buy, 'gg-fill--buy'), ...ggBar('Short side', d.short, 'gg-fill--short'));
+  side.replaceChildren(sum, bars);
+  if (has) {
+    const r = d.record, words = el('p', 'gg-words');
+    words.append(el('b', '', r.days.toLocaleString('en-US') + ' days like this in ' + r.spells + ' spells since 1993.'), ' ' + d.note);
+    side.append(ggRecord(d), words);
+    if (d.missing.length) side.append(el('p', 'gg-words', d.missing.join(', ') + (d.missing.length > 1 ? ' are' : ' is') + ' not available today: the buy side is read on the others.'));
+  }
+  side.append(el('p', 'gg-note', 'The weights are a first proposal and yours to change. A reading of the record since 1993, never an order: it places no trade.'));
+
+  /* the small gauges, in the rules' own groups: Mood and Momentum on the first row, the rest and the shadow tile below */
+  const groups = [];
+  let at = 0;
+  for (const [name, n] of LAYERS_GAUGES.groups) { groups.push([name, d.list.slice(at, at + n).map(ggTile)]); at += n; }
+  groups.push([GG_SHADOW_GROUP, [ggShadowTile()]]);
+  const rowOf = (list, cls) => {
+    const row = el('div', 'gg-row ' + cls);
+    for (const [name, tiles] of list) {
+      const grp = el('div', 'gg-grp'), box = el('div', 'gg-tiles');
+      grp.style.setProperty('--gg-n', String(tiles.length));
+      box.append(...tiles);
+      grp.append(el('h3', 'gg-grp-h', name), box);
+      row.appendChild(grp);
+    }
+    return row;
+  };
+  rows.replaceChildren(rowOf(groups.slice(0, 2), 'gg-row--1'), rowOf(groups.slice(2), 'gg-row--2'));
+}
+
+/* Called with every NEW scored input and that day's breadth (demo once; live once per new session). */
+function ggSetInput(input, breadth) {
+  const sec = document.getElementById('gaugesPanel');
+  if (!sec || !input) return;
+  try { ggData = layersGauges(input, breadth); } catch (e) { console.warn('Gauges: the readings failed', e && e.message); return; }
+  sec.hidden = false;
+  renderGauges();
+  ggPaintLamp();
+}
+function ggPaintLamp() {
+  const lamp = document.getElementById('ggLamp'), stamp = document.getElementById('ggStamp');
+  const ll = document.getElementById('layersLamp'), ls = document.getElementById('layersStamp');
+  if (!lamp || !stamp || !ggData) return;
+  /* the same feed as the Strategies Chart, so the same lamp and stamp */
+  if (ll) { lamp.className = ll.className; lamp.textContent = ll.textContent; }
+  if (ls) stamp.textContent = ls.textContent;
+}

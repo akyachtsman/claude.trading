@@ -30,6 +30,7 @@ Files are under `scripts/panels/` unless a folder is given.
 | Economy (`economy.js`: `renderEcon`, axes; `economy-big-chart.js`: `econBig`; `economy-feeds.js`: `refreshEcon`, live yields, futures rows, 1D/1W; `deskEcon()` is in `data.js`) | `economy-panel.md` |
 | Strategies Chart (ex-Layers Heat Map; code keeps `layers` / `ly-`): the rules `scripts/layers.js`, `scripts/layers-worker.js`; the panel `strategies.js`, `strategies-feed.js`, `strategies-card.js`; `#layersPanel` | `strategies-and-signals.md`; rules: `specs/layers-heat-map/LAYERS_HEAT_MAP.md` |
 | Trading signals (`signals.js`: `#sigPanel`, `sg*`, `layersSignalHistory`) | `strategies-and-signals.md` |
+| Gauges (`gauges.js`: `#gaugesPanel`, `gg*`; the sums `layersGauges`, `LAYERS_GAUGES` in `scripts/layers.js`) | `strategies-and-signals.md` |
 | Evidence cards on hover (`strategies-evidence.js`: `#layersTip`, `layersPic*`, `lyPicSvg`, `lyHoverOn`) | `strategies-and-signals.md`; `specs/strategies-evidence-card/` |
 | Trades: simulated trades, and the real positions read against the account limits (the sums and checks `scripts/sim.js`; the panel `sim-trades.js`, `#simPanel`) | `sim-trades.md` |
 | Stochastic charts — symbol rail (`charts-rail.js`: `renderWbSidebar()`, the POSITIONS / SYMBOL / ROSTER columns) | `charts-rail-and-slots.md` |

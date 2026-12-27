@@ -76,6 +76,18 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   holds until the next session's sweep, so the full year and the ETFs first show after the 2026-11-18 close.
   Guarded by `tools/unit/layers.test.mjs` (the history equals `layersRuleAt` everywhere and the week's dots), `desk-layers.test.mjs` (the
   `etfs` list) and S86 (S83 for its live feed).
+- **Gauges** (owner ruling U, 2026-12-26 and 2026-12-27: "a panel that has these gauge indicators, like the oil level gauge in the
+  car"; "smaller gages for all the indicators below, and then one big gauge, which would be a weighted sum"; rules file section 4,
+  "The gauges"; rules v31). `#gaugesPanel` sits right above `#layersRow`. The sums are pure and in `scripts/layers.js`:
+  `LAYERS_GAUGES` (thirteen gauges, each a `scale` of [raw value, needle] pairs; `buy` and `short` weights; `zones`, `words`),
+  `layersGaugeReadings` (the raw readings off the Strategies input and the scored day's breadth; SPY and the funds on adjusted
+  closes), `layersGaugeNeedle`, `layersGaugeZone`, `layersGauges` (every tile, the two sides, the big needle, its shade and that
+  shade's row of `LAYERS_GAUGES_RECORD`). `scripts/panels/gauges.js` draws them: `ggSetInput(input, breadth)` is called beside
+  `sgSetInput` on every NEW scored input (demo once in `startLayers`, live in `lyLivePoll`), `ggPaintLamp` copies the Strategies
+  Chart's lamp and stamp (called by `lyPaintLiveLamp`), `renderGauges` rebuilds the panel, `ggFan` builds one dial as SVG with
+  `svgEl` (text by `textContent`; the gradients and the needle's shadow are the static `<defs>` in `.gg-defs`). The finish is the
+  owner's pick, black and cream; its inks are `--gg-*` in `.gg-scope`. The strip links to it (`gauges`). Tested by
+  `tools/unit/gauges.test.mjs` and S90 (S83 for its live feed).
 - **Evidence cards on hover (owner 2026-12-08: the readings behind a rating "as a hover over to support the rating in each of the
   pertinent display boxes" → "proceed")** — the ONE card `#layersTip` (now in its own `.ly-scope` wrapper after `.ly-row`, outside the
   Strategies Chart's section, which stays hidden in live until its feed answers) serves the Strategies Chart (tiles, cells, ledger boxes,
@@ -89,6 +101,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
 
 ## Load-bearing rules
 
+- **The gauges are a reading with proposed weights, never a rule and never an order.** `layersGauges` is pure, reads only the input `layersScore` already had and scores nothing; `LAYERS_GAUGES.status` stays `'proposed'` until the owner rules on the weights, the tables and the shades (rules file, ruling U), and a change to any of them is an edit to that table with the rules file in the same PR. `LAYERS_GAUGES_RECORD` is a measured table, replaced whole by a re-measurement: changing a weight or a table makes it stale, so re-measure with it (`/mnt/project-files/gauge-panel/`). The panel adds no feed: it is hidden in live until `desk-layers` has served a payload, keeps its last render under the chart's STALE lamp, and draws no big needle when the short side or every buy reading is missing. Green and red on its dials are its own inks (`--gg-*`), never the P&L tokens.
 - **The options strategy scores nothing and invents nothing.** `layersOptionsPlan`, `layersOptionsCheck` and `layersOptionsList` are pure and read only the scored result and the decoded options body; a contract is named only from a chain the feed read (both sides quoted), what a 5% fall costs is read off that chain, never a model, and a missing chain, date or weather reading is SAID, never guessed. An unknown earnings date holds a stock back, and options quotes of another close than the scores' approve nothing (the contract is shown for reference, held as stale). What a 10% rise pays is read off the chain too; where the chain does not reach, it is an estimate and says "about", never a bare number. Its numbers change only on the owner's ruling (rules file, rulings P and R). The Options list lives in the Picks deck's fixed-height box: a row, a banner or the held list must never move the panel.
 - **The account limits are words, never a sum over an account.** The dashboard's panels know no account's size here: `layersLimits` returns sentences built from `LAYERS_RULES.limits` and the light's state, and `LAYERS_LIMITS_RECORD` is a measured table that changes only with a new replay recorded in the rules file. Never wire a balance, a holding or a real trade into them (the repo is public), never colour the row as a signal, and change a limit only in the rules file and the table together: the drop of about 15% and its split are the owner's ruling S; the ceiling, the index stop, the wait and the stock gap were decided on his go-ahead and are his to undo.
 - **The weather light is a reading, never a rule, and its record is a measured table, never a live sum.** `layersWeatherLight` reads only what `layersScore` already returned and changes no score; `LAYERS_LIGHT_RECORD` changes only with a re-measurement on the index's members AS THEY STOOD on each date and a new rules version (the 2026-12-24 study's first figures, run on today's member list, were look-ahead and withdrawn: rules file section 10). Its line follows the day and never a button, so it cannot move the panel's height on a click.
