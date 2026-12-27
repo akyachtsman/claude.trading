@@ -134,12 +134,14 @@ test('every gauge says why it leans: the short phrase below the neutral shade, t
     assert.deepEqual([-100, -21, -20, 0, 20, 21, 100].map(n => d.layersGaugeWhy(g, n)), [g.why.short, g.why.short, g.why.flat, g.why.flat, g.why.flat, g.why.buy, g.why.buy], g.k);
     assert.ok(g.unit.length <= 24, g.k + ': the line under the dial stays one line (' + g.unit + ')');
   }
-  /* the owner's own example: a weak dollar helps stocks, a strong one leans short */
+  /* the owner's own example: a weak dollar helps stocks, a strong one leans short; and his remark on the first wording
+     ("cuts profits earned abroad ... you have to relate that to our investing in U.S. stocks"): a Macro phrase names the US */
+  for (const k of ['dollar', 'oil', 'world']) for (const side of ['short', 'buy']) assert.match(G.list.find(x => x.k === k).why[side], /\bUS\b/, k + ' ' + side + ' says what it means for US stocks');
   const dollar = G.list.find(x => x.k === 'dollar');
   assert.match(dollar.why.buy, /weaker dollar/); assert.match(dollar.why.short, /stronger dollar/);
   assert.ok(d.layersGaugeNeedle(dollar.scale, -3) > 20 && d.layersGaugeNeedle(dollar.scale, 3) < -20, 'a falling dollar leans buy, a rising one short');
   /* each phrase stands on the side its scale leans: the buy phrase where the raw reading sends the needle right */
-  const hi = { vix: 'high', breadth: 'Few', fearGreed: 'fearful', stoch: 'oversold', spx200: 'above', cross: 'above', year: 'Up', junk: 'lag', cyclicals: 'lag', yield: 'Falling', dollar: 'weaker', oil: 'Cheaper', world: 'above' };
+  const hi = { vix: 'high', breadth: 'Few', fearGreed: 'fearful', stoch: 'oversold', spx200: 'above', cross: 'above', year: 'Up', junk: 'lag', cyclicals: 'lag', yield: 'Falling', dollar: 'weaker', oil: 'Cheaper', world: 'uptrend' };
   for (const g of G.list) assert.ok(g.why.buy.includes(hi[g.k]), g.k + ': ' + g.why.buy);
   /* the symbols are named where a reading is a fund's */
   assert.deepEqual(J_(['stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals', 'world'].map(k => G.list.find(x => x.k === k).unit)),

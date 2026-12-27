@@ -109,7 +109,7 @@ function ggTile(g) {
   box.title = g.name + ': ' + ggScaleWords(d) + '.';
   box.dataset.lean = g.needle == null ? '' : g.why === d.why.buy ? 'buy' : g.why === d.why.short ? 'short' : 'flat';
   box.append(el('h4', 'gg-name', g.name), el('p', 'gg-why', g.why || 'No reading today.'),
-    ggDial(ggFan(GG_SMALL, g.needle, g.side || 'none', g.name + ': ' + g.text + ', ' + lean + (g.why ? '. ' + g.why : '')), g.needle == null ? 'not available' : g.text, ggWeightChip(g)),
+    ggDial(ggFan(GG_SMALL, g.needle, g.side || 'none', g.name + ': ' + g.text + ', ' + lean + (g.why ? '. ' + g.why : '')), g.text, ggWeightChip(g)),
     el('div', 'gg-unit', old ? 'stale: last reading ' + lyDay(old.d) : g.unit));
   return box;
 }

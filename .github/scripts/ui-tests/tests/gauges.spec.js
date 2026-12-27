@@ -114,10 +114,10 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     const input = buildDemoLayersInput(new Date()); ggSetInput(input, layersScore(input).breadth);
     return out;
   });
-  expect(sides).toEqual([['short', 'A stronger dollar cuts US profits earned abroad.'], ['buy', 'A weaker dollar lifts US profits earned abroad.'], ['flat', 'The dollar is little changed.']]);
+  expect(sides).toEqual([['short', 'A stronger dollar hurts US firms that sell abroad.'], ['buy', 'A weaker dollar helps US firms that sell abroad.'], ['flat', 'The dollar is little changed.']]);
 
   // 5. It fits: no sideways scroll, every dial inside its box, nothing wider than the panel.
-  const fit = await page.evaluate(() => {
+  const fitOf = () => page.evaluate(() => {
     const p = document.getElementById('gaugesPanel').getBoundingClientRect();
     const out = [...document.querySelectorAll('#gaugesPanel svg.gg-fan')].filter(s => { const r = s.getBoundingClientRect(), b = s.parentElement.getBoundingClientRect(); return r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.width < 60; }).length;
     const wide = [...document.querySelectorAll('#gaugesPanel *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < p.left - 0.5 || r.right > p.right + 0.5); }).length;
@@ -127,12 +127,23 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     const why = [...document.querySelectorAll('#gaugesPanel .gg-why')].map(e => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight));
     return { page: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, out, wide, cut, lines: Math.round(Math.max(...why)), vw: window.innerWidth, h: Math.round(p.height) };
   });
+  const fit = await fitOf();
   expect({ page: fit.page, out: fit.out, wide: fit.wide, cut: fit.cut }, 'nothing spills and nothing is cut off').toEqual({ page: true, out: 0, wide: 0, cut: 0 });
   expect(fit.lines, 'a phrase is brief: two lines at most above its dial').toBeLessThanOrEqual(2);
   /* The owner, 2026-12-27: "the gauge panel is way too big. Let's shrink it." It was 852px tall on a desktop, 2,541 on a
      tablet and 2,504 on a phone; these ceilings keep it from growing back (measured 443, 793 and 1,523). */
   const ceiling = fit.vw > 1180 ? 540 : fit.vw > 640 ? 920 : 1750;
   expect(fit.h, 'the panel stays compact at ' + fit.vw + 'px wide').toBeLessThanOrEqual(ceiling);
+
+  /* ...and so is every phrase a gauge can show, whichever side its needle stands on (a tablet's tile is the narrowest) */
+  const long = await page.evaluate(() => { const bad = [];
+    for (const side of ['short', 'flat', 'buy']) for (const t of document.querySelectorAll('#gaugesPanel .gg-tile[data-k]')) {
+      const d = LAYERS_GAUGES.list.find(x => x.k === t.dataset.k), e = t.querySelector('.gg-why'); if (!d) continue;
+      e.textContent = d.why[side];
+      if (e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight) > 2.2 || e.scrollWidth > e.clientWidth + 1) bad.push(d.k + ' ' + side);
+    }
+    ggSetInput(buildDemoLayersInput(new Date()), 50); return bad; });
+  expect(long, 'no phrase needs a third line').toEqual([]);
 
   // 6. A day with no short-side reading draws no big needle and says why; the small gauges that can be read still are.
   await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); delete input.market.spy; ggSetInput(input, 50); });
@@ -142,8 +153,13 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(page.locator('#ggSide .gg-sum')).toContainText('cannot be read today');
   await expect(page.locator('#ggSide .gg-sum')).toContainText('50-day vs 200-day');
   await expect(page.locator('#ggSide .gg-rec-cell')).toHaveCount(0);
-  await expect(page.locator('.gg-tile[data-k="cross"] .gg-val')).toHaveText('not available');
+  await expect(page.locator('.gg-tile[data-k="cross"] .gg-val')).toHaveText('—');
   await expect(page.locator('.gg-tile[data-k="vix"] .gg-needle')).toHaveCount(1);
+  /* a gauge with no reading still fits its tile (the label was 'not available', too wide beside a compact dial) */
+  expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nothing is cut off when readings are missing').toEqual([true, 0, 0, 0]);
+  await page.evaluate(() => ggSetInput({ market: {}, fearGreed: [] }, null));
+  await expect(page.locator('#gaugesPanel .gg-tile .gg-needle')).toHaveCount(0);
+  expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nor when every reading is missing').toEqual([true, 0, 0, 0]);
 
   // 7. A Fear & Greed reading more than seven days older than the close is not today's: the tile says so with its
   //    date, the panel names it STALE, and the big needle is read without it (the same rule's own number).
@@ -156,13 +172,14 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     return { big: g.big, at: g.stale.length ? lyDay(g.stale[0].d) : null, missing: g.missing };
   });
   expect(stale.missing, 'the rule leaves it out').toEqual(['Fear & Greed']);
-  await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-val')).toHaveText('not available');
+  await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-val')).toHaveText('—');
   await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-unit')).toHaveText('stale: last reading ' + stale.at);
   await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-needle')).toHaveCount(0);
   await expect(page.locator('#ggSide .gg-stale')).toHaveCount(1);
   await expect(page.locator('#ggSide .gg-stale')).toContainText('Fear & Greed is STALE: its last reading is from ' + stale.at);
   await expect(page.locator('#ggSide .gg-stale')).toContainText('left out and not counted');
   await expect(page.locator('#ggBig')).toHaveAttribute('data-big', String(stale.big));
+  expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'the stale tile fits too').toEqual([true, 0, 0, 0]);
   // ...and a fresh reading clears every trace of it
   await page.evaluate(() => ggSetInput(buildDemoLayersInput(new Date()), 50));
   await expect(page.locator('#ggSide .gg-stale')).toHaveCount(0);
