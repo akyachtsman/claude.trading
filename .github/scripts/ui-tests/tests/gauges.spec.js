@@ -115,5 +115,28 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(page.locator('#ggSide .gg-rec-cell')).toHaveCount(0);
   await expect(page.locator('.gg-tile[data-k="cross"] .gg-val')).toHaveText('not available');
   await expect(page.locator('.gg-tile[data-k="vix"] .gg-needle')).toHaveCount(1);
+
+  // 7. A Fear & Greed reading more than seven days older than the close is not today's: the tile says so with its
+  //    date, the panel names it STALE, and the big needle is read without it (the same rule's own number).
+  const stale = await page.evaluate(() => {
+    const input = buildDemoLayersInput(new Date());
+    const back = iso => new Date(Date.parse(iso) - 30 * 86400000).toISOString().slice(0, 10);
+    input.fearGreed = input.fearGreed.map(r => ({ d: back(r.d), v: r.v }));
+    ggSetInput(input, 50);
+    const g = layersGauges(input, 50);
+    return { big: g.big, at: g.stale.length ? lyDay(g.stale[0].d) : null, missing: g.missing };
+  });
+  expect(stale.missing, 'the rule leaves it out').toEqual(['Fear & Greed']);
+  await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-val')).toHaveText('not available');
+  await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-unit')).toHaveText('stale: last reading ' + stale.at);
+  await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-needle')).toHaveCount(0);
+  await expect(page.locator('#ggSide .gg-stale')).toHaveCount(1);
+  await expect(page.locator('#ggSide .gg-stale')).toContainText('Fear & Greed is STALE: its last reading is from ' + stale.at);
+  await expect(page.locator('#ggSide .gg-stale')).toContainText('left out and not counted');
+  await expect(page.locator('#ggBig')).toHaveAttribute('data-big', String(stale.big));
+  // ...and a fresh reading clears every trace of it
+  await page.evaluate(() => ggSetInput(buildDemoLayersInput(new Date()), 50));
+  await expect(page.locator('#ggSide .gg-stale')).toHaveCount(0);
+  await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-unit')).toHaveText('CNN index, 0 to 100');
   expect(errs, 'no page errors').toEqual([]);
 });

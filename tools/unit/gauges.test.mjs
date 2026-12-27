@@ -14,10 +14,10 @@ const flat = (v, n) => Array.from({ length: n }, () => v);
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} against ${b}`);
 /* A made-up input giving chosen readings: SPY stood at `was` for 210 sessions and at `now` for the last 50, so its
    50-day average is `now`, its 200-day (150 × was + 50 × now) / 200 and its 12-month return now / was − 1. */
-const inputOf = ({ vix, fg, was = 100, now = 100 }) => {
+const inputOf = ({ vix, fg, was = 100, now = 100, fgAt = '2026-12-24' }) => {
   const spy = [...flat(was, 210), ...flat(now, 50)];
   return { asOf: '2026-12-24', market: { vix: vix == null ? undefined : { c: [20, vix] }, spy: { c: spy, a: spy, h: spy, l: spy } }, funds: {},
-    fearGreed: fg == null ? [] : [{ d: '2026-12-24', v: fg }] };
+    fearGreed: fg == null ? [] : [{ d: '2026-12-01', v: 50 }, { d: fgAt, v: fg }] };
 };
 
 test('the gauge tables: thirteen gauges in four groups, every scale from one end to the other through 0, buy shares of 100, frozen', () => {
@@ -121,6 +121,28 @@ test('a missing reading: the buy side is read on the others; without the short s
   const e = d.layersGauges({}, NaN);
   assert.equal(e.big, null); assert.equal(e.list.length, 13);
   assert.ok(e.list.every(g => g.needle === null && g.text === '—'));
+});
+
+test('a Fear & Greed reading more than seven days older than the close is left out, named with its date, and never moves the needle', () => {
+  const d = load();
+  /* quiet VIX (18), breadth (55%) and averages: an old Fear & Greed of 5 would read +25, Lean buy, on its own */
+  const fresh = d.layersGauges(inputOf({ vix: 18, fg: 5 }), 55);
+  assert.deepEqual([fresh.buy, fresh.big, fresh.word, J_(fresh.missing), J_(fresh.stale)], [25, 25, 'Lean buy', [], []]);
+  const old = d.layersGauges(inputOf({ vix: 18, fg: 5, fgAt: '2026-12-16' }), 55);
+  assert.deepEqual([old.buy, old.big, old.word], [0, 0, 'Neutral']);
+  assert.deepEqual(J_(old.missing), ['Fear & Greed']);
+  assert.deepEqual(J_(old.stale), [{ k: 'fearGreed', name: 'Fear & Greed', d: '2026-12-16' }]);
+  const tile = old.list.find(x => x.k === 'fearGreed');
+  assert.deepEqual([tile.raw, tile.needle, tile.text], [null, null, '—']);
+  /* seven days is still read; the eighth is not */
+  const edge = d.layersGauges(inputOf({ vix: 18, fg: 5, fgAt: '2026-12-17' }), 55);
+  assert.deepEqual([edge.big, J_(edge.stale)], [25, []]);
+  assert.deepEqual(J_(d.layersGaugeStale(inputOf({ vix: 18, fg: 5, fgAt: '2026-12-16' }))), { fearGreed: '2026-12-16' });
+  /* nothing is called stale on a guess: no reading, a reading with no date, a feed with no close date */
+  assert.deepEqual(J_(d.layersGaugeStale(inputOf({ vix: 18 }))), {});
+  assert.deepEqual(J_(d.layersGaugeStale({ asOf: '2026-12-24', fearGreed: [{ v: 5 }] })), {});
+  assert.deepEqual(J_(d.layersGaugeStale({ fearGreed: [{ d: '2020-01-01', v: 5 }] })), {});
+  assert.deepEqual(J_(d.layersGauges(inputOf({ vix: 30 }), 32).stale), []);
 });
 
 test('the demo input fills every gauge, and the readings are the feed\'s own series', () => {

@@ -81,7 +81,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   "The gauges"; rules v31). `#gaugesPanel` sits right above `#layersRow`. The sums are pure and in `scripts/layers.js`:
   `LAYERS_GAUGES` (thirteen gauges, each a `scale` of [raw value, needle] pairs; `buy` and `short` weights; `zones`, `words`),
   `layersGaugeReadings` (the raw readings off the Strategies input and the scored day's breadth; SPY and the funds on adjusted
-  closes), `layersGaugeNeedle`, `layersGaugeZone`, `layersGauges` (every tile, the two sides, the big needle, its shade and that
+  closes), `layersGaugeStale` (a Fear & Greed reading over 7 days older than the close is left out and named), `layersGaugeNeedle`, `layersGaugeZone`, `layersGauges` (every tile, the two sides, the big needle, its shade and that
   shade's row of `LAYERS_GAUGES_RECORD`). `scripts/panels/gauges.js` draws them: `ggSetInput(input, breadth)` is called beside
   `sgSetInput` on every NEW scored input (demo once in `startLayers`, live in `lyLivePoll`), `ggPaintLamp` copies the Strategies
   Chart's lamp and stamp (called by `lyPaintLiveLamp`), `renderGauges` rebuilds the panel, `ggFan` builds one dial as SVG with

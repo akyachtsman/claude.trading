@@ -1681,6 +1681,7 @@
 .gg-side { display: flex; flex-direction: column; justify-content: center; gap: 13px; padding: var(--space-4) 22px; min-width: 0; }
 .gg-sum, .gg-words, .gg-note { margin: 0; max-width: 760px; font: 400 var(--font-sm)/1.5 var(--font-sans); color: var(--gg-ink-2); }
 .gg-sum b, .gg-words b { font-weight: 600; color: var(--gg-ink); }
+.gg-stale b { color: var(--gg-accent); }
 .gg-note { font-size: var(--font-xs); }
 .gg-bars { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; max-width: 560px; font: 400 var(--font-sm)/1.4 var(--font-sans); }
 .gg-bar-k { color: var(--gg-ink-2); }

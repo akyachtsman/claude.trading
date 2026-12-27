@@ -95,12 +95,13 @@ function ggWeightChip(g) {
 }
 function ggTile(g) {
   const d = LAYERS_GAUGES.list.find(x => x.k === g.k), box = el('div', 'gg-tile');
+  const old = ggData && (ggData.stale || []).find(x => x.k === g.k);
   const lean = g.needle == null ? 'no reading' : g.needle === 0 ? 'needle at 0' : 'needle ' + ggSign(g.needle) + ' of 100, toward ' + (g.needle > 0 ? 'B (buy)' : 'S (short)');
   box.dataset.k = g.k;
   box.dataset.needle = g.needle == null ? '' : String(g.needle);
   box.title = g.name + ': ' + ggScaleWords(d) + '.';
   box.append(el('h4', 'gg-name', g.name), ggFan(GG_SMALL, g.needle, g.side || 'none', g.name + ': ' + g.text + ', ' + lean),
-    el('div', 'gg-val', g.needle == null ? 'not available' : g.text), el('div', 'gg-unit', g.unit), ggWeightChip(g));
+    el('div', 'gg-val', g.needle == null ? 'not available' : g.text), el('div', 'gg-unit', old ? 'stale: last reading ' + lyDay(old.d) : g.unit), ggWeightChip(g));
   return box;
 }
 function ggShadowTile() {
@@ -130,6 +131,11 @@ function ggBar(name, v, cls) {
   return [el('span', 'gg-bar-k', name), track, el('span', 'gg-bar-v', v == null ? '—' : String(v))];
 }
 
+/* One line for each reading left out because it is too old: its own date, and that it is not counted. */
+function ggStaleWords(d) {
+  return (d.stale || []).map(x => { const p = el('p', 'gg-words gg-stale'); p.dataset.k = x.k;
+    p.append(el('b', '', x.name + ' is STALE:'), ' its last reading is from ' + lyDay(x.d) + ', more than ' + LAYERS_GAUGES.fgStaleDays + ' days before this close, so it is left out and not counted.'); return p; });
+}
 function renderGauges() {
   const d = ggData, big = document.getElementById('ggBig'), side = document.getElementById('ggSide'), rows = document.getElementById('ggRows');
   if (!d || !big || !side || !rows) return;
@@ -161,6 +167,7 @@ function renderGauges() {
     side.append(ggRecord(d), words);
     if (d.missing.length) side.append(el('p', 'gg-words', d.missing.join(', ') + (d.missing.length > 1 ? ' are' : ' is') + ' not available today: the buy side is read on the others.'));
   }
+  side.append(...ggStaleWords(d));
   side.append(el('p', 'gg-note', 'The weights are a first proposal and yours to change. A reading of the record since 1993, never an order: it places no trade.'));
 
   /* the small gauges, in the rules' own groups: Mood and Momentum on the first row, the rest and the shadow tile below */

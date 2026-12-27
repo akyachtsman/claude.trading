@@ -1421,6 +1421,7 @@ const LAYERS_GAUGES = Object.freeze({
   short: Object.freeze({ cross: 100 }),
   sessions: 21,                                                  /* "one month" in the readings below */
   year: 252,                                                     /* the 12-month return's sessions */
+  fgStaleDays: 7,                                                /* a Fear & Greed reading older than this, in calendar days before the scored close, is left out (the Strategies Chart's own test for STALE) */
   groups: Object.freeze([['Mood', 4], ['Momentum', 3], ['Sentiment', 2], ['Macro', 4]]),   /* the list below, in order */
   list: Object.freeze([
     { k: 'vix', name: 'VIX', unit: 'fear index', scale: Object.freeze([[10, -100], [12, -73], [14, -47], [16, -20], [18, 0], [20, 20], [25, 47], [30, 73], [40, 100]]) },
@@ -1490,7 +1491,17 @@ function layersGaugeZone(v, G = LAYERS_GAUGES) {
    scored day's breadth. The S&P 500 is SPY on its ADJUSTED close, as in the measurement, and so are the two bond funds,
    the two sector funds and the world fund. Two series are the feed's and not the measurement's, both on gauges that
    weigh 0: oil is Brent (the measurement read WTI) and world stocks are ACWX (it read EFA). NaN where the feed lacks
-   the series or the history. */
+   the series or the history. A Fear & Greed reading that `layersGaugeStale` names is NaN too: an old reading is not
+   today's, and it carries a quarter of the buy side. */
+/* The readings too old to stand under the scored close's date: { k: the reading's own date }. Only Fear & Greed can
+   be: its history is a community file that can stop while the daily feed goes on (ruling H), and every other reading
+   is cut from series that end on the scored close. A reading with no date, or a feed with no close date, is not
+   called stale: nothing here is guessed. */
+function layersGaugeStale(input, G = LAYERS_GAUGES) {
+  const fg = (input && input.fearGreed) || [], at = fg.length ? fg[fg.length - 1].d : null;
+  const days = (Date.parse(input && input.asOf) - Date.parse(at)) / 86400000;
+  return days > G.fgStaleDays ? { fearGreed: at } : {};
+}
 function layersGaugeReadings(input, breadth, G = LAYERS_GAUGES) {
   const m = (input && input.market) || {}, f = (input && input.funds) || {}, n = G.sessions;
   const cl = s => (s && s.c) || null, adj = s => (s && (s.a || s.c)) || null;
@@ -1502,7 +1513,7 @@ function layersGaugeReadings(input, breadth, G = LAYERS_GAUGES) {
   return {
     vix: last(cl(m.vix)),
     breadth: lyNum(breadth),
-    fearGreed: lyNum(fg.length ? fg[fg.length - 1].v : NaN),
+    fearGreed: lyNum(fg.length && !layersGaugeStale(input, G).fearGreed ? fg[fg.length - 1].v : NaN),
     stoch: wk.length ? lyNum(wk[wk.length - 1]) : NaN,
     spx200: lyPct(last(spy), sma(spy, 200)),
     cross: lyPct(sma(spy, 50), sma(spy, 200)),
@@ -1528,9 +1539,10 @@ function layersGaugeText(k, raw) {
    reading is missing), side 'buy' | 'short' | null, weight (its share of its side, 0 when it weighs nothing) }), the
    two sides, the big needle and its shade. The buy side is read on the buy readings that exist (their shares
    re-based to 100) and `missing` names the ones that do not; with no buy reading at all, or without the short
-   side's reading, there is no big needle (`big` null): the panel says so and draws nothing in its place. */
+   side's reading, there is no big needle (`big` null): the panel says so and draws nothing in its place. `stale`
+   lists the missing readings that are missing because they are too old ([{ k, name, d: the reading's date }]). */
 function layersGauges(input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_RECORD) {
-  const raw = layersGaugeReadings(input, breadth, G), exact = {};
+  const raw = layersGaugeReadings(input, breadth, G), exact = {}, old = layersGaugeStale(input, G);
   const list = G.list.map(d => {
     const e = layersGaugeNeedle(d.scale, raw[d.k]);
     exact[d.k] = e;
@@ -1552,6 +1564,7 @@ function layersGauges(input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_REC
     buy: b.v == null ? null : Math.round(b.v), short: s.v == null ? null : Math.round(s.v),
     big: e, zone, word: have ? G.words[zone] : null,
     missing: names([...b.missing, ...s.missing]),
+    stale: Object.keys(old).map(k => ({ k, name: G.list.find(d => d.k === k).name, d: old[k] })),
     record: have ? REC.zones[zone] : null, note: have ? REC.notes[zone] : null, all: REC.all, measured: REC.measured, from: REC.from, to: REC.to };
 }
 function lyHzWeights(h, R = LAYERS_RULES, haveOptions = false) {
