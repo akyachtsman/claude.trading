@@ -7,7 +7,7 @@ import { test, expect, gotoDemo } from './lib/desk.js';
 // gauge in the car"; "smaller gages for all the indicators below, and then one big gauge, which would be a weighted sum of
 // all the other gages on top"). On the demo: the panel sits right above the Strategies Chart row with a Demo lamp; the big
 // gauge's number, word and needle are layersGauges() over the demo input (the sums themselves are tools/unit/gauges.test.mjs);
-// thirteen small gauges in four groups plus the options tile in shadow, each with its needle, its reading and its side and
+// nine small gauges in three groups plus the options tile in shadow, each with its needle, its reading and its side and
 // weight in words; green is drawn only on a gauge that counts toward buy and red only on the one that counts toward short;
 // the record of the big needle's shade is printed; the panel strip links to it; nothing scrolls sideways and every dial
 // fits its tile. Live it rides on the Strategies Chart's feed (S83).
@@ -34,7 +34,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   const want = await page.evaluate(() => {
     const input = buildDemoLayersInput(new Date()), g = layersGauges(input, layersScore(input).breadth);
     return { big: g.big, word: g.word, zone: g.zone, buy: g.buy, short: g.short, days: g.record.days, spells: g.record.spells, up: g.record.up,
-      list: g.list.map(x => ({ k: x.k, name: x.name, needle: x.needle, text: x.text, side: x.side, weight: x.weight })) };
+      list: g.list.map(x => ({ k: x.k, name: x.name, needle: x.needle, text: x.text, side: x.side, weight: x.weight, why: x.why, unit: LAYERS_GAUGES.list.find(d => d.k === x.k).unit })) };
   });
   expect(Number.isInteger(want.big), 'the demo has a big needle').toBe(true);
   const sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
@@ -57,19 +57,22 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(page.locator('#ggSide .gg-rec-cell')).toHaveCount(5);
   await expect(page.locator('#ggSide .gg-rec-cell').first()).toHaveText('S&P rose over a month' + want.up + '%');
   await expect(page.locator('#ggSide .gg-words').first()).toContainText(want.days.toLocaleString('en-US') + ' days like this in ' + want.spells + ' spells since 1993.');
-  await expect(page.locator('#ggSide .gg-note'), 'the weights are said to be a proposal, and the panel an order of nothing').toContainText('first proposal');
+  await expect(page.locator('#gaugesPanel .gg-legend .gg-note'), 'the weights are said to be a proposal, and the panel an order of nothing').toContainText('first proposal');
+  await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('never an order');
 
-  // 3. The small gauges: thirteen in four groups and the options tile in shadow, each the rules' own needle and reading.
-  expect(await page.locator('#ggRows .gg-grp-h').allTextContents()).toEqual(['Mood', 'Momentum', 'Sentiment', 'Macro', 'Options market']);
-  expect(await page.locator('#ggRows .gg-grp').evaluateAll(g => g.map(x => x.querySelectorAll('.gg-tile').length))).toEqual([4, 3, 2, 4, 1]);
+  // 3. The small gauges: nine in three groups (no Macro: the owner, 2026-12-27) and the options tile in shadow, each the rules' own needle and reading.
+  expect(await page.locator('#ggRows .gg-grp-h').allTextContents()).toEqual(['Mood', 'Momentum', 'Sentiment', 'Options market']);
+  expect(await page.locator('#ggRows .gg-grp').evaluateAll(g => g.map(x => x.querySelectorAll('.gg-tile').length))).toEqual([4, 3, 2, 1]);
   const tiles = await page.locator('#ggRows .gg-tile').evaluateAll(ts => ts.map(t => {
     const needle = t.querySelector('.gg-needle'), svg = t.querySelector('svg');
     return { k: t.dataset.k, name: t.querySelector('.gg-name').textContent, val: t.querySelector('.gg-val').textContent, chip: t.querySelector('.gg-w').textContent,
+      why: t.querySelector('.gg-why').textContent, unit: t.querySelector('.gg-unit').textContent, lean: t.dataset.lean,
+      order: [...t.children].map(c => c.className.split(' ')[0]).join(' '),
       needle: t.dataset.needle, turn: needle ? needle.getAttribute('transform') : null, label: svg.getAttribute('aria-label'), role: svg.getAttribute('role'), title: t.title,
       bands: [...svg.querySelectorAll('.gg-band')].map(b => b.getAttribute('class').replace('gg-band ', '')), ticks: svg.querySelectorAll('.gg-tick').length };
   }));
-  expect(tiles.length).toBe(14);
-  const chip = g => (g.side === 'buy' ? 'buy side ' + g.weight + '%' : g.side === 'short' ? 'short side ' + g.weight + '%' : 'weight 0');
+  expect(tiles.length).toBe(10);
+  const chip = g => (g.side === 'buy' ? 'buy ' + g.weight + '%' : g.side === 'short' ? 'short ' + g.weight + '%' : 'weight 0');
   const GREY = ['gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn'];
   for (const [i, g] of want.list.entries()) {
     const t = tiles[i];
@@ -77,6 +80,11 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     expect(angle(t.turn), g.k + ': its needle').toBeCloseTo(g.needle / 2, 1);
     expect(t.role).toBe('img');
     expect(t.label, g.k + ': the dial is named with its reading').toContain(g.name + ': ' + g.text);
+    /* why it leans: the rule's own phrase for the side the needle stands on, above the dial, and in the dial's name */
+    expect([t.why, t.unit], g.k + ': its phrase and its symbol').toEqual([g.why, g.unit]);
+    expect(t.lean, g.k).toBe(g.needle > 20 ? 'buy' : g.needle < -20 ? 'short' : 'flat');
+    expect(t.order, g.k + ': the name, the reason, the dial with its reading, the symbol').toBe('gg-name gg-why gg-dial gg-unit');
+    expect(t.label).toContain(g.why);
     expect(t.title, g.k + ': the scale is in the tooltip').toMatch(/: S at .+, 0 at .+, B at .+\.$/);
     expect(t.ticks, 'a small dial has a tick every 10 points').toBe(21);
     expect(t.bands, g.k + ': green only where it counts toward buy, red only toward short').toEqual(
@@ -84,26 +92,61 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   }
   expect(want.list.filter(g => g.side === 'buy').map(g => [g.k, g.weight]), 'the proposed buy side').toEqual([['vix', 50], ['breadth', 25], ['fearGreed', 25]]);
   expect(want.list.filter(g => g.side === 'short').map(g => [g.k, g.weight]), 'the proposed short side').toEqual([['cross', 100]]);
-  expect([tiles[13].k, tiles[13].name, tiles[13].val, tiles[13].chip, tiles[13].turn, tiles[13].bands], 'the options tile: named, no needle, no weight')
-    .toEqual(['options', 'Calls vs puts', 'in shadow', 'weight 0', null, GREY]);
+  expect([tiles[9].k, tiles[9].name, tiles[9].val, tiles[9].chip, tiles[9].turn, tiles[9].bands], 'the options tile: named, no needle, no weight')
+    .toEqual(['options', 'Calls vs puts', 'shadow', 'weight 0', null, GREY]);
 
   // 4. Green and red are the dial's own colours, and the arc of a gauge that weighs nothing is grey.
   const paint = await page.evaluate(() => {
     const s = sel => getComputedStyle(document.querySelector(sel)).stroke;
-    return { g: s('#ggBig .gg-z6'), r: s('#ggBig .gg-z0'), n: s('#ggBig .gg-zn'), zero: s('.gg-tile[data-k="oil"] .gg-band') };
+    return { g: s('#ggBig .gg-z6'), r: s('#ggBig .gg-z0'), n: s('#ggBig .gg-zn'), zero: s('.gg-tile[data-k="junk"] .gg-band') };
   });
   expect(paint.g).toBe('rgb(18, 161, 80)');
   expect(paint.r).toBe('rgb(217, 43, 43)');
   expect(paint.zero).toBe(paint.n);
 
-  // 5. It fits: no sideways scroll, every dial inside its box, nothing wider than the panel.
-  const fit = await page.evaluate(() => {
-    const p = document.getElementById('gaugesPanel').getBoundingClientRect();
-    const out = [...document.querySelectorAll('#gaugesPanel svg.gg-fan')].filter(s => { const r = s.getBoundingClientRect(), b = s.parentElement.getBoundingClientRect(); return r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.width < 100; }).length;
-    const wide = [...document.querySelectorAll('#gaugesPanel *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < p.left - 0.5 || r.right > p.right + 0.5); }).length;
-    return { page: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, out, wide };
+  expect(want.list.find(g => g.k === 'stoch').unit, 'the Stochastic names its symbol').toBe('SPY, 13-week %K');
+  expect(new Set(want.list.map(g => g.why)).size, 'nine phrases of their own').toBe(9);
+  // ...and the phrase follows the needle to the other side. Cyclicals leans the owner's way (2026-12-27: "Money moving
+  // into the cyclicals. That would be a buy, and money moving out would be a sell"): leading staples is the buy side.
+  const sides = await page.evaluate(() => {
+    const read = () => { const t = document.querySelector('.gg-tile[data-k="cyclicals"]'); return [t.dataset.lean, t.querySelector('.gg-why').textContent, Number(t.dataset.needle) > 0]; };
+    const make = to => { const input = buildDemoLayersInput(new Date()), y = input.funds.XLY, p = input.funds.XLP;
+      for (const f of [y, p]) for (const key of ['a', 'c']) if (f[key]) f[key][f[key].length - 1] = f[key][f[key].length - 22] * (f === y ? to : 1);
+      ggSetInput(input, 50); return read(); };
+    const out = [make(1.06), make(0.94), make(1)];
+    const input = buildDemoLayersInput(new Date()); ggSetInput(input, layersScore(input).breadth);
+    return out;
   });
-  expect(fit, 'nothing spills').toEqual({ page: true, out: 0, wide: 0 });
+  expect(sides).toEqual([['buy', 'Cyclicals lead staples: investors want risk.', true], ['short', 'Cyclicals lag staples: investors turn cautious.', false], ['flat', 'Cyclicals and staples moved together.', false]]);
+
+  // 5. It fits: no sideways scroll, every dial inside its box, nothing wider than the panel.
+  const fitOf = () => page.evaluate(() => {
+    const p = document.getElementById('gaugesPanel').getBoundingClientRect();
+    const out = [...document.querySelectorAll('#gaugesPanel svg.gg-fan')].filter(s => { const r = s.getBoundingClientRect(), b = s.parentElement.getBoundingClientRect(); return r.left < b.left - 0.5 || r.right > b.right + 0.5 || r.width < 60; }).length;
+    const wide = [...document.querySelectorAll('#gaugesPanel *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < p.left - 0.5 || r.right > p.right + 0.5); }).length;
+    /* a reading or a weight cut off at its tile's edge, a name or a phrase cut short */
+    const cut = [...document.querySelectorAll('#gaugesPanel .gg-tile')].filter(t => { const b = t.getBoundingClientRect();
+      return [...t.querySelectorAll('.gg-val, .gg-w, .gg-name, .gg-why, .gg-unit')].some(e => { const r = e.getBoundingClientRect(); return r.right > b.right + 0.5 || r.left < b.left - 0.5 || e.scrollWidth > e.clientWidth + 1; }); }).length;
+    const why = [...document.querySelectorAll('#gaugesPanel .gg-why')].map(e => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight));
+    return { page: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, out, wide, cut, lines: Math.round(Math.max(...why)), vw: window.innerWidth, h: Math.round(p.height) };
+  });
+  const fit = await fitOf();
+  expect({ page: fit.page, out: fit.out, wide: fit.wide, cut: fit.cut }, 'nothing spills and nothing is cut off').toEqual({ page: true, out: 0, wide: 0, cut: 0 });
+  expect(fit.lines, 'a phrase is brief: two lines at most above its dial').toBeLessThanOrEqual(2);
+  /* The owner, 2026-12-27: "the gauge panel is way too big. Let's shrink it." It was 852px tall on a desktop, 2,541 on a
+     tablet and 2,504 on a phone; these ceilings keep it from growing back (measured 443, 793 and 1,523). */
+  const ceiling = fit.vw > 1180 ? 540 : fit.vw > 640 ? 920 : 1750;
+  expect(fit.h, 'the panel stays compact at ' + fit.vw + 'px wide').toBeLessThanOrEqual(ceiling);
+
+  /* ...and so is every phrase a gauge can show, whichever side its needle stands on (a tablet's tile is the narrowest) */
+  const long = await page.evaluate(() => { const bad = [];
+    for (const side of ['short', 'flat', 'buy']) for (const t of document.querySelectorAll('#gaugesPanel .gg-tile[data-k]')) {
+      const d = LAYERS_GAUGES.list.find(x => x.k === t.dataset.k), e = t.querySelector('.gg-why'); if (!d) continue;
+      e.textContent = d.why[side];
+      if (e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight) > 2.2 || e.scrollWidth > e.clientWidth + 1) bad.push(d.k + ' ' + side);
+    }
+    ggSetInput(buildDemoLayersInput(new Date()), 50); return bad; });
+  expect(long, 'no phrase needs a third line').toEqual([]);
 
   // 6. A day with no short-side reading draws no big needle and says why; the small gauges that can be read still are.
   await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); delete input.market.spy; ggSetInput(input, 50); });
@@ -113,8 +156,13 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(page.locator('#ggSide .gg-sum')).toContainText('cannot be read today');
   await expect(page.locator('#ggSide .gg-sum')).toContainText('50-day vs 200-day');
   await expect(page.locator('#ggSide .gg-rec-cell')).toHaveCount(0);
-  await expect(page.locator('.gg-tile[data-k="cross"] .gg-val')).toHaveText('not available');
+  await expect(page.locator('.gg-tile[data-k="cross"] .gg-val')).toHaveText('—');
   await expect(page.locator('.gg-tile[data-k="vix"] .gg-needle')).toHaveCount(1);
+  /* a gauge with no reading still fits its tile (the label was 'not available', too wide beside a compact dial) */
+  expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nothing is cut off when readings are missing').toEqual([true, 0, 0, 0]);
+  await page.evaluate(() => ggSetInput({ market: {}, fearGreed: [] }, null));
+  await expect(page.locator('#gaugesPanel .gg-tile .gg-needle')).toHaveCount(0);
+  expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nor when every reading is missing').toEqual([true, 0, 0, 0]);
 
   // 7. A Fear & Greed reading more than seven days older than the close is not today's: the tile says so with its
   //    date, the panel names it STALE, and the big needle is read without it (the same rule's own number).
@@ -127,13 +175,14 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     return { big: g.big, at: g.stale.length ? lyDay(g.stale[0].d) : null, missing: g.missing };
   });
   expect(stale.missing, 'the rule leaves it out').toEqual(['Fear & Greed']);
-  await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-val')).toHaveText('not available');
+  await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-val')).toHaveText('—');
   await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-unit')).toHaveText('stale: last reading ' + stale.at);
   await expect(page.locator('.gg-tile[data-k="fearGreed"] .gg-needle')).toHaveCount(0);
   await expect(page.locator('#ggSide .gg-stale')).toHaveCount(1);
   await expect(page.locator('#ggSide .gg-stale')).toContainText('Fear & Greed is STALE: its last reading is from ' + stale.at);
   await expect(page.locator('#ggSide .gg-stale')).toContainText('left out and not counted');
   await expect(page.locator('#ggBig')).toHaveAttribute('data-big', String(stale.big));
+  expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'the stale tile fits too').toEqual([true, 0, 0, 0]);
   // ...and a fresh reading clears every trace of it
   await page.evaluate(() => ggSetInput(buildDemoLayersInput(new Date()), 50));
   await expect(page.locator('#ggSide .gg-stale')).toHaveCount(0);
