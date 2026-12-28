@@ -29,12 +29,23 @@ const GG_BIG = 400, GG_SMALL = 136;   /* the dials' own drawing widths; the styl
    ruling M), so it is named, drawn without a needle and weighs nothing. */
 const GG_SHADOW = Object.freeze({ name: 'Calls vs puts', text: 'shadow', unit: 'no record yet', why: 'The options lean is not counted yet.' });
 const GG_SHADOW_GROUP = 'Options market';
+/* The event alarm's two tiles (owner 2026-12-27: "anticipating geopolitical events around the world. Can you incorporate
+   that as a major gauge?"). The first reads the market (the VIX over its 3-month version, layersEventAlarm); the
+   second, the news watch, is not connected yet, so it is named and drawn without a needle: real data or nothing. */
+const GG_EVENTS_GROUP = 'World events';
+const GG_EVENT = Object.freeze({ name: 'Event alarm', unit: 'VIX vs its 3-month' });
+const GG_NEWS = Object.freeze({ name: 'News watch', text: 'off', unit: 'no feed yet', why: 'World, US and sector headlines: not connected yet.' });
+/* The 3-month VIX's daily closes ({ t, c }), which the daily feed does not carry: fetched once for each scored close
+   through the price proxy (live only; the demo input has its own) and attached to the input the panel reads. */
+let ggVix3m = null, ggVix3mFor = null, ggVix3mBusy = false;
+const GG_ENDS = Object.freeze(['S', 'B']), GG_EVENT_ENDS = Object.freeze(['!', '']);
 let ggUid = 0;
 
 /* One fuel gauge as an SVG. `v` the needle in points (−100…+100; null draws the face without a needle), `kind` which
    side of the arc is coloured ('both' every gauge with a reading, 'none' the options tile; 'buy' and 'short' paint one
-   side only and are not used since the owner asked for both on every gauge), `label` its accessible name. */
-function ggFan(S, v, kind, label) {
+   side only: 'short' is the event alarm's, which never leans buy), `label` its accessible name, `ends` the letters at
+   the scale's two ends (S and B; the event alarm has '!' on the left and nothing on the right). */
+function ggFan(S, v, kind, label, ends = GG_ENDS) {
   const big = S > 300, id = 'ggClip' + (++ggUid);
   const pad = big ? 8 : 5, cx = S / 2, R = (S / 2 - pad) / Math.sin(ggRad(GG_SIDE)), cy = pad + R;
   const pt = (r, deg) => [cx + r * Math.sin(ggRad(deg)), cy - r * Math.cos(ggRad(deg))];
@@ -68,8 +79,8 @@ function ggFan(S, v, kind, label) {
     add('line', { x1: ggF(x1), y1: ggF(y1), x2: ggF(x2), y2: ggF(y2), class: k === 1 ? 'gg-tick gg-tick--minor' : 'gg-tick', 'stroke-width': w });
   }
   const text = (r, at, str, cls, size) => { const [tx, ty] = pt(r, at); add('text', { x: ggF(tx), y: ggF(ty), class: 'gg-t ' + cls, 'font-size': size }, str); };
-  text(rt - lM - (big ? 17 : 10), -GG_SWEEP, 'S', 'gg-t--s', big ? 28 : 16);
-  text(rt - lM - (big ? 17 : 10), GG_SWEEP, 'B', 'gg-t--b', big ? 28 : 16);
+  if (ends[0]) text(rt - lM - (big ? 17 : 10), -GG_SWEEP, ends[0], 'gg-t--s', big ? 28 : 16);
+  if (ends[1]) text(rt - lM - (big ? 17 : 10), GG_SWEEP, ends[1], 'gg-t--b', big ? 28 : 16);
   add('path', { d: shape, class: 'gg-gloss' });
   if (v != null) {
     const nw = big ? 4.2 : 2.3, tip = cy - (rt - 1);
@@ -128,6 +139,28 @@ function ggTile(g) {
     el('div', 'gg-unit', old ? 'stale: last reading ' + lyDay(old.d) : g.unit));
   return box;
 }
+function ggEventTile(d) {
+  const ev = d.events, box = el('div', 'gg-tile gg-tile--event');
+  const lean = ev.needle == null ? 'no reading' : ev.needle === 0 ? 'needle at 0, calm' : 'needle ' + ggSign(ev.needle) + ' of 100, toward alarm';
+  box.dataset.k = 'events';
+  box.dataset.needle = ev.needle == null ? '' : String(ev.needle);
+  box.dataset.level = ev.level == null ? '' : String(ev.level);
+  box.title = GG_EVENT.name + ': the VIX divided by its 3-month version. Above ' + LAYERS_GAUGES.events.alarm.toFixed(2) + ' the alarm is on and the big needle is held at Lean buy. Click for its readings and sources.';
+  const chip = el('span', 'gg-w ' + (ev.level === 2 ? 'gg-w--alarm' : ev.level === 1 ? 'gg-w--short' : 'gg-w--zero'), ev.level == null ? 'no reading' : d.held ? 'holding buy' : ev.word.toLowerCase());
+  box.append(el('h4', 'gg-name', GG_EVENT.name), el('p', 'gg-why', ev.why || 'No 3-month VIX for this close.'),
+    ggDial(ggOpener(ggFan(GG_SMALL, ev.needle, 'short', GG_EVENT.name + ': ' + ev.text + ', ' + lean + (ev.why ? '. ' + ev.why : ''), GG_EVENT_ENDS), 'events', GG_EVENT.name), ev.text, chip),
+    el('div', 'gg-unit', GG_EVENT.unit));
+  return box;
+}
+function ggNewsTile() {
+  const box = el('div', 'gg-tile gg-tile--shadow');
+  box.dataset.k = 'news';
+  box.title = GG_NEWS.name + ': a watch on world, US and sector headlines for events in the days ahead. Not connected yet, so it has no needle.';
+  box.append(el('h4', 'gg-name', GG_NEWS.name), el('p', 'gg-why', GG_NEWS.why),
+    ggDial(ggFan(GG_SMALL, null, 'none', GG_NEWS.name + ': not connected, no needle'), GG_NEWS.text, el('span', 'gg-w gg-w--zero', 'not counted')),
+    el('div', 'gg-unit', GG_NEWS.unit));
+  return box;
+}
 function ggShadowTile() {
   const box = el('div', 'gg-tile gg-tile--shadow');
   box.dataset.k = 'options';
@@ -139,7 +172,7 @@ function ggShadowTile() {
 }
 const ggPct = v => fmtPct(v).replace(/\.(\d)\d%$/, '.$1%');   /* the record's own one decimal */
 function ggRecord(d) {
-  const r = d.record, short = d.zone < 3, wrap = el('div', 'gg-rec');
+  const r = d.record, short = d.recordZone < 3, wrap = el('div', 'gg-rec');
   const cell = (k, v) => { const c = el('div', 'gg-rec-cell'); c.append(el('span', 'gg-rec-k', k), el('b', 'gg-rec-v', v)); wrap.appendChild(c); };
   cell('S&P rose over a month', r.up + '%');
   cell('Average', ggPct(r.avg));
@@ -166,20 +199,22 @@ function renderGauges() {
   if (!d || !big || !side || !rows) return;
   ggUid = 0;
   const has = d.big != null, tone = !has || d.zone === 3 ? 'flat' : d.zone > 3 ? 'buy' : 'short';
-  const bigLabel = has ? 'Buy or short: ' + ggSign(d.big) + ' of 100, ' + d.word : 'Buy or short: no reading';
+  const bigLabel = has ? 'Buy or short: ' + ggSign(d.big) + ' of 100, ' + d.word + (d.held ? ', held by the event alarm' : '') : 'Buy or short: no reading';
   const read = el('div', 'gg-read', has ? ggSign(d.big) : '—');
   read.id = 'ggRead';
   if (has) read.appendChild(el('small', '', ' of 100'));
   const word = el('span', 'gg-chip gg-chip--' + tone, has ? d.word : 'No reading');
   word.id = 'ggWord';
   big.replaceChildren(el('div', 'gg-cap', 'Buy or short'), ggOpener(ggFan(GG_BIG, d.big, 'both', bigLabel), 'big', 'Buy or short'), read, word);
+  if (d.held) { const h = el('div', 'gg-held', 'Held by the event alarm'); h.id = 'ggHeld'; big.appendChild(h); }
+  big.dataset.held = d.held ? '1' : '';
   big.dataset.big = has ? String(d.big) : '';
   big.dataset.zone = has ? String(d.zone) : '';
 
   /* under the gauges, one strip: the sum in words and bars, the shade's record, what the record says */
   const sum = el('p', 'gg-sum'), how = el('div', 'gg-how'), says = el('div', 'gg-says');
   if (has) {
-    sum.append('The big needle is ', el('b', '', 'buy side ' + d.buy), ' minus ', el('b', '', 'short side ' + d.short), ', in points, not a percent chance: S is −100, B is +100.');
+    sum.append('The big needle is ', el('b', '', 'buy side ' + d.buy), ' minus ', el('b', '', 'short side ' + d.short), d.held ? ', held at ' + ggSign(d.big) + ' by the event alarm. In points' : ', in points', ', not a percent chance: S is −100, B is +100.');
   } else {
     sum.textContent = 'The big needle cannot be read today: ' + (d.missing.length ? d.missing.join(', ') + (d.missing.length > 1 ? ' are' : ' is') + ' not available.' : 'its readings are not available.');
   }
@@ -190,6 +225,13 @@ function renderGauges() {
     const r = d.record, words = el('p', 'gg-words');
     words.append(el('b', '', r.days.toLocaleString('en-US') + ' days like this in ' + r.spells + ' spells since 1993.'), ' ' + d.note);
     says.append(words);
+    const ev = d.events, E = LAYERS_GAUGES_RECORD.events, since = E.from.slice(0, 4);
+    if (ev.level === 2) {
+      const p = el('p', 'gg-words gg-alarm'), on = d.held ? E.buyOn : E.on, off = d.held ? E.buyOff : E.off;
+      p.append(el('b', '', d.held ? 'Held at Lean buy.' : 'The event alarm is on.'), (d.held ? ' Fear alone would read ' + ggSign(d.sum) + ' (' + d.sumWord + '), but the event alarm is on: the' : ' The') + ' VIX is ' + ev.text + ' times its 3-month version, so the market is pricing trouble now. '
+        + (d.held ? 'On buy days like this' : 'On days like this') + ' since ' + since + ' the S&P 500 fell 10% or more within a month ' + on.fell10 + '% of the time, against ' + off.fell10 + '% with the alarm off.');
+      says.append(p);
+    }
     if (d.missing.length) says.append(el('p', 'gg-words', d.missing.join(', ') + (d.missing.length > 1 ? ' are' : ' is') + ' not available today: the buy side is read on the others.'));
   }
   says.append(...ggStaleWords(d));
@@ -211,16 +253,37 @@ function renderGauges() {
     }
     return row;
   };
-  rows.replaceChildren(rowOf(groups.slice(0, 2), 'gg-row--1'), rowOf(groups.slice(2), 'gg-row--2'));
+  /* the event alarm leads the second row, right beside the big gauge it can hold */
+  rows.replaceChildren(rowOf(groups.slice(0, 2), 'gg-row--1'), rowOf([[GG_EVENTS_GROUP, [ggEventTile(d), ggNewsTile()]], ...groups.slice(2)], 'gg-row--2'));
 }
 
-/* Called with every NEW scored input and that day's breadth (demo once; live once per new session). */
-function ggSetInput(input, breadth) {
+/* Called with every NEW scored input and that day's breadth (demo once; live once per new session, with `live` set:
+   only then is the 3-month VIX asked for). */
+/* The input with the 3-month VIX attached, where the panel has fetched it and the input lacks it (the demo's has it). */
+function ggWithEvents(input) {
+  return input && input.market && !input.market.vix3m && ggVix3m ? { ...input, market: { ...input.market, vix3m: ggVix3m } } : input;
+}
+/* Live only: one request for the 3-month VIX per scored close. A failure leaves the alarm without a reading (the
+   tile says so and nothing is held); the next close, or a reload, asks again. */
+function ggLoadEvents(input, breadth) {
+  if (!input.market || input.market.vix3m || ggVix3mBusy || ggVix3mFor === input.asOf || typeof deskQuote !== 'function') return;
+  ggVix3mBusy = true;
+  deskQuote('^VIX3M', 'daily').then(out => {
+    const s = out && out.ok && out.series;
+    if (!s || !Array.isArray(s.t) || !Array.isArray(s.c)) throw new Error((out && out.error) || 'no series');
+    ggVix3m = { t: s.t, c: s.c }; ggVix3mFor = input.asOf;
+  }).catch(e => { ggVix3mFor = input.asOf; console.warn('Gauges: the 3-month VIX did not load', e && e.message); })
+    .finally(() => { ggVix3mBusy = false; if (ggVix3m && ggInput && ggInput[2] === input) ggSetInput(input, breadth, true); });
+}
+function ggSetInput(input, breadth, live) {
   const sec = document.getElementById('gaugesPanel');
   if (!sec || !input) return;
+  const fed = input;
+  input = ggWithEvents(input);
   try { ggData = layersGauges(input, breadth); } catch (e) { console.warn('Gauges: the readings failed', e && e.message); return; }
-  ggInput = [input, breadth];
+  ggInput = [input, breadth, fed];
   sec.hidden = false;
+  if (live) ggLoadEvents(fed, breadth);   /* the demo never asks the network: its input has its own 3-month VIX */
   ggWireDetail();
   renderGauges();
   ggPaintLamp();

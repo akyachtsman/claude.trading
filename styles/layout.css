@@ -1681,6 +1681,9 @@
 .gg-chip--buy, .gg-w--buy { background: var(--gg-buy-bg); color: var(--gg-buy-ink); }
 .gg-chip--short, .gg-w--short { background: var(--gg-short-bg); color: var(--gg-short-ink); }
 .gg-chip--flat, .gg-w--zero { background: var(--gg-zero-bg); color: var(--gg-zero-ink); }
+.gg-w--alarm { background: var(--gg-short-ink); color: var(--gg-face, #0e0f12); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }   /* the event alarm, on */
+.gg-held { margin-top: 4px; font: 600 var(--font-2xs)/1.4 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--gg-short-ink); text-align: center; }
+.gg-alarm b { color: var(--gg-short-ink); }
 .gg-rows { display: flex; flex-wrap: wrap; min-width: 0; overflow: hidden; }
 .gg-row { display: contents; }
 .gg-grp { flex: var(--gg-n, 1) 1 calc(var(--gg-n, 1) * 140px); min-width: 0; margin: -1px 0 0 -1px; border-top: 1px solid var(--gg-line); border-left: 1px solid var(--gg-line); }
@@ -1766,7 +1769,7 @@
   /* the big gauge above the small ones, its number and word beside its dial */
   .gg-main { grid-template-columns: minmax(0, 1fr); }
   .gg-bigw { grid-template-columns: auto auto; justify-content: center; align-items: center; column-gap: 18px; border-right: 0; }
-  .gg-bigw .gg-cap { grid-column: 1 / -1; }
+  .gg-bigw .gg-cap, .gg-bigw .gg-held { grid-column: 1 / -1; }
   .gg-bigw .gg-open { grid-row: 2 / span 2; }
   .gg-bigw .gg-read { align-self: end; }
   .gg-bigw .gg-chip { align-self: start; justify-self: center; }

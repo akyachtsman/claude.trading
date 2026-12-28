@@ -893,10 +893,13 @@ test('S83: the Layers panel loads its live feed only when switched on, and shows
   await expect(live.locator('#gaugesPanel')).toBeVisible();
   await expect(live.locator('#ggLamp')).toHaveText('EOD');
   await expect(live.locator('#ggStamp')).toHaveText('Close of ' + day);
-  const wantGg = await live.evaluate(() => { const g = layersGauges(lyInput, lyData.breadth); return [(g.big > 0 ? '+' : g.big < 0 ? '−' : '') + Math.abs(g.big) + ' of 100', g.word, g.list.map(x => x.needle).join()]; });
+  /* the panel's own input is the payload's, with the 3-month VIX attached where the page fetched it (the event alarm) */
+  expect(await live.evaluate(() => [ggInput[2] === lyInput, ggInput[0].asOf === lyInput.asOf])).toEqual([true, true]);
+  const wantGg = await live.evaluate(() => { const g = layersGauges(ggInput[0], lyData.breadth); return [(g.big > 0 ? '+' : g.big < 0 ? '−' : '') + Math.abs(g.big) + ' of 100', g.word, g.list.map(x => x.needle).join()]; });
   await expect(live.locator('#ggRead')).toHaveText(wantGg[0]);
   await expect(live.locator('#ggWord')).toHaveText(wantGg[1]);
-  expect(await live.locator('#ggRows .gg-tile').evaluateAll(t => t.slice(0, 9).map(x => x.dataset.needle).join()), 'nine needles off the payload').toBe(wantGg[2]);
+  expect(await live.evaluate(() => LAYERS_GAUGES.list.map(g => document.querySelector('#ggRows .gg-tile[data-k="' + g.k + '"]').dataset.needle).join()), 'nine needles off the payload').toBe(wantGg[2]);
+  await expect(live.locator('#ggRows .gg-tile[data-k="events"]'), 'the event alarm has its tile').toHaveCount(1);
   await expect(live.locator('#panelStrip a[data-strip="gauges"]')).toBeVisible();
 
   // 4. The next session is still being gathered: named in the stamp, nothing rescored.

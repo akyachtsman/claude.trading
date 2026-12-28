@@ -62,9 +62,10 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('never an order');
 
   // 3. The small gauges: nine in three groups (no Macro: the owner, 2026-12-27) and the options tile in shadow, each the rules' own needle and reading.
-  expect(await page.locator('#ggRows .gg-grp-h').allTextContents()).toEqual(['Mood', 'Momentum', 'Sentiment', 'Options market']);
-  expect(await page.locator('#ggRows .gg-grp').evaluateAll(g => g.map(x => x.querySelectorAll('.gg-tile').length))).toEqual([4, 3, 2, 1]);
-  const tiles = await page.locator('#ggRows .gg-tile').evaluateAll(ts => ts.map(t => {
+  expect(await page.locator('#ggRows .gg-grp-h').allTextContents()).toEqual(['Mood', 'Momentum', 'World events', 'Sentiment', 'Options market']);
+  expect(await page.locator('#ggRows .gg-grp').evaluateAll(g => g.map(x => x.querySelectorAll('.gg-tile').length))).toEqual([4, 3, 2, 2, 1]);
+  /* the event alarm's two tiles are step 9's */
+  const tiles = await page.locator('#ggRows .gg-tile:not([data-k="events"]):not([data-k="news"])').evaluateAll(ts => ts.map(t => {
     const needle = t.querySelector('.gg-needle'), svg = t.querySelector('svg');
     return { k: t.dataset.k, name: t.querySelector('.gg-name').textContent, val: t.querySelector('.gg-val').textContent, chip: t.querySelector('.gg-w').textContent,
       why: t.querySelector('.gg-why').textContent, unit: t.querySelector('.gg-unit').textContent, lean: t.dataset.lean,
@@ -99,7 +100,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   //    The legend shows the three chips and says what each means.
   const paint = await page.evaluate(() => {
     const s = sel => getComputedStyle(document.querySelector(sel)).stroke;
-    return { g: s('#ggBig .gg-z6'), r: s('#ggBig .gg-z0'), n: s('#ggBig .gg-zn'), zeroR: s('.gg-tile[data-k="junk"] .gg-z0'), zeroG: s('.gg-tile[data-k="junk"] .gg-z6'), shadow: s('.gg-tile--shadow .gg-band') };
+    return { g: s('#ggBig .gg-z6'), r: s('#ggBig .gg-z0'), n: s('#ggBig .gg-zn'), zeroR: s('.gg-tile[data-k="junk"] .gg-z0'), zeroG: s('.gg-tile[data-k="junk"] .gg-z6'), shadow: s('.gg-tile--shadow[data-k="options"] .gg-band') };
   });
   expect(paint.g).toBe('rgb(18, 161, 80)');
   expect(paint.r).toBe('rgb(217, 43, 43)');
@@ -281,8 +282,69 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(back).toBeHidden();
   expect(await page.evaluate(() => { const a = document.activeElement; return [a.dataset.open, a.isConnected, a === document.querySelector('#ggBig .gg-open')]; })).toEqual(['big', true, true]);
   /* the options tile has no reading to list: a click on it opens nothing */
-  await page.locator('.gg-tile--shadow').click();
+  await page.locator('.gg-tile--shadow[data-k="options"]').click();
   await expect(back).toBeHidden();
   await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('Click a gauge for its readings and sources, line by line.');
+
+  // 9. The event alarm (the owner, 2026-12-27: "the fear is actually real ... Can you incorporate that as a major gauge?"):
+  //    its own dial, which runs from calm to alarm and never leans buy, leads the second row beside the news watch, which
+  //    is not connected yet. While it says Alarm the big needle is held at the top of Lean buy, and the panel says so.
+  const evTile = page.locator('.gg-tile[data-k="events"]'), newsTile = page.locator('.gg-tile[data-k="news"]');
+  const calm = await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); ggSetInput(input, 50); return { ev: ggData.events, held: ggData.held, why: LAYERS_GAUGES.events.why }; });
+  expect([calm.ev.text, calm.ev.word, calm.held]).toEqual(['0.89', 'Calm', false]);
+  expect(await evTile.evaluate(t => [t.querySelector('.gg-name').textContent, t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelector('.gg-unit').textContent, t.dataset.level, t.dataset.needle,
+    [...t.querySelectorAll('.gg-band')].map(b => b.getAttribute('class').replace('gg-band ', '')).join(), [...t.querySelectorAll('svg text')].map(x => x.textContent).join('|')]))
+    .toEqual(['Event alarm', calm.why[0], '0.89', 'calm', 'VIX vs its 3-month', '0', '0', 'gg-z0,gg-z1,gg-z2,gg-zn,gg-zn,gg-zn,gg-zn', '!']);
+  expect(await newsTile.evaluate(t => [t.querySelector('.gg-name').textContent, t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelector('.gg-unit').textContent, t.querySelectorAll('.gg-needle, .gg-open').length]))
+    .toEqual(['News watch', 'World, US and sector headlines: not connected yet.', 'off', 'not counted', 'no feed yet', 0]);
+  await expect(page.locator('#ggHeld')).toHaveCount(0);
+  await expect(page.locator('#ggSide .gg-alarm')).toHaveCount(0);
+  await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('While the event alarm is on, it is held at Lean buy.');
+  /* a panic with the alarm on: fear alone would read Strong buy; the needle stands at +47 and says who holds it */
+  const panic = (vix, far, fg, br) => page.evaluate(([vix, far, fg, br]) => { const input = buildDemoLayersInput(new Date()), m = input.market;
+    m.vix.c[m.vix.c.length - 1] = vix; if (far == null) delete m.vix3m; else m.vix3m.c[m.vix3m.c.length - 1] = far;
+    input.fearGreed.push({ d: input.asOf, v: fg }); ggSetInput(input, br);
+    return { sum: ggData.sum, sumWord: ggData.sumWord, big: ggData.big, word: ggData.word, held: ggData.held, text: ggData.events.text, why: LAYERS_GAUGES.events.why, rec: LAYERS_GAUGES_RECORD.events }; }, [vix, far, fg, br]);
+  const hot = await panic(45, 36, 5, 5);
+  expect([hot.held, hot.big, hot.word, hot.text, hot.sum > 47]).toEqual([true, 47, 'Lean buy', '1.25', true]);
+  await expect(page.locator('#ggRead')).toHaveText('+47 of 100');
+  await expect(page.locator('#ggWord')).toHaveText('Lean buy');
+  await expect(page.locator('#ggHeld')).toHaveText('Held by the event alarm');
+  expect(angle(await page.locator('#ggBig .gg-needle').getAttribute('transform')), 'the big needle is drawn where it is held').toBeCloseTo(23.5, 1);
+  expect(await evTile.evaluate(t => [t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelector('.gg-w').className, t.dataset.level, t.dataset.needle]))
+    .toEqual([hot.why[2], '1.25', 'holding buy', 'gg-w gg-w--alarm', '2', '-100']);
+  await expect(page.locator('#ggSide .gg-sum')).toContainText('held at +47 by the event alarm');
+  await expect(page.locator('#ggSide .gg-alarm')).toHaveText('Held at Lean buy. Fear alone would read +' + hot.sum + ' (' + hot.sumWord + '), but the event alarm is on: the VIX is 1.25 times its 3-month version, so the market is pricing trouble now. On buy days like this since 2006 the S&P 500 fell 10% or more within a month '
+    + hot.rec.buyOn.fell10 + '% of the time, against ' + hot.rec.buyOff.fell10 + '% with the alarm off.');
+  expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nothing is cut off while it holds').toEqual([true, 0, 0, 0]);
+  expect(await page.evaluate(() => document.getElementById('gaugesPanel').getBoundingClientRect().height), 'still compact while it holds').toBeLessThanOrEqual(await page.evaluate(() => innerWidth >= 1180 ? 560 : innerWidth >= 640 ? 960 : 1750));
+  /* its own list: the same plain parts, the two closes, and what it is doing to the big needle */
+  await evTile.locator('button.gg-open').click();
+  await expect(page.locator('#ggDetailTitle')).toHaveText('Event alarm');
+  expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(['What it is', 'The idea behind it', 'What the numbers mean', 'On the dial', 'The news watch', 'Where each number comes from']);
+  await expect(page.locator('#ggDetailBody .gg-dli--key .gg-dv')).toHaveText('1.25');
+  await expect(page.locator('#ggDetailBody .gg-dsec').nth(3).locator('.gg-dv').last()).toHaveText('holding: +' + hot.sum + ' shown as +47');
+  await expect(page.locator('#ggDetailBody .gg-dsec').nth(4)).toContainText('not connected yet');
+  expect(await page.locator('#ggDetailBody').textContent()).not.toMatch(NO_HISTORY);
+  await page.keyboard.press('Escape');
+  await page.locator('#ggBig button.gg-open').click();
+  await expect(page.locator('#ggDetailBody')).toContainText('The event alarm is on (the VIX is 1.25 times its 3-month version), so the needle is held at the top of Lean buy');
+  await page.keyboard.press('Escape');
+  await expect(back).toBeHidden();
+  /* the alarm on with nothing to hold: it says so and the needle is the sum */
+  const mild = await panic(30, 25, 50, 55);
+  expect([mild.held, mild.big === mild.sum, mild.text]).toEqual([false, true, '1.20']);
+  await expect(page.locator('#ggHeld')).toHaveCount(0);
+  await expect(evTile.locator('.gg-w')).toHaveText('alarm');
+  await expect(page.locator('#ggSide .gg-alarm')).toContainText('The event alarm is on. The VIX is 1.20 times its 3-month version');
+  await expect(page.locator('#ggSide .gg-alarm')).toContainText(mild.rec.on.fell10 + '% of the time, against ' + mild.rec.off.fell10 + '% with the alarm off.');
+  /* no 3-month VIX for the close: no reading, nothing held, and the demo asks the network for nothing */
+  const blind = await panic(45, null, 5, 5);
+  expect([blind.held, blind.big === blind.sum, blind.text]).toEqual([false, true, '—']);
+  expect(await evTile.evaluate(t => [t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelectorAll('.gg-needle').length]))
+    .toEqual(['No 3-month VIX for this close.', '—', 'no reading', 0]);
+  /* the news watch opens nothing */
+  await newsTile.click();
+  await expect(back).toBeHidden();
   expect(errs, 'no page errors').toEqual([]);
 });
