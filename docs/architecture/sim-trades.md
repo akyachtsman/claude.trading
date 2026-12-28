@@ -24,9 +24,14 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
 - **Real positions against the limits** (owner 2026-12-25: "use the simulated training as that panel and include real trades and simulated
   trades", "an indicator that says this is simulated versus real money", "alerts and red boxes around the position ... updated during
   trading hours"; rules file section 4, "Positions against the limits", ruling T, rules v30). The panel's title is **Trades**. On the Open
-  tab it lists the positions of IBKR's import (`DESK.data.accounts[].positions`, the same read the Accounts panel draws) above the simulated
+  tab it lists the positions of IBKR's import (`DESK.data.accounts[].positions`, the same read the Accounts panel draws) or the simulated
   trades: a real position is a `.sim-pos` row (a `div`, it opens nothing) marked `REAL`, a simulated trade stays the `.sim-row` button and is
-  marked `SIM`; `#simTabs [data-kind]` shows All, Real or Sim (`simKind`, `sim_kind_v1`). `simRealState()` builds the rows (`simRealRows`),
+  marked `SIM`. ONE switch picks the side (owner 2026-12-28: "a toggle where if I switch it to the left, it'll be real trades, and if I
+  switch to the right, it will be simulated"): `#simTabs .sim-switch`, `Real` left and `Sim` right, `data-on` the side shown, the track
+  `[data-flip]` throws it over. `simKindPick` is his pick (`sim_kind_v1`; an older stored `all` is no pick); with none, `renderSim` puts
+  `simKind` on `real` when a position is held and on `sim` otherwise. `simSwitchPaint` writes each side's row count and fills the real
+  side's when `simRealWorst` is not `holds`; `simRealEmpty` is the sentence of a real side with nothing to list (accounts read and in
+  cash, accounts not read, the Closed tab). `simRealState()` builds the rows (`simRealRows`),
   prices them (`simRealNow`: the poll's price, else the import's value, "as imported"), sums the account (`simRealNav`) and each holding
   across the accounts for its size (`simRealAgg`), and checks each position (`simLimitCheck`) and the account (`simLimitAccount`); all six are pure, in `scripts/sim.js`, and every number of the reading is
   `LAYERS_RULES.limits` and its `watch`. A row's `data-alert` is its worst state (`stop`, `over`, `near`, `target`, `outside`, `holds`,
