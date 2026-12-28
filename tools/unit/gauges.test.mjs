@@ -301,6 +301,15 @@ test('the event alarm: the VIX over its 3-month version of the same day, Watch p
   assert.deepEqual(J_(d.layersEventAlarm(withFar(inputOf({ vix: 20, fg: 50 }), null))), none);
   assert.deepEqual(J_(d.layersEventAlarm(withFar(inputOf({ vix: 20, fg: 50 }), 15, '2026-12-22'))), none, 'a 3-month series that ends on another day');
   assert.deepEqual(J_(d.layersEventAlarm({})), { ...none, at: null, vix: null });
+  /* ...and the VIX too must be the scored close's own: a VIX series that ends a day early is no reading, whatever that day said
+     (45 over 36 on the 23rd would be an Alarm), and so is an input with no dates on its VIX */
+  const early = withFar(inputOf({ vix: 45, fg: 50 }), 36); early.market.vix.t = ['2026-12-22', '2026-12-23']; early.market.vix3m.t = ['2026-12-22', '2026-12-23'];
+  assert.deepEqual(J_(d.layersEventAlarm(early)), { ...none, vix: null }, 'both series end the day before the scored close');
+  const late = withFar(inputOf({ vix: 45, fg: 50 }), 36); late.market.vix.t = ['2026-12-23', '2026-12-26']; late.market.vix3m.t = ['2026-12-23', '2026-12-26'];
+  assert.deepEqual(J_(d.layersEventAlarm(late)), { ...none, vix: null }, 'nor a day after it');
+  assert.deepEqual(J_(d.layersEventAlarm({ ...inputOf({ vix: 45, fg: 50 }), market: { ...inputOf({ vix: 45, fg: 50 }).market, vix3m: { t: ['2026-12-24'], c: [36] } } })), { ...none, vix: null, vix3m: 36 }, 'a VIX with no dates cannot be placed on the scored close');
+  const badDay = withFar(inputOf({ vix: 45, fg: 50 }), 36); badDay.asOf = 'today';
+  assert.deepEqual(J_(d.layersEventAlarm(badDay)), { ...none, at: null, vix: null });
   /* the demo input carries its own, an ordinary day */
   const demo = d.layersEventAlarm(d.buildDemoLayersInput(new d.Date()));
   assert.deepEqual([demo.text, demo.word], ['0.89', 'Calm']);
@@ -310,6 +319,10 @@ test('while the event alarm is on, the big needle is held at the top of Lean buy
   /* panic: VIX 45 (needle +100), breadth 5 (+100), Fear & Greed 5 (+100): the sum is +100 */
   const panic = inputOf({ vix: 45, fg: 5 }), on = d.layersGauges(withFar(panic, 36), 5), off = d.layersGauges(withFar(panic, 50), 5), noFar = d.layersGauges(withFar(panic, null), 5);
   assert.deepEqual([on.events.word, on.sum, on.sumWord, on.big, on.word, on.zone, on.held], ['Alarm', 100, 'Strong buy', 47, 'Lean buy', 4, true]);
+  /* yesterday's alarm holds nothing today: the same panic with both series ending the day before the scored close */
+  const stale = withFar(panic, 36); stale.market.vix.t = ['2026-12-22', '2026-12-23']; stale.market.vix3m.t = ['2026-12-22', '2026-12-23'];
+  const old = d.layersGauges(stale, 5);
+  assert.deepEqual([old.events.level, old.big, old.held], [null, 100, false], 'an alarm read on another close holds nothing');
   assert.deepEqual(J_([on.record, on.note, on.recordZone]), J_([REC.zones[6], REC.notes[6], 6]), 'the record is the sum\'s own shade: those are the days measured');
   assert.deepEqual([off.events.word, off.sum, off.big, off.word, off.held], ['Calm', 100, 100, 'Strong buy', false]);
   assert.deepEqual([noFar.events.level, noFar.big, noFar.held], [null, 100, false], 'no reading holds nothing');

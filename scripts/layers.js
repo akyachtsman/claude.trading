@@ -1788,11 +1788,11 @@ function layersGaugeText(k, raw) {
    rule: past `watch` is Watch, past `alarm` is Alarm. No 3-month close for the scored day means no reading (level
    null), never the nearest other day's. */
 function layersEventAlarm(input, G = LAYERS_GAUGES) {
-  const E = G.events, m = (input && input.market) || {}, v = m.vix, f = m.vix3m;
-  const at = v && Array.isArray(v.t) && v.t.length ? v.t[v.t.length - 1] : null;
-  const vix = v && Array.isArray(v.c) && v.c.length ? lyNum(v.c[v.c.length - 1]) : NaN;
-  const i = f && Array.isArray(f.t) && Array.isArray(f.c) && at ? f.t.lastIndexOf(at) : -1;
-  const far = i >= 0 ? lyNum(f.c[i]) : NaN;
+  const E = G.events, m = (input && input.market) || {}, at = input && LY_ISO.test(String(input.asOf)) ? input.asOf : null;
+  /* Both closes must be the SCORED close's own (input.asOf), because the alarm holds that close's needle: a series that
+     ends a day early (the feed keeps one that missed its session) gives no reading, never the day before's. */
+  const on = s => { const i = at && s && Array.isArray(s.t) && Array.isArray(s.c) ? s.t.lastIndexOf(at) : -1; return i >= 0 ? lyNum(s.c[i]) : NaN; };
+  const vix = on(m.vix), far = on(m.vix3m);
   const ok = vix > 0 && far > 0, ratio = ok ? Math.round(vix / far * 100) / 100 : null;
   const level = !ok ? null : ratio > E.alarm ? 2 : ratio > E.watch ? 1 : 0;
   return { at, vix: Number.isFinite(vix) ? vix : null, vix3m: Number.isFinite(far) ? far : null, ratio, text: ok ? ratio.toFixed(2) : '—',
