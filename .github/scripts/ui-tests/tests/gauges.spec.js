@@ -148,9 +148,11 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
 
   /* ...and so is every phrase a tile can show, whichever side its needle stands on, the event alarm's and the two
      needle-less tiles' included (a tablet's tile is the narrowest). Each must also leave room: set on one line it
-     fills at most 84% of its two lines, because browsers break lines differently (a phrase at 94% took a third line
-     in WebKit on a tablet while Chromium still showed two; the fullest that held there stood at 82%). A desktop run
-     measures the tablet's width too, so the narrowest tile is checked wherever the test runs. */
+     fills at most 89% of its two lines, because browsers break lines differently (a phrase at 94% took a third line
+     in WebKit on a tablet while Chromium still showed two). The share depends on the machine's own sans-serif font,
+     which stands in for IBM Plex Sans: the fullest phrase that holds two lines in WebKit on a tablet measures 82%
+     on the build machine and 85% on the CI runner, so the limit sits between that and the phrase that broke. A
+     desktop run measures the tablet's width too, so the narrowest tile is checked wherever the test runs. */
   const phrases = () => page.evaluate(() => { const bad = [];
     const oneLine = (e, text) => { const s = document.createElement('span'); s.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:' + getComputedStyle(e).font; s.textContent = text; document.body.appendChild(s); const w = s.getBoundingClientRect().width; s.remove(); return w; };
     for (const t of document.querySelectorAll('#gaugesPanel .gg-tile[data-k]')) {
@@ -159,7 +161,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
       for (const text of all) {
         e.textContent = text;
         const lines = e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight), fill = oneLine(e, text) / (2 * e.clientWidth);
-        if (lines > 2.2 || e.scrollWidth > e.clientWidth + 1 || fill > 0.84) bad.push(t.dataset.k + ': "' + text + '" ' + lines.toFixed(1) + ' lines, ' + Math.round(fill * 100) + '% full');
+        if (lines > 2.2 || e.scrollWidth > e.clientWidth + 1 || fill > 0.89) bad.push(t.dataset.k + ': "' + text + '" ' + lines.toFixed(1) + ' lines, ' + Math.round(fill * 100) + '% full');
       }
       e.textContent = was;
     }
