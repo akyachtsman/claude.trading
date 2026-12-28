@@ -1696,6 +1696,7 @@
 .gg-alert-btn:focus-visible { outline: 2px solid var(--gg-accent); outline-offset: -2px; }
 .gg-alert-list { display: flex; flex-wrap: wrap; gap: 2px var(--space-4); flex: 1 1 320px; min-width: 0; }
 .gg-alert-it { min-width: 0; overflow-wrap: anywhere; }
+.gg-alert-list--say { color: var(--gg-ink-2); }
 .gg-alert-it b { margin-right: 2px; font-weight: 600; color: var(--gg-ink-2); }
 .gg-alert-it--threat b { color: var(--gg-short-ink); }
 .gg-alert-more { margin-left: auto; color: var(--gg-accent); white-space: nowrap; }
@@ -1750,6 +1751,7 @@
 .gg-dfig-unit { font: 600 var(--font-xs)/1.3 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--gg-ink-2); }
 .gg-dfig-at { font: 600 var(--font-sm)/1.3 var(--font-mono); color: var(--gg-ink); }
 .gg-dfig-why { margin: 0; font: 400 var(--font-sm)/1.45 var(--font-sans); color: var(--gg-ink); }
+.gg-dfig-counts { margin: 0; font: 400 var(--font-xs)/1.45 var(--font-sans); color: var(--gg-ink-2); }
 .gg-dfig .gg-w { font-size: 11px; padding: 1px 8px; }
 .gg-detail .panel-title { color: var(--ly-ink); flex-shrink: 0; }
 .gg-detail .panel-body { display: flex; flex-direction: column; gap: var(--space-3); font: 400 var(--font-sm)/1.45 var(--font-sans); color: var(--ly-ink); }

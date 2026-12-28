@@ -67,19 +67,25 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   /* the event alarm's two tiles are step 9's */
   const tiles = await page.locator('#ggRows .gg-tile:not([data-k="events"]):not([data-k="news"])').evaluateAll(ts => ts.map(t => {
     const needle = t.querySelector('.gg-needle'), svg = t.querySelector('svg');
-    return { k: t.dataset.k, name: t.querySelector('.gg-name').textContent, val: t.querySelector('.gg-val').textContent, chip: t.querySelector('.gg-w').textContent,
+    return { k: t.dataset.k, name: t.querySelector('.gg-name').textContent, val: t.querySelector('.gg-val').textContent, chip: t.querySelector('.gg-w').textContent, tone: t.querySelector('.gg-w').className,
       why: t.querySelector('.gg-why').textContent, unit: t.querySelector('.gg-unit').textContent, lean: t.dataset.lean,
       order: [...t.children].map(c => c.className.split(' ')[0]).join(' '),
       needle: t.dataset.needle, turn: needle ? needle.getAttribute('transform') : null, label: svg.getAttribute('aria-label'), role: svg.getAttribute('role'), title: t.title,
       bands: [...svg.querySelectorAll('.gg-band')].map(b => b.getAttribute('class').replace('gg-band ', '')), ticks: svg.querySelectorAll('.gg-tick').length };
   }));
   expect(tiles.length).toBe(10);
-  /* ONE label on every gauge: how much it counts toward the big needle (the owner, 2026-12-27) */
-  const chip = g => (g.side === 'buy' || g.side === 'short' ? 'counts ' + g.weight + '% of ' + g.side : 'counts 0%');
+  /* ONE label on every gauge: how much it counts toward the big needle right now (the owner, 2026-12-27). It names no
+     side and follows the needle (the owner, 2026-12-28: "The VIX's gauge is leaning towards red, and yet it's 50% buy.
+     Very bad design"): "counts N%" in the needle's own colour only while the needle leans the way that feeds, grey
+     "counts 0% now" otherwise, and grey "counts 0%" on a gauge that never feeds. */
+  const feeds = g => (g.side === 'buy' && g.needle > 0) || (g.side === 'short' && g.needle < 0);
+  const chip = g => (feeds(g) ? 'counts ' + g.weight + '%' : g.side ? 'counts 0% now' : 'counts 0%');
+  const tone = g => 'gg-w gg-w--' + (feeds(g) ? g.side : 'zero');
   const GREY = ['gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn'];
   for (const [i, g] of want.list.entries()) {
     const t = tiles[i];
-    expect([t.k, t.name, t.val, t.chip, t.needle], g.k).toEqual([g.k, g.name, g.text, chip(g), String(g.needle)]);
+    expect([t.k, t.name, t.val, t.chip, t.tone, t.needle], g.k).toEqual([g.k, g.name, g.text, chip(g), tone(g), String(g.needle)]);
+    expect(/gg-w--buy/.test(t.tone) && g.needle <= 0 || /gg-w--short/.test(t.tone) && g.needle >= 0, g.k + ': a label never wears a colour its needle does not lean').toBe(false);
     expect(angle(t.turn), g.k + ': its needle').toBeCloseTo(g.needle / 2, 1);
     expect(t.role).toBe('img');
     expect(t.label, g.k + ': the dial is named with its reading').toContain(g.name + ': ' + g.text);
@@ -106,12 +112,12 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect(paint.g).toBe('rgb(18, 161, 80)');
   expect(paint.r).toBe('rgb(217, 43, 43)');
   expect([paint.zeroR, paint.zeroG, paint.shadow]).toEqual([paint.r, paint.g, paint.n]);
-  expect(await page.locator('#gaugesPanel .gg-legend > span:not(.gg-note)').allTextContents()).toEqual(['counts 50% of buy its share of the buy side', 'counts 100% of short its share of the short side', 'counts 0% shown for you to read; it does not move the big needle', 'counts as a cap while its alarm is on, the big needle is held at Lean buy']);
-  expect(await page.locator('#gaugesPanel .gg-legend .gg-w').evaluateAll(w => w.map(x => x.className))).toEqual(['gg-w gg-w--buy', 'gg-w gg-w--short', 'gg-w gg-w--zero', 'gg-w gg-w--cap']);
-  await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText("Every gauge's label says how much it counts toward the big needle, which is the buy side minus the short side.");
+  expect(await page.locator('#gaugesPanel .gg-legend > span:not(.gg-note)').allTextContents()).toEqual(["counts 50% half of its lean is in the big needle now", 'counts 0% now counts only when its needle leans the other way', 'counts 0% shown to read; never moves the big needle', 'counts as a cap the event alarm holds the big needle at Lean buy']);
+  expect(await page.locator('#gaugesPanel .gg-legend .gg-w').evaluateAll(w => w.map(x => x.className))).toEqual(['gg-w gg-w--buy', 'gg-w gg-w--zero', 'gg-w gg-w--zero', 'gg-w gg-w--cap']);
+  await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText("Every gauge's label says how much it counts toward the big needle right now. A green or red label is counting, in the colour its needle leans; a grey one adds nothing.");
   /* every tile carries exactly one label, and each is one of the legend's four wordings */
   const labels = await page.locator('#ggRows .gg-tile').evaluateAll(ts => ts.map(t => [...t.querySelectorAll('.gg-w')].map(w => w.textContent)));
-  expect(labels.every(l => l.length === 1 && /^counts (\d+% of (buy|short)|0%|as a cap)$/.test(l[0])), 'one uniform label a tile: ' + JSON.stringify(labels)).toBe(true);
+  expect(labels.every(l => l.length === 1 && /^counts (\d+%|0% now|as a cap)$/.test(l[0])), 'one uniform label a tile, and none names a side: ' + JSON.stringify(labels)).toBe(true);
   /* the reading stands inside the dial, in its window, over the needle's foot and inside the face */
   const inside = await page.locator('#ggRows .gg-tile').evaluateAll(ts => ts.map(t => { const svg = t.querySelector('svg.gg-fan'), v = svg.querySelector('text.gg-val'), w = svg.querySelector('.gg-win');
     if (!v || !w) return t.dataset.k + ': no reading in the dial';
@@ -342,11 +348,11 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
       const s = box(svg), p = box(document.getElementById('ggDetailPanel')), ids = [...document.querySelectorAll('[id]')].map(e => e.id);
       return { first: f === document.getElementById('ggDetailBody').firstElementChild, k: f.dataset.k, needle: f.dataset.needle, marks: marks.map(m => m.textContent), read: svg.querySelector('text.gg-val').textContent, touch,
         turn: needle ? needle.getAttribute('transform') : null, ticks: svg.querySelectorAll('.gg-tick').length, role: svg.getAttribute('role'), label: svg.getAttribute('aria-label'),
-        word: f.querySelector('.gg-dfig-side .gg-chip').textContent, why: (f.querySelector('.gg-dfig-why') || {}).textContent || null, counts: (f.querySelector('.gg-dfig-side .gg-w') || {}).textContent || null,
+        word: f.querySelector('.gg-dfig-side .gg-chip').textContent, why: (f.querySelector('.gg-dfig-why') || {}).textContent || null, counts: (f.querySelector('.gg-dfig-side .gg-w') || {}).textContent || null, tone: (f.querySelector('.gg-dfig-side .gg-w') || {}).className || null, countsWhy: (f.querySelector('.gg-dfig-counts') || {}).textContent || null,
         width: Math.round(s[2] - s[0]), inside: s[0] >= p[0] && s[2] <= p[2] + 0.5, dup: ids.filter((x, i) => ids.indexOf(x) !== i),
         winIn: !win || (box(win)[0] >= s[0] && box(win)[2] <= s[2] && box(svg.querySelector('text.gg-val'))[0] >= box(win)[0] - 0.5 && box(svg.querySelector('text.gg-val'))[2] <= box(win)[2] + 0.5) }; });
     expect(fig, k + ': the list opens on the gauge').not.toBeNull();
-    expect([fig.first, fig.k, fig.needle, fig.read, fig.word, fig.why, fig.counts], k).toEqual([true, k, dl.v == null ? '' : String(dl.v), dl.text, dl.word, dl.why, dl.counts]);
+    expect([fig.first, fig.k, fig.needle, fig.read, fig.word, fig.why, fig.counts, fig.tone, fig.countsWhy], k).toEqual([true, k, dl.v == null ? '' : String(dl.v), dl.text, dl.word, dl.why, dl.counts ? dl.counts.text : null, dl.counts ? 'gg-w gg-w--' + dl.counts.tone : null, dl.counts ? dl.counts.why : null]);
     expect(fig.marks, k + ': the scale carries its own values, from S to B').toEqual((dl.marks || []).slice().sort((a, b) => a[0] - b[0]).map(m => m[1]));
     expect(fig.touch, k + ': no two texts on the face touch').toEqual([]);
     expect([fig.inside, fig.winIn, fig.dup, fig.role], k + ': inside the list, the reading inside its window, no id used twice').toEqual([true, true, [], 'img']);
@@ -358,7 +364,8 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     await expect(back).toBeHidden();
   }
   const cap = figWant.find(f => f[0] === 'events')[1], vixDial = figWant.find(f => f[0] === 'vix')[1];
-  expect([cap.counts, vixDial.counts, figWant.find(f => f[0] === 'news')[1].counts, figWant[0][1].counts]).toEqual(['counts as a cap', 'counts 50% of buy', 'counts 0%', null]);
+  expect([cap.counts.text, figWant.find(f => f[0] === 'news')[1].counts.text, figWant[0][1].counts]).toEqual(['counts 0% now', 'counts 0%', null]);
+  expect(vixDial.counts.text, 'the list carries the tile\'s own label').toBe(chip(want.list.find(g => g.k === 'vix')));
   expect(vixDial.marks.map(m => m[1]), 'idle zeros are dropped on the face').toEqual(['10', '12', '14', '16', '18', '20', '25', '30', '40']);
   await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('Click a gauge for its readings and sources, line by line.');
 
@@ -370,7 +377,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect([calm.ev.text, calm.ev.word, calm.held]).toEqual(['0.89', 'Calm', false]);
   expect(await evTile.evaluate(t => [t.querySelector('.gg-name').textContent, t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelector('.gg-unit').textContent, t.dataset.level, t.dataset.needle,
     [...t.querySelectorAll('.gg-band')].map(b => b.getAttribute('class').replace('gg-band ', '')).join(), [...t.querySelectorAll('svg text')].map(x => x.textContent).join('|')]))
-    .toEqual(['Event alarm', calm.why[0], '0.89', 'counts as a cap', 'VIX vs its 3-month', '0', '0', 'gg-z0,gg-z1,gg-z2,gg-zn,gg-zn,gg-zn,gg-zn', '!|0.89']);
+    .toEqual(['Event alarm', calm.why[0], '0.89', 'counts 0% now', 'VIX vs its 3-month', '0', '0', 'gg-z0,gg-z1,gg-z2,gg-zn,gg-zn,gg-zn,gg-zn', '!|0.89']);
   await expect(page.locator('#ggHeld')).toHaveCount(0);
   await expect(page.locator('#ggSide .gg-alarm')).toHaveCount(0);
   await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('The news watch warns only and moves no needle.');
@@ -386,7 +393,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(page.locator('#ggHeld')).toHaveText('Held by the event alarm');
   expect(angle(await page.locator('#ggBig .gg-needle').getAttribute('transform')), 'the big needle is drawn where it is held').toBeCloseTo(23.5, 1);
   expect(await evTile.evaluate(t => [t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelector('.gg-w').className, t.dataset.level, t.dataset.needle]))
-    .toEqual([hot.why[2], '1.25', 'counts as a cap', 'gg-w gg-w--cap gg-w--alarm', '2', '-100']);
+    .toEqual([hot.why[2], '1.25', 'counts as a cap', 'gg-w gg-w--cap', '2', '-100']);
   await expect(page.locator('#ggSide .gg-sum')).toContainText('held at +47 by the event alarm');
   await expect(page.locator('#ggSide .gg-alarm')).toHaveText('Held at Lean buy. Fear alone would read +' + hot.sum + ' (' + hot.sumWord + '), but the event alarm is on: the VIX is 1.25 times its 3-month version, so the market is pricing trouble now. On buy days like this since 2006 the S&P 500 fell 10% or more within a month '
     + hot.rec.buyOn.fell10 + '% of the time, against ' + hot.rec.buyOff.fell10 + '% with the alarm off.');
@@ -409,14 +416,14 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   const mild = await panic(30, 25, 50, 55);
   expect([mild.held, mild.big === mild.sum, mild.text]).toEqual([false, true, '1.20']);
   await expect(page.locator('#ggHeld')).toHaveCount(0);
-  await expect(evTile.locator('.gg-w'), 'the label never changes with the reading: it says how much the gauge counts').toHaveText('counts as a cap');
+  await expect(evTile.locator('.gg-w'), 'the alarm is on but holds nothing, so it counts nothing now').toHaveText('counts 0% now');
   await expect(page.locator('#ggSide .gg-alarm')).toContainText('The event alarm is on. The VIX is 1.20 times its 3-month version');
   await expect(page.locator('#ggSide .gg-alarm')).toContainText(mild.rec.on.fell10 + '% of the time, against ' + mild.rec.off.fell10 + '% with the alarm off.');
   /* no 3-month VIX for the close: no reading, nothing held, and the demo asks the network for nothing */
   const blind = await panic(45, null, 5, 5);
   expect([blind.held, blind.big === blind.sum, blind.text]).toEqual([false, true, '—']);
   expect(await evTile.evaluate(t => [t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelectorAll('.gg-needle').length]))
-    .toEqual(['No 3-month VIX for this close.', '—', 'counts as a cap', 0]);
+    .toEqual(['No 3-month VIX for this close.', '—', 'counts 0% now', 0]);
 
   // 10. The news watch (the owner, 2026-12-27: "look to the news and anticipate something that might be happening ... Not
   //     like something that you think is likely to happen, but that's imminent"; "I have a global, national, sector ...
@@ -475,11 +482,13 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await page.evaluate(() => { ggWatchGood.alerts = []; renderGauges(); });
   expect(await tileOf()).toEqual([N.why[0], '0', 'counts 0%', 'World 0 · US 0 · Sector 0', 'ok', '0', '0', 1, 1]);
   await expect(alertBar).toBeHidden();
-  /* an old list never reads as today's: past two hours it loses its needle and its line, and keeps its list */
+  /* an old list never reads as today's: past two hours it loses its needle and keeps its list, and the line says so
+     instead of going blank, which would read as "no threats" */
+  const barOf = () => alertBar.evaluate(b => [b.hidden, b.dataset.state, b.dataset.level, [...b.querySelectorAll('.gg-alert-btn > *')].map(x => x.textContent)]);
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now() - 3 * 3600000); renderGauges(); });
   expect(await tileOf().then(t => t.slice(1))).toEqual(['4', 'counts 0%', 'World 1 · US 2 · Sector 1', 'stale', '', '', 0, 1]);
   await expect(newsTile.locator('.gg-why')).toHaveText('Last read 3 h ago: too old to count.');
-  await expect(alertBar).toBeHidden();
+  expect(await barOf()).toEqual([false, 'none', '', ['News watch', 'The news was last read 3 h ago: too old to count. This is not an all-clear.', 'see why']]);
   /* the server's other answers: a reading that failed keeps the last list and says why in it; the function before the
      watch (no `watch` in its answer) and a failed call leave a dash and the reason, never a made-up reading */
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggTakeWatch({ ok: true, watch: { state: 'limit', at: new Date().toISOString() } }); });
@@ -489,8 +498,14 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await page.keyboard.press('Escape');
   await page.evaluate(() => { ggWatchGood = null; ggTakeWatch({ ok: true, groups: [] }); });
   expect(await tileOf()).toEqual([N.fail.old, '—', 'counts 0%', 'world, US and sectors', 'old', '', '', 0, 1]);
+  expect(await barOf(), 'no list and no reading: the line says why, and that it is no all-clear').toEqual([false, 'none', '', ['News watch', N.fail.old + ' This is not an all-clear.', 'see why']]);
   await page.evaluate(() => ggTakeWatch(null));
   expect(await tileOf().then(t => [t[0], t[1], t[4]])).toEqual(['The last reading of the news failed.', '—', 'error']);
+  expect(await barOf()).toEqual([false, 'none', '', ['News watch', 'The last reading of the news failed. This is not an all-clear.', 'see why']]);
+  await alertBar.locator('button').click();
+  await expect(page.locator('#ggDetailTitle'), 'the line opens the news list, which says what failed').toHaveText('News watch');
+  await page.keyboard.press('Escape');
+  await expect(back).toBeHidden();
   /* not connected (the live page with the switch off, or before any answer): named, no needle, no line, and it opens nothing */
   await page.evaluate(() => { ggWatchGood = null; ggWatchFail = null; renderGauges(); });
   expect(await tileOf()).toEqual([N.off, 'off', 'counts 0%', 'no feed yet', 'off', '', '', 0, 0]);
@@ -538,6 +553,57 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect(paced.first.waits[0], 'the next request waits for THAT reading\'s 30 minutes plus a minute: 11 minutes, not 30').toBeGreaterThan(11 * 60000 - 5000);
   expect(paced.first.waits[0]).toBeLessThanOrEqual(11 * 60000);
   expect([paced.calls, paced.waits.length, paced.waits[1]], 'the same reading again (the clocks disagree): the full span, one timer still').toEqual([['desk-news:watch', 'desk-news:watch'], 2, 31 * 60000]);
+
+  /* 12. The line above the gauges never goes blank for want of a reading (the owner, 2026-12-28: "Why did my threats
+     panel disappear?": a reload waited 7 seconds for a fresh reading and the page showed nothing meanwhile). While a
+     reading is under way with no list in hand the line and the tile say so; the last good list is kept in the browser,
+     so a reload shows it at once; an OLDER reading from another server instance never replaces a newer one. */
+  const kept = await on.evaluate(async () => {
+    const real = window.setTimeout, KEY = 'desk_gg_watch_v1', out = {};
+    window.setTimeout = (fn, ms, ...rest) => (fn === ggLoadWatch ? 0 : real(fn, ms, ...rest));
+    const bar = () => { const b = document.getElementById('ggAlert'); return [b.hidden, b.dataset.state, b.dataset.level, [...b.querySelectorAll('.gg-alert-btn > *')].map(x => x.textContent).slice(0, 2).join(' | ').slice(0, 120)]; };
+    const tile = () => { const t = document.querySelector('#gaugesPanel .gg-tile[data-k="news"]'); return [t.dataset.state, t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent]; };
+    let answer = null;
+    window.deskFeed = () => new Promise(r => { answer = r; });
+    const load = () => { ggWatchGood = null; ggWatchFail = null; ggWatchOn = false; ggStartWatch(); renderGauges(); };   /* what a page load does */
+    const reply = async w => { const a = answer; answer = null; a(w); await new Promise(r => real(r, 30)); };
+    const list = (ago, alerts) => { const w = layersDemoWatch(Date.now() - ago); return { ok: true, watch: alerts ? { ...w, alerts } : w }; };
+    /* a first visit: nothing kept, the reading is under way */
+    localStorage.removeItem(KEY); load();
+    out.wait = [bar(), tile(), answer != null];
+    await reply(list(0));
+    out.first = [bar().slice(0, 3), tile()[0], JSON.parse(localStorage.getItem(KEY)).watch.alerts.length];
+    /* a reload: the kept list is on the line at once, with the new reading still under way */
+    load();
+    out.reload = [bar().slice(0, 3), tile()[0], answer != null];
+    /* the answer is a reading ten minutes OLDER (another server instance) with nothing in it: the newer list stays */
+    await reply(list(10 * 60000, []));
+    out.older = [bar().slice(0, 3), tile()[2]];
+    /* a newer reading with no event: now the line goes, and that is an all-clear the tile states ("Quiet") */
+    ggWatchOn = false; ggStartWatch();
+    await reply({ ok: true, watch: { ...layersDemoWatch(Date.now()), at: new Date(Date.now() + 1000).toISOString(), alerts: [] } });
+    out.quiet = [bar().slice(0, 3), tile()];
+    /* a kept list too old to count is not shown: the page says it is reading */
+    localStorage.setItem(KEY, JSON.stringify({ v: 1, watch: layersDemoWatch(Date.now() - 3 * 3600000) })); load();
+    out.oldKept = [bar().slice(0, 2), tile()[0]];
+    await reply(null);
+    out.failed = bar();
+    /* storage that is not this page's JSON is ignored */
+    localStorage.setItem(KEY, '{not json'); ggWatchBusy = false; load();
+    out.junk = [bar().slice(0, 2), tile()[0]];
+    await reply(list(0));
+    localStorage.removeItem(KEY);
+    window.setTimeout = real;
+    return out;
+  });
+  expect(kept.wait, 'a reading under way with no list in hand: the line and the tile say so').toEqual([[false, 'wait', '', 'News watch | Reading the news now.'], ['loading', 'Reading the news now.', '—'], true]);
+  expect(kept.first, 'the list arrives, and is kept in the browser').toEqual([[false, 'list', '2'], 'ok', 4]);
+  expect(kept.reload, 'a reload shows the kept list at once, before the server answers').toEqual([[false, 'list', '2'], 'ok', true]);
+  expect(kept.older, 'an older reading never replaces a newer one').toEqual([[false, 'list', '2'], '4']);
+  expect(kept.quiet, 'a newer reading with no event: no line, and the tile says Quiet').toEqual([[true, '', ''], ['ok', 'No imminent event in the headlines read.', '0']]);
+  expect(kept.oldKept, 'a kept list past two hours is not shown').toEqual([[false, 'wait'], 'loading']);
+  expect(kept.failed).toEqual([false, 'none', '', 'News watch | The last reading of the news failed. This is not an all-clear.']);
+  expect(kept.junk).toEqual([[false, 'wait'], 'loading']);
   shut = true;
   await on.close();
   expect(errs, 'no page errors').toEqual([]);

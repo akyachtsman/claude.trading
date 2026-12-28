@@ -44,7 +44,24 @@ const GG_NEWS_ENDS = Object.freeze(['!', '']);
 /* The news watch's last list (kept across a failed reading, shown with its time) and the state of the latest reading
    when it was not a list. Live asks desk-news about every half hour, the server's own pace; the demo draws a made-up list. */
 let ggWatchGood = null, ggWatchFail = null, ggWatchBusy = false, ggWatchOn = false, ggWatchAt = null;
-const ggWatchModel = () => layersNewsWatch(ggWatchGood, ggWatchFail, Date.now());
+/* With the watch asked for and no list in hand yet, the model says so ('loading'), never "off": the tile and the
+   line above the gauges then read "Reading the news now" for the seconds a fresh reading takes. */
+const ggWatchModel = () => layersNewsWatch(ggWatchGood, ggWatchFail || (ggWatchOn && !ggWatchGood ? 'loading' : null), Date.now());
+/* The last good list is kept in this browser, so a reload or an unlock shows it at once while the server reads the
+   news again (a new server instance takes about 7 seconds). Only public headlines are kept. A kept list older than
+   the stale limit is not shown: the page says it is reading instead. */
+const GG_WATCH_KEY = 'desk_gg_watch_v1';
+function ggWatchKept(nowMs) {
+  try {
+    const o = JSON.parse(localStorage.getItem(GG_WATCH_KEY) || 'null'), w = o && o.v === 1 ? o.watch : null, at = w ? Date.parse(w.at) : NaN;
+    if (w && w.state === 'ok' && Array.isArray(w.alerts) && Number.isFinite(at) && at <= nowMs + 300000 && nowMs - at <= LAYERS_NEWS.staleMin * 60000) return w;
+  } catch { /* storage blocked, or not this page's JSON */ }
+  return null;
+}
+function ggWatchKeep(w) {
+  const kept = { state: w.state, at: w.at, today: w.today, days: w.days, read: w.read, feeds: Array.isArray(w.feeds) ? w.feeds.slice(0, 12) : [], alerts: w.alerts.slice(0, LAYERS_NEWS.max) };
+  try { localStorage.setItem(GG_WATCH_KEY, JSON.stringify({ v: 1, watch: kept })); } catch { /* storage blocked: the list lives for this page only */ }
+}
 /* The 3-month VIX's daily closes ({ t, c }), which the daily feed does not carry: fetched once for each scored close
    through the price proxy (live only; the demo input has its own) and attached to the input the panel reads. */
 let ggVix3m = null, ggVix3mFor = null, ggVix3mBusy = false;
@@ -132,10 +149,11 @@ function ggScaleWords(d) {
   const at = n => { const p = d.scale.find(r => r[1] === n); return p ? layersGaugeText(d.k, p[0]) : '—'; };
   return 'S at ' + at(-100) + ', 0 at ' + at(0) + ', B at ' + at(100);
 }
-/* The one label of every tile: how much the gauge counts toward the big needle (layersGaugeCounts), in the colour
-   of the side it feeds. `side` is 'buy', 'short', 'cap' (the event alarm) or null. */
-function ggCountsChip(side, weight, extra) {
-  return el('span', 'gg-w gg-w--' + (side === 'cap' ? 'cap' : side && weight > 0 ? side : 'zero') + (extra ? ' ' + extra : ''), layersGaugeCounts(side, weight));
+/* The one label of every tile: what the gauge counts for in the big needle right now (layersGaugeCounts), in the
+   colour of the way it feeds, which is the way its needle leans whenever it counts; grey when it adds nothing. */
+function ggCountsChip(c) {
+  c = c || layersGaugeCounts(null);
+  return el('span', 'gg-w gg-w--' + c.tone, c.text);
 }
 /* A small dial (its reading is inside it) over its one label. */
 function ggDial(fan, chip) {
@@ -162,7 +180,7 @@ function ggTile(g) {
   box.title = g.name + ': ' + ggScaleWords(d) + '. Click for its readings and sources.';
   box.dataset.lean = g.needle == null ? '' : g.why === d.why.buy ? 'buy' : g.why === d.why.short ? 'short' : 'flat';
   box.append(el('h4', 'gg-name', g.name), el('p', 'gg-why', g.why || 'No reading today.'),
-    ggDial(ggOpener(ggFan(GG_SMALL, g.needle, 'both', g.name + ': ' + g.text + ', ' + lean + (g.why ? '. ' + g.why : ''), GG_ENDS, { read: g.text }), g.k, g.name), ggCountsChip(g.side, g.weight)),
+    ggDial(ggOpener(ggFan(GG_SMALL, g.needle, 'both', g.name + ': ' + g.text + ', ' + lean + (g.why ? '. ' + g.why : ''), GG_ENDS, { read: g.text }), g.k, g.name), ggCountsChip(g.counts)),
     el('div', 'gg-unit', old ? 'stale: last reading ' + lyDay(old.d) : g.unit));
   return box;
 }
@@ -175,7 +193,7 @@ function ggEventTile(d) {
   box.title = GG_EVENT.name + ': the VIX divided by its 3-month version. Above ' + LAYERS_GAUGES.events.alarm.toFixed(2) + ' the alarm is on and the big needle is held at Lean buy. Click for its readings and sources.';
   box.dataset.held = d.held ? '1' : '';
   box.append(el('h4', 'gg-name', GG_EVENT.name), el('p', 'gg-why', ev.why || 'No 3-month VIX for this close.'),
-    ggDial(ggOpener(ggFan(GG_SMALL, ev.needle, 'short', GG_EVENT.name + ': ' + ev.text + ', ' + lean + (ev.why ? '. ' + ev.why : ''), GG_EVENT_ENDS, { read: ev.text }), 'events', GG_EVENT.name), ggCountsChip('cap', 0, ev.level === 2 ? 'gg-w--alarm' : '')),
+    ggDial(ggOpener(ggFan(GG_SMALL, ev.needle, 'short', GG_EVENT.name + ': ' + ev.text + ', ' + lean + (ev.why ? '. ' + ev.why : ''), GG_EVENT_ENDS, { read: ev.text }), 'events', GG_EVENT.name), ggCountsChip(d.cap)),
     el('div', 'gg-unit', GG_EVENT.unit));
   return box;
 }
@@ -188,7 +206,7 @@ function ggNewsTile(w) {
   box.dataset.level = w.level == null ? '' : String(w.level);
   box.dataset.needle = w.needle == null ? '' : String(w.needle);
   box.title = GG_NEWS.name + ': a watch on world, US and sector headlines for events under way or dated in the next 7 days. ' + (off ? 'Not connected yet, so it has no needle.' : 'It warns only and moves no needle. Click for the list and its sources.');
-  const chip = ggCountsChip(null, 0);
+  const chip = ggCountsChip();
   const fan = ggFan(GG_SMALL, w.needle, w.level == null ? 'none' : 'short', label, w.level == null ? undefined : GG_NEWS_ENDS, { read: w.text });
   const unit = !w.on ? (off ? GG_NEWS.unit : 'world, US and sectors') : 'World ' + w.counts.world + ' · US ' + w.counts.us + ' · Sector ' + w.counts.sector;
   box.append(el('h4', 'gg-name', GG_NEWS.name), el('p', 'gg-why', w.why), ggDial(off ? fan : ggOpener(fan, 'news', GG_NEWS.name), chip), el('div', 'gg-unit', unit));
@@ -199,13 +217,19 @@ function ggNewsTile(w) {
 function ggPaintAlert(w) {
   const bar = document.getElementById('ggAlert');
   if (!bar) return;
-  const show = w.on && !w.stale && w.alerts.length > 0;
-  bar.hidden = !show;
+  const show = w.on && !w.stale && w.alerts.length > 0, say = show ? null : w.line;
+  bar.hidden = !show && !say;
   bar.dataset.level = show ? String(w.level) : '';
-  if (!show) { bar.replaceChildren(); return; }
+  bar.dataset.state = show ? 'list' : say ? say.kind : '';
+  if (!show && !say) { bar.replaceChildren(); return; }
   const btn = el('button', 'gg-alert-btn'), list = el('span', 'gg-alert-list'), top = w.alerts.slice(0, 3), more = w.alerts.length - top.length;
   btn.type = 'button'; btn.dataset.open = 'news';
   btn.setAttribute('aria-haspopup', 'dialog');
+  if (say) {   /* no list to show: the line says why (reading now, failed, too old) and never goes blank, which would read as "no threats" */
+    btn.append(el('span', 'gg-w gg-w--zero', GG_NEWS.name), el('span', 'gg-alert-list gg-alert-list--say', say.text), ...(say.kind === 'wait' ? [] : [el('span', 'gg-alert-more', 'see why')]));
+    bar.replaceChildren(btn);
+    return;
+  }
   btn.append(el('span', 'gg-w ' + (w.level === 2 ? 'gg-w--alarm' : 'gg-w--short'), w.level === 2 ? (w.threats === 1 ? 'Threat' : w.threats + ' threats') : 'Events ahead'));
   for (const a of top) {
     const it = el('span', 'gg-alert-it' + (a.threat ? ' gg-alert-it--threat' : ''));
@@ -220,7 +244,7 @@ function ggShadowTile() {
   box.dataset.k = 'options';
   box.title = GG_SHADOW.name + ': read by the options feed, with no measured record yet, so it has no needle and no weight.';
   box.append(el('h4', 'gg-name', GG_SHADOW.name), el('p', 'gg-why', GG_SHADOW.why),
-    ggDial(ggFan(GG_SMALL, null, 'none', GG_SHADOW.name + ': in shadow, no needle', GG_ENDS, { read: GG_SHADOW.text }), ggCountsChip(null, 0)),
+    ggDial(ggFan(GG_SMALL, null, 'none', GG_SHADOW.name + ': in shadow, no needle', GG_ENDS, { read: GG_SHADOW.text }), ggCountsChip()),
     el('div', 'gg-unit', GG_SHADOW.unit));
   return box;
 }
@@ -335,7 +359,11 @@ function ggLoadEvents(input, breadth) {
    records why, so the tile says what happened instead of going blank. `out` is desk-news's reply, null when the call failed. */
 function ggTakeWatch(out) {
   const w = out && out.watch;
-  if (w && w.state === 'ok' && Array.isArray(w.alerts)) { ggWatchGood = w; ggWatchFail = null; }
+  if (w && w.state === 'ok' && Array.isArray(w.alerts)) {
+    /* each server instance keeps its own reading, so an answer can be OLDER than the list on screen: the newer one stays */
+    if (!(ggWatchGood && Date.parse(w.at) < Date.parse(ggWatchGood.at))) { ggWatchGood = w; ggWatchKeep(w); }
+    ggWatchFail = null;
+  }
   else ggWatchFail = !out ? 'error' : w && typeof w.state === 'string' ? w.state : 'old';   /* no `watch` in the answer: the function on the server predates it */
   if (!ggData) return;
   renderGauges();
@@ -359,6 +387,7 @@ async function ggLoadWatch() {
 function ggStartWatch() {
   if (ggWatchOn || !DESK_WATCH_LIVE) return;
   ggWatchOn = true;
+  if (!ggWatchGood) ggWatchGood = ggWatchKept(Date.now());
   ggLoadWatch();
 }
 function ggSetInput(input, breadth, live) {
@@ -396,7 +425,7 @@ function ggDetailFig(k, d) {
   if (dl.marks && dl.face) side.appendChild(el('span', 'gg-dfig-unit', dl.face));
   side.append(el('span', 'gg-chip gg-chip--' + tone, dl.word), el('span', 'gg-dfig-at', at));
   if (dl.why) side.appendChild(el('p', 'gg-dfig-why', dl.why));
-  if (dl.counts) side.appendChild(el('span', 'gg-w gg-w--' + (/of buy$/.test(dl.counts) ? 'buy' : /of short$/.test(dl.counts) ? 'short' : /cap$/.test(dl.counts) ? 'cap' : 'zero'), dl.counts));
+  if (dl.counts) side.append(ggCountsChip(dl.counts), el('p', 'gg-dfig-counts', dl.counts.why));
   fig.appendChild(side);
   return fig;
 }
