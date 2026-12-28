@@ -104,6 +104,15 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   breadth, true)`) and `ggWithEvents` attaches it as `market.vix3m`; the demo input has its own. `ggEventTile` leads row 2
   in the group World events beside `ggNewsTile`. While it says Alarm, `layersGauges` holds
   `big` at `LAYERS_GAUGES.events.hold` and returns `sum` and `held`; the panel prints `#ggHeld` and a `.gg-alarm` line.
+  **One label and the large gauge** (rules v38): `layersGaugeCounts(t, part)` is the one label of every tile, as `{ text, tone, why }` (`ggCountsChip`;
+  `{ cap: held }` is the event alarm). It names no side and follows the printed needle: `counts N%` in the needle's colour only while the gauge
+  leans the way that feeds, `counts 0% now` otherwise. `layersGauges` puts it on every list item (`counts`) and on `cap`.
+  **The news line never goes blank** (2026-12-28): `layersNewsWatch(...).line` is what `#ggAlert` says with no list to show (`wait` while a
+  reading is under way, `none` for a failed or stale one); `ggWatchKept` / `ggWatchKeep` hold the last good list in `localStorage`
+  (`desk_gg_watch_v1`) so a reload shows it at once; `ggTakeWatch` keeps the newer of two readings. `ggFan(S, v, kind, label, ends, { read, marks, face, id })` draws the reading in a window inside the dial; with
+  `marks` (big size only) it prints a gauge's own values in two rows. `ggDetailFig` puts that large dial at the top of `#ggDetailBody`
+  from the detail's `dial`; its clip id is `ggClipDetail`, apart from the panel's `ggClipN`. `.gg-dfig` carries the gauges' palette
+  outside `.gg-scope`.
   **The news watch** (rules v37, his "look to the news ... that's imminent" and "global, national, sector ... before I pull the
   trigger"): the one part of the panel with a feed of its own. `ggLoadWatch` asks `desk-news` `{action:'watch'}` about every 30
   minutes while the tab is seen (each answer sets the next request a minute after the server's kept reading runs out, `layersNewsNext`) (live only, and only while `DESK_WATCH_LIVE` in `scripts/config.js` is true: on since

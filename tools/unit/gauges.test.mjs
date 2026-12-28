@@ -1,5 +1,5 @@
 /* Unit tests for the gauges (scripts/layers.js: LAYERS_GAUGES, LAYERS_GAUGES_RECORD, layersGaugeNeedle,
-   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v37).
+   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v38).
    Run: `node --test tools/unit/`.
 
    The rules are specs/layers-heat-map/LAYERS_HEAT_MAP.md, section 4, "The gauges"; every expected number here is
@@ -22,7 +22,7 @@ const inputOf = ({ vix, fg, was = 100, now = 100, fgAt = '2026-12-24' }) => {
 
 test('the gauge tables: nine gauges in three groups, every scale from one end to the other through 0, buy shares of 100, frozen', () => {
   const d = load(), G = d.LAYERS_GAUGES;
-  assert.equal(d.LAYERS_RULES.version, 'v37');
+  assert.equal(d.LAYERS_RULES.version, 'v38');
   assert.equal(G.status, 'proposed', 'the weights are a proposal until the owner rules on them');
   assert.ok(Object.isFrozen(G) && Object.isFrozen(G.list) && Object.isFrozen(G.buy) && Object.isFrozen(G.zones));
   assert.deepEqual(J_(G.list.map(x => x.k)), ['vix', 'breadth', 'fearGreed', 'stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals']);
@@ -512,4 +512,108 @@ test('the demo\'s news list is made up and says so: no links, every line marked 
   for (const a of w.alerts) { assert.equal(a.url, null); assert.match(a.what, /^Demo: /); assert.match(a.h, /^Demo headline: /); assert.match(a.src, /^Demo /); }
   /* in the server's own order: dangers first, then the soonest */
   assert.deepEqual(w.alerts.map(a => [a.level, a.whenWord]), [['world', 'Under way now'], ['us', 'Tue, Dec 29'], ['sector', 'Wed, Dec 30'], ['us', 'Thu, Dec 31']]);
+});
+
+test('the news watch says so when it has no list to show: reading now, failed, or too old, never a blank', () => {
+  const d = load(), N = d.LAYERS_NEWS, list = listOf([ev('world', 'now', true, 'Strikes')]);
+  /* the page has asked and holds nothing yet */
+  const wait = d.layersNewsWatch(null, 'loading', NOW);
+  assert.deepEqual([wait.on, wait.state, wait.why, wait.text, J_(wait.line)], [false, 'loading', 'Reading the news now.', '—', { kind: 'wait', text: 'Reading the news now.' }]);
+  /* a failed reading with no list in hand is named, and is not an all-clear */
+  for (const code of ['error', 'limit', 'feeds', 'old']) {
+    const w = d.layersNewsWatch(null, code, NOW), words = N.fail[code] || N.failAny;
+    assert.deepEqual(J_(w.line), { kind: 'none', text: words + ' This is not an all-clear.' }, code);
+  }
+  /* a list too old to count */
+  const old = d.layersNewsWatch(list, null, NOW + 3 * 3600000);
+  assert.equal(old.stale, true);
+  assert.deepEqual(J_(old.line), { kind: 'none', text: 'The news was last read 3 h ago: too old to count. This is not an all-clear.' });
+  /* nothing to say: the watch is off, or the list is fresh (with events, with none, or kept across a failed reading) */
+  assert.equal(d.layersNewsWatch(null, null, NOW).line, null);
+  assert.equal(d.layersNewsWatch(list, null, NOW).line, null);
+  assert.equal(d.layersNewsWatch(listOf([]), null, NOW).line, null);
+  assert.equal(d.layersNewsWatch(list, 'error', NOW).line, null);
+});
+
+/* ── v38: one label, and the gauge drawn large in its list ── */
+test('ONE label says what a gauge counts for in the big needle right now, never names a side, and follows the needle', () => {
+  const d = load(), G = d.LAYERS_GAUGES, f = d.layersGaugeCounts, tt = c => [c.text, c.tone];
+  /* fear with a broken trend: the three fear gauges lean buy and count, the trend gauge leans short and counts */
+  const g = d.layersGauges(inputOf({ vix: 30, fg: 20, was: 100, now: 90 }), 30);
+  const labels = Object.fromEntries(g.list.map(t => [t.k, tt(t.counts)]));
+  assert.deepEqual(labels, { vix: ['counts 50%', 'buy'], breadth: ['counts 25%', 'buy'], fearGreed: ['counts 25%', 'buy'], stoch: ['counts 0%', 'zero'], spx200: ['counts 0%', 'zero'],
+    cross: ['counts 100%', 'short'], year: ['counts 0%', 'zero'], junk: ['counts 0%', 'zero'], cyclicals: ['counts 0%', 'zero'] });
+  assert.equal(Object.keys(G.buy).reduce((s, k) => s + G.buy[k], 0), 100);
+  assert.equal(G.short.cross, 100);
+  /* the owner's case (2026-12-28): the VIX leans red on a calm day, so its label must not say buy, nor count */
+  const calm = d.layersGauges(inputOf({ vix: 14.8, fg: 80, was: 100, now: 110 }), 80);
+  for (const k of ['vix', 'breadth', 'fearGreed', 'cross']) {
+    const t = calm.list.find(x => x.k === k);
+    assert.ok(k === 'cross' ? t.needle >= 0 : t.needle < 0, k + ' leans away from the way it feeds: ' + t.needle);
+    assert.deepEqual(tt(t.counts), ['counts 0% now', 'zero'], k);
+    assert.match(t.counts.why, k === 'cross' ? /^It counts only while it leans short \(100% of its lean\)\. It does not lean short today, so it adds nothing\.$/ : /^It counts only while it leans buy \(\d+% of its lean\)\. It does not lean buy today, so it adds nothing\.$/);
+  }
+  assert.equal(calm.buy, 0);
+  /* no label of any gauge, on any day, names a side; and a label that counts wears the colour its needle leans */
+  for (const day of [g, calm]) for (const t of day.list) {
+    assert.doesNotMatch(t.counts.text, /buy|short/i, t.k);
+    assert.match(t.counts.text, /^counts (\d+%|0% now)$/, t.k);
+    if (t.counts.tone !== 'zero') assert.equal(t.counts.tone, t.needle > 0 ? 'buy' : 'short', t.k);
+    if (t.counts.tone === 'zero' && t.side) assert.ok(t.needle == null || (t.side === 'buy' ? t.needle <= 0 : t.needle >= 0), t.k);
+  }
+  /* the sentence for the list names what it adds today, to two decimals, the same figure the big needle is summed from */
+  const vix = g.list.find(t => t.k === 'vix'), part = g.parts.buy.find(p => p.k === 'vix');
+  assert.equal(vix.counts.why, '50% of its lean goes into the big needle: +' + part.adds.toFixed(2) + ' points today.');
+  assert.equal(g.list.find(t => t.k === 'cross').counts.why, '100% of its lean comes off the big needle: −' + g.parts.short[0].adds.toFixed(2) + ' points today.');
+  assert.equal(g.list.find(t => t.k === 'year').counts.why, 'Shown for you to read. It never moves the big needle.');
+  /* a missing reading re-bases the rest: the label shows today's share; the missing gauge counts nothing now */
+  const noVix = d.layersGauges(inputOf({ fg: 20 }), 30);
+  assert.deepEqual(tt(noVix.list.find(t => t.k === 'breadth').counts), ['counts 50%', 'buy']);
+  assert.deepEqual(tt(noVix.list.find(t => t.k === 'vix').counts), ['counts 0% now', 'zero']);
+  assert.match(noVix.list.find(t => t.k === 'vix').counts.why, /^No reading today, so it is left out\./);
+  /* a needle standing at 0 feeds nothing */
+  assert.deepEqual(tt(f({ side: 'buy', weight: 50, needle: 0 }, { share: 50, adds: 0 })), ['counts 0% now', 'zero']);
+  assert.deepEqual(tt(f(null)), ['counts 0%', 'zero']);
+  /* the event alarm adds nothing: a cap only while it holds the big needle */
+  assert.deepEqual([tt(f({ cap: true })), tt(f({ cap: false }))], [['counts as a cap', 'cap'], ['counts 0% now', 'zero']]);
+  assert.deepEqual(tt(g.cap), ['counts 0% now', 'zero']);
+  const held = d.layersGauges(withFar(inputOf({ vix: 40, fg: 5, was: 100, now: 110 }), 30), 5);
+  assert.equal(held.held, true);
+  assert.deepEqual(tt(held.cap), ['counts as a cap', 'cap']);
+  assert.equal(held.cap.why, 'It adds nothing itself. Its alarm is on, so it holds the big needle at +47.');
+});
+
+test('a mark on the large dial drops its idle zeros and nothing else', () => {
+  const m = load().layersGaugeMark;
+  assert.deepEqual(['10.0', '18.0', '−10.00%', '+2.50%', '+0.00%', '0.00%', '−40.0', '0.0', '95%', '100', '+7.25%', '1.20', '−0.50%'].map(m),
+    ['10', '18', '−10%', '+2.5%', '0%', '0%', '−40', '0', '95%', '100', '+7.25%', '1.2', '−0.5%']);
+});
+
+test('every list carries its gauge for a large drawing: the needle, the scale\'s own values, the reading, the label', () => {
+  const d = load(), G = d.LAYERS_GAUGES, input = inputOf({ vix: 30, fg: 20, was: 100, now: 90 });
+  const g = d.layersGauges(input, 30);
+  for (const t of g.list) {
+    const dl = d.layersGaugeDetail(t.k, input, 30).dial, def = G.list.find(x => x.k === t.k);
+    assert.deepEqual([dl.v, dl.kind, dl.text, dl.why, dl.counts, dl.face].map(J_), [t.needle, 'both', t.text, t.why, t.counts, def.unit].map(J_), t.k);
+    /* one mark for each step of the scale, at that step's own needle */
+    assert.deepEqual(J_(dl.marks.map(m => m[0])), J_(def.scale.map(p => p[1])), t.k);
+    assert.equal(dl.marks.length, 9, t.k);
+    assert.ok(dl.marks.every(m => typeof m[1] === 'string' && m[1].length && m[1].length <= 6), t.k + ': ' + dl.marks.map(m => m[1]));
+    assert.equal(dl.word, t.needle == null ? 'No reading' : t.needle > 20 ? 'Leans buy' : t.needle < -20 ? 'Leans short' : 'No lean', t.k);
+  }
+  assert.deepEqual(J_(d.layersGaugeDetail('vix', input, 30).dial.marks), [[-100, '10'], [-73, '12'], [-47, '14'], [-20, '16'], [0, '18'], [20, '20'], [47, '25'], [73, '30'], [100, '40']]);
+  /* the big gauge keeps its points and has no label of its own; a gauge with no reading has no needle */
+  const big = d.layersGaugeDetail('big', input, 30).dial;
+  assert.deepEqual([big.v, big.kind, big.marks, big.counts, big.word, big.face], [g.big, 'both', null, null, g.word, 'S&P 500']);
+  assert.match(big.text, /^[+−]?\d+$/);
+  const none = d.layersGaugeDetail('vix', inputOf({ fg: 20 }), 30).dial;
+  assert.deepEqual([none.v, none.text, none.word, none.why], [null, '—', 'No reading', null]);
+  /* the event alarm: one-sided, marks at the rules' own ratios; with no alarm it counts nothing now */
+  const alarm = d.layersGaugeDetail('events', input, 30).dial;
+  assert.deepEqual([alarm.kind, alarm.counts.text, J_(alarm.marks)], ['short', 'counts 0% now', J_(G.events.scale.map(p => [p[1], p[0].toFixed(2)]))]);
+  /* the news watch: three positions named in a word each, counted at nothing */
+  const w = d.layersNewsDetail(d.layersNewsWatch(listOf([ev('world', 'now', true, 'Strikes'), ev('us', '2026-12-29', false, 'Rate decision')]), null, NOW)).dial;
+  assert.deepEqual([w.v, w.kind, w.counts.text, w.text, w.word, J_(w.marks)], [-100, 'short', 'counts 0%', '2', 'Threat', [[0, 'Quiet'], [-50, 'Events'], [-100, 'Threat']]]);
+  const off = d.layersNewsDetail(d.layersNewsWatch(null, null, Date.now())).dial;
+  assert.deepEqual([off.v, off.kind, off.word, off.counts.text, off.counts.why], [null, 'none', 'No reading', 'counts 0%', 'It warns only. It never moves the big needle.']);
 });
