@@ -23,9 +23,9 @@ const HEAT = {
     [3, [48, 204, 90]],    /* #30CC5A */
   ],
   cap: 3,                    /* the stop DOMAIN (±3) — legend/tiles scale to activeCap below */
-  canvas: '#262931',         /* mosaic backdrop */
+  canvas: '#020305',         /* mosaic backdrop, and the sector head's fill: the Stochastic charts' canvas (owner 2026-12-28) */
   label: '#CBD2DE',          /* sector/band captions on the dark canvas */
-  band: '#31353F',           /* sub-industry band fill */
+  band: '#0D141D',           /* sub-industry band fill: the charts' raised surface */
   focus: '#FDE047',          /* hover outline for the industry group */
   ink: '#FFFFFF',            /* tile label ink — consistently white (owner, 2026-07-12) */
   halo: '#23262D',           /* solid stroke behind every glyph; white-vs-halo is the AA pair */
@@ -243,7 +243,7 @@ function heatHover(svg, tip, W, H) {
   const focusTile = svgEl('rect', { fill: 'none', stroke: '#FFFFFF', 'stroke-width': 1.5, rx: 2, visibility: 'hidden', 'pointer-events': 'none' });
   const unlightHead = () => {
     if (!litHead) return;
-    litHead.rect.setAttribute('fill', '#1E2129');
+    litHead.rect.setAttribute('fill', HEAT.canvas);
     litHead.text.setAttribute('fill', '#D9DEE8');
     litHead = null;
   };
@@ -362,7 +362,7 @@ function heatDrawSector(map, s) {
   hover.sectorGeo.set(s.name, { x: s.x, y: s.y, w: s.w, h: s.h });
   if (s.w > 64 && s.h > 40) {
     /* solid header strip (finviz) instead of a floating caption */
-    const headRect = svgEl('rect', { x: s.x + 1, y: s.y + 1, width: Math.max(s.w - 2, 1), height: HEAT_HEAD - 2, fill: '#1E2129' });
+    const headRect = svgEl('rect', { x: s.x + 1, y: s.y + 1, width: Math.max(s.w - 2, 1), height: HEAT_HEAD - 2, fill: HEAT.canvas });
     svg.appendChild(headRect);
     const label = svgEl('text', { x: s.x + 5, y: s.y + 12, fill: '#D9DEE8', 'font-size': '10', 'font-weight': '600', 'font-family': 'var(--font-sans)', 'letter-spacing': '.05em' });
     label.textContent = s.name.toUpperCase().slice(0, Math.floor(s.w / 7));
