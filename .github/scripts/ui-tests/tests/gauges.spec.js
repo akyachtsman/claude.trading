@@ -107,17 +107,20 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect(want.list.find(g => g.k === 'stoch').unit, 'the Stochastic names its symbol').toBe('SPY, 13-week %K');
   expect(new Set(want.list.map(g => g.why)).size, 'nine phrases of their own').toBe(9);
   // ...and the phrase follows the needle to the other side. Cyclicals leans the owner's way (2026-12-27: "Money moving
-  // into the cyclicals. That would be a buy, and money moving out would be a sell"): leading staples is the buy side.
+  // into the cyclicals. That would be a buy, and money moving out would be a sell"): money into cyclicals is the buy side.
+  // The reading is MONEY FLOW, price with volume (same day: "Money flows equals pricing and volume"): closes at the
+  // day's high in cyclicals and at the low in staples is money moving in, the reverse is money leaving.
   const sides = await page.evaluate(() => {
     const read = () => { const t = document.querySelector('.gg-tile[data-k="cyclicals"]'); return [t.dataset.lean, t.querySelector('.gg-why').textContent, Number(t.dataset.needle) > 0]; };
     const make = to => { const input = buildDemoLayersInput(new Date()), y = input.funds.XLY, p = input.funds.XLP;
-      for (const f of [y, p]) for (const key of ['a', 'c']) if (f[key]) f[key][f[key].length - 1] = f[key][f[key].length - 22] * (f === y ? to : 1);
+      const set = (f, at) => { for (let i = f.c.length - 21; i < f.c.length; i++) f.c[i] = at === 'h' ? f.h[i] : at === 'l' ? f.l[i] : (f.h[i] + f.l[i]) / 2; };
+      set(y, to); set(p, to === 'h' ? 'l' : to === 'l' ? 'h' : 'm');
       ggSetInput(input, 50); return read(); };
-    const out = [make(1.06), make(0.94), make(1)];
+    const out = [make('h'), make('l'), make('m')];
     const input = buildDemoLayersInput(new Date()); ggSetInput(input, layersScore(input).breadth);
     return out;
   });
-  expect(sides).toEqual([['buy', 'Cyclicals lead staples: investors want risk.', true], ['short', 'Cyclicals lag staples: investors turn cautious.', false], ['flat', 'Cyclicals and staples moved together.', false]]);
+  expect(sides).toEqual([['buy', 'Money is moving into cyclicals over staples.', true], ['short', 'Money is leaving cyclicals for staples.', false], ['flat', 'Money flow is even between the two.', false]]);
 
   // 5. It fits: no sideways scroll, every dial inside its box, nothing wider than the panel.
   const fitOf = () => page.evaluate(() => {
@@ -202,13 +205,16 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   const wantCyc = await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); return layersGaugeDetail('cyclicals', input, layersScore(input).breadth); });
   expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(wantCyc.sections.map(x => x.h));
   expect(await lines.locator('.gg-dv').allTextContents(), 'every figure is the rule\'s own').toEqual(wantCyc.sections.flatMap(x => x.rows.map(r => r.v)));
-  expect(await lines.count()).toBe(17);
-  /* numbered straight through, 1 to 17, across the sections */
-  expect(await page.locator('#ggDetailBody .gg-dl').evaluateAll(l => l.map(o => o.start))).toEqual([1, 6, 9, 10, 17]);
-  /* the reading's last line is the tile's own figure, with the dates of the closes it is cut from */
-  await expect(lines.nth(4).locator('.gg-dv')).toHaveText(await cyc.locator('.gg-val').textContent());
-  await expect(lines.nth(0).locator('.gg-dk')).toHaveText(/^XLY adjusted close, [A-Z][a-z]{2} \d{1,2}, \d{4}$/);
-  await expect(lines.nth(16).locator('.gg-dv')).toHaveText('Yahoo Finance, XLY and XLP, adjusted daily closes');
+  expect(await lines.count()).toBe(19);
+  /* numbered straight through, 1 to 19, across the sections */
+  expect(await page.locator('#ggDetailBody .gg-dl').evaluateAll(l => l.map(o => o.start))).toEqual([1, 8, 11, 12, 19]);
+  /* the reading's last line is the tile's own figure, with the date of the close; each fund shows its close, its volume and its money flow */
+  await expect(lines.nth(6).locator('.gg-dv')).toHaveText(await cyc.locator('.gg-val').textContent());
+  await expect(lines.nth(0).locator('.gg-dk')).toHaveText(/^XLY close, [A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+  await expect(lines.nth(1).locator('.gg-dk')).toHaveText('XLY shares traded over the last 21 sessions');
+  await expect(lines.nth(1).locator('.gg-dv')).toHaveText(/^\d+\.\d million$/);
+  await expect(lines.nth(2).locator('.gg-dk')).toContainText('XLY money flow: each close within its day\'s range, weighted by that day\'s volume');
+  await expect(lines.nth(18).locator('.gg-dv')).toHaveText('Yahoo Finance, XLY and XLP, daily high, low, close and volume');
   /* the list fits the screen and scrolls inside itself */
   expect(await page.evaluate(() => { const p = document.getElementById('ggDetailPanel').getBoundingClientRect();
     return [document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, p.left >= 0, p.right <= innerWidth + 0.5, p.bottom <= innerHeight + 0.5,

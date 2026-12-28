@@ -46,6 +46,11 @@
    somewhere else, like the economy panel"), so the panel has nine gauges; and Cyclicals leans his way (cyclicals
    leading staples is the buy side, "money moving into the cyclicals ... would be a buy"; it was drawn contrarian).
    Both weigh 0: the big needle, its shades and its record are unchanged.
+   v33 (2026-12-27, the owner's "when I click on the gauge, I need details ... Line by line list"): layersGaugeDetail
+   gives every gauge's readings, arithmetic, own record and source as a numbered list. No needle changed.
+   v34 (2026-12-27, the owner: "pricing is not a good indicator ... It has to be associated with volume. You need to
+   see money flows. Money flows equals pricing and volume"): Cyclicals reads MONEY FLOW, XLY's minus XLP's over 21
+   sessions (lyMoneyFlow), no longer the two funds' price change. It still weighs 0: the big needle is unchanged.
 
    Plain functions, no DOM: scripts/panels/strategies.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -61,7 +66,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v33',                 /* the rules file version these numbers come from */
+  version: 'v34',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -1439,7 +1444,7 @@ const LAYERS_GAUGES = Object.freeze({
     { k: 'cross', name: '50-day vs 200-day', unit: 'SPY, the two averages', why: Object.freeze({ short: 'The 50-day is below the 200-day: downtrend.', flat: 'The two averages are close together.', buy: 'The 50-day is above the 200-day: uptrend.' }), scale: Object.freeze([[-8, -100], [-4, -73], [-2, -47], [-1, -20], [0, 0], [2, 20], [4, 47], [7, 73], [10, 100]]) },
     { k: 'year', name: '12-month return', unit: 'SPY over 12 months', why: Object.freeze({ short: 'Down over 12 months: weakness tends to last.', flat: 'An ordinary 12 months: no lean.', buy: 'Up over 12 months: strength tends to last.' }), scale: Object.freeze([[-30, -100], [-18, -73], [-10, -47], [-3, -20], [0, 0], [10, 20], [20, 47], [30, 73], [40, 100]]) },
     { k: 'junk', name: 'Junk bonds', unit: 'HYG vs IEF, 1 month', why: Object.freeze({ short: 'Credit is complacent: junk bonds beat Treasuries.', flat: 'Junk bonds and Treasuries moved together.', buy: 'Credit is fearful: junk bonds lag Treasuries.' }), scale: lyGgSym([[-6, 100], [-4, 73], [-2.5, 47], [-1, 20]]) },
-    { k: 'cyclicals', name: 'Cyclicals', unit: 'XLY vs XLP, 1 month', why: Object.freeze({ short: 'Cyclicals lag staples: investors turn cautious.', flat: 'Cyclicals and staples moved together.', buy: 'Cyclicals lead staples: investors want risk.' }), scale: lyGgSym([[-12, -100], [-8, -73], [-5, -47], [-2, -20]]) },
+    { k: 'cyclicals', name: 'Cyclicals', unit: 'XLY vs XLP money flow', why: Object.freeze({ short: 'Money is leaving cyclicals for staples.', flat: 'Money flow is even between the two.', buy: 'Money is moving into cyclicals over staples.' }), scale: lyGgSym([[-40, -100], [-30, -73], [-20, -47], [-10, -20]]) },
   ].map(Object.freeze)),
 });
 /* What the S&P 500 (SPY, bought at the next open, held 21 sessions) did on the days the big needle stood in each
@@ -1476,7 +1481,7 @@ const LAYERS_GAUGES_RECORD = Object.freeze({
     cross: { from: '1993-11-11', any: [[65, 0.9], [62, 0.7], [68, 1.1]], buy: [[5673, 20, 67, 1.0], [2376, 12, 65, 1.1], [3297, 9, 68, 0.9]], short: [[1611, 13, 57, 0.4], [1008, 5, 49, -0.7], [603, 8, 71, 2.1]] },
     year: { from: '1994-01-27', any: [[65, 0.9], [62, 0.7], [68, 1.1]], buy: [[5107, 22, 67, 1.0], [2113, 10, 66, 1.1], [2994, 13, 68, 0.8]], short: [[1314, 7, 56, 0.3], [1013, 2, 52, -0.4], [301, 5, 69, 2.8]] },
     junk: { from: '2007-05-10', any: [[66, 0.9], [53, -0.5], [68, 1.1]], buy: [[1277, 66, 62, 0.7], [298, 7, 47, -1.3], [979, 59, 67, 1.3]], short: [[1858, 59, 67, 0.9], [267, 8, 59, 0.6], [1591, 52, 68, 1.0]] },
-    cyclicals: { from: '1999-01-25', any: [[64, 0.8], [58, 0.2], [68, 1.1]], buy: [[2219, 84, 63, 0.6], [862, 29, 59, 0.5], [1357, 56, 66, 0.7]], short: [[1848, 86, 62, 0.9], [801, 33, 54, -0.1], [1047, 53, 68, 1.6]] },
+    cyclicals: { from: '1999-01-22', any: [[64, 0.8], [58, 0.2], [68, 1.1]], buy: [[2136, 87, 65, 0.8], [943, 35, 58, 0.0], [1193, 53, 71, 1.3]], short: [[1440, 95, 55, 0.0], [729, 38, 53, -0.2], [711, 57, 57, 0.1]] },
   }),
   /* the honest sentence under each shade's numbers, deep red first */
   notes: Object.freeze([
@@ -1506,11 +1511,10 @@ function layersGaugeZone(v, G = LAYERS_GAUGES) {
   return v > z[6] ? 6 : v > z[5] ? 5 : v > z[4] ? 4 : v >= z[3] ? 3 : v >= z[2] ? 2 : v >= z[1] ? 1 : 0;
 }
 /* The nine raw readings off the daily feed's input (the Strategies Chart's own; nothing new is fetched) and the
-   scored day's breadth. The S&P 500 is SPY on its ADJUSTED close, as in the measurement, and so are the two bond funds,
-   the two sector funds and the world fund. Two series are the feed's and not the measurement's, both on gauges that
-   weigh 0: oil is Brent (the measurement read WTI) and world stocks are ACWX (it read EFA). NaN where the feed lacks
-   the series or the history. A Fear & Greed reading that `layersGaugeStale` names is NaN too: an old reading is not
-   today's, and it carries a quarter of the buy side. */
+   scored day's breadth. The S&P 500 is SPY on its ADJUSTED close, as in the measurement, and so are the two bond
+   funds. Cyclicals is the money flow of XLY minus that of XLP (lyMoneyFlow) on the day's own high, low, close and
+   volume. NaN where the feed lacks the series or the history. A Fear & Greed reading that `layersGaugeStale` names is
+   NaN too: an old reading is not today's, and it carries a quarter of the buy side. */
 /* The readings too old to stand under the scored close's date: { k: the reading's own date }. Only Fear & Greed can
    be: its history is a community file that can stop while the daily feed goes on (ruling H), and every other reading
    is cut from series that end on the scored close. A reading with no date, or a feed with no close date, is not
@@ -1519,6 +1523,28 @@ function layersGaugeStale(input, G = LAYERS_GAUGES) {
   const fg = (input && input.fearGreed) || [], at = fg.length ? fg[fg.length - 1].d : null;
   const days = (Date.parse(input && input.asOf) - Date.parse(at)) / 86400000;
   return days > G.fgStaleDays ? { fearGreed: at } : {};
+}
+/* A fund's money flow over its last `n` sessions, in points from −100 to +100 (Chaikin's money flow): each session's
+   close within its own range (+1 at the high, −1 at the low, 0 in the middle or with no range) times that session's
+   volume, summed, over the volume summed. Price WITH volume (the owner, 2026-12-27: "Money flows equals pricing and
+   volume"): a close near the high on heavy volume counts for more than one on a quiet day. It reads the trading in the
+   fund, not the net dollars put into it (the feed has no shares outstanding). NaN without `n` whole bars. */
+function lyMoneyFlow(s, n) {
+  if (!s || ![s.h, s.l, s.c, s.v].every(Array.isArray) || s.c.length < n) return NaN;
+  let flow = 0, vol = 0;
+  for (let i = s.c.length - n; i < s.c.length; i++) {
+    const h = lyNum(s.h[i]), l = lyNum(s.l[i]), c = lyNum(s.c[i]), v = lyNum(s.v[i]);
+    if (![h, l, c, v].every(Number.isFinite)) return NaN;
+    flow += h > l ? ((c - l) - (h - c)) / (h - l) * v : 0;
+    vol += v;
+  }
+  return vol > 0 ? flow / vol * 100 : NaN;
+}
+/* Points to one decimal with their sign, read on the figure as printed: a hair under zero is 0.0, never −0.0. */
+function lyFlowPts(v) {
+  if (!Number.isFinite(v)) return '—';
+  const p = Math.round(v * 10) / 10;
+  return (p > 0 ? '+' : p < 0 ? '−' : '') + Math.abs(p).toFixed(1);
 }
 function layersGaugeReadings(input, breadth, G = LAYERS_GAUGES) {
   const m = (input && input.market) || {}, f = (input && input.funds) || {}, n = G.sessions;
@@ -1537,7 +1563,7 @@ function layersGaugeReadings(input, breadth, G = LAYERS_GAUGES) {
     cross: lyPct(sma(spy, 50), sma(spy, 200)),
     year: lyPct(last(spy), lyBack(spy, G.year)),
     junk: rel(adj(m.hyg), adj(m.ief)),
-    cyclicals: rel(adj(f.XLY), adj(f.XLP)),
+    cyclicals: lyMoneyFlow(f.XLY, n) - lyMoneyFlow(f.XLP, n),
   };
 }
 /* Where each reading comes from, as the detail list names it. */
@@ -1550,7 +1576,7 @@ const LAYERS_GAUGE_SRC = Object.freeze({
   cross: 'Yahoo Finance, SPY, adjusted daily close',
   year: 'Yahoo Finance, SPY, adjusted daily close',
   junk: 'Yahoo Finance, HYG and IEF, adjusted daily closes',
-  cyclicals: 'Yahoo Finance, XLY and XLP, adjusted daily closes',
+  cyclicals: 'Yahoo Finance, XLY and XLP, daily high, low, close and volume',
 });
 /* The numbers ONE gauge's reading is cut from, line by line (owner 2026-12-27: "details of where all the indicators
    and the sources ... Line by line list"): each { k: what, d: its date or null, v: the figure as printed }, the last
@@ -1587,7 +1613,12 @@ function layersGaugeInputs(k, input, breadth, G = LAYERS_GAUGES) {
   if (k === 'cross') return [row('SPY 50-day average', avg(m.spy, 50)), row('SPY 200-day average', avg(m.spy, 200)), reading('The 50-day against the 200-day')];
   if (k === 'year') return [row('SPY adjusted close', at(m.spy, 0, true)), row('SPY, ' + G.year + ' sessions earlier', at(m.spy, G.year, true)), reading('The change over 12 months')];
   if (k === 'junk') return pair('HYG', m.hyg, 'IEF', m.ief);
-  if (k === 'cyclicals') return pair('XLY', f.XLY, 'XLP', f.XLP);
+  if (k === 'cyclicals') {
+    const traded = s => { const a = s && Array.isArray(s.v) && s.v.length >= n ? s.v.slice(-n).map(lyNum) : null, sum = a && a.every(Number.isFinite) ? a.reduce((x, y) => x + y, 0) : NaN; return Number.isFinite(sum) ? (sum / 1e6).toFixed(1) + ' million' : '—'; };
+    const fund = (A, s) => [row(A + ' close', at(s, 0)), { k: A + ' shares traded over the last ' + n + ' sessions', d: null, v: traded(s) },
+      { k: A + ' money flow: each close within its day\'s range, weighted by that day\'s volume (−100 to +100)', d: null, v: lyFlowPts(lyMoneyFlow(s, n)) }];
+    return [...fund('XLY', f.XLY), ...fund('XLP', f.XLP), reading('XLY money flow minus XLP money flow', at(f.XLY, 0).d)];
+  }
   return [];
 }
 /* One side of one gauge's own record against any day, in a few words: where it stood ahead of (buy) or behind
@@ -1667,6 +1698,7 @@ function layersGaugeText(k, raw) {
   if (k === 'vix') return raw.toFixed(1);
   if (k === 'breadth') return Math.round(raw) + '%';
   if (k === 'fearGreed' || k === 'stoch') return String(Math.round(raw));
+  if (k === 'cyclicals') return lyFlowPts(raw);   /* points of money flow, not a percent */
   return fmtPct(raw);
 }
 /* The whole panel's numbers: every small gauge ({ k, name, unit, raw, text, needle (whole points, null when the
@@ -1682,7 +1714,7 @@ function layersGauges(input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_REC
     exact[d.k] = e;
     const side = d.k in G.buy ? 'buy' : d.k in G.short ? 'short' : null;
     return { k: d.k, name: d.name, unit: d.unit, raw: Number.isFinite(raw[d.k]) ? raw[d.k] : null, text: layersGaugeText(d.k, raw[d.k]),
-      needle: e == null ? null : Math.round(e), side, weight: side === 'buy' ? G.buy[d.k] : side === 'short' ? G.short[d.k] : 0,
+      needle: e == null ? null : Math.round(e) + 0, side, weight: side === 'buy' ? G.buy[d.k] : side === 'short' ? G.short[d.k] : 0,
       why: e == null ? null : layersGaugeWhy(d, Math.round(e), G) };
   });
   const sideOf = (W, sign) => {

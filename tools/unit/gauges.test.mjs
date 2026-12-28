@@ -1,5 +1,5 @@
 /* Unit tests for the gauges (scripts/layers.js: LAYERS_GAUGES, LAYERS_GAUGES_RECORD, layersGaugeNeedle,
-   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v33).
+   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v34).
    Run: `node --test tools/unit/`.
 
    The rules are specs/layers-heat-map/LAYERS_HEAT_MAP.md, section 4, "The gauges"; every expected number here is
@@ -22,7 +22,7 @@ const inputOf = ({ vix, fg, was = 100, now = 100, fgAt = '2026-12-24' }) => {
 
 test('the gauge tables: nine gauges in three groups, every scale from one end to the other through 0, buy shares of 100, frozen', () => {
   const d = load(), G = d.LAYERS_GAUGES;
-  assert.equal(d.LAYERS_RULES.version, 'v33');
+  assert.equal(d.LAYERS_RULES.version, 'v34');
   assert.equal(G.status, 'proposed', 'the weights are a proposal until the owner rules on them');
   assert.ok(Object.isFrozen(G) && Object.isFrozen(G.list) && Object.isFrozen(G.buy) && Object.isFrozen(G.zones));
   assert.deepEqual(J_(G.list.map(x => x.k)), ['vix', 'breadth', 'fearGreed', 'stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals']);
@@ -69,8 +69,9 @@ test('a needle is a straight line between its two anchors and stops at the ends'
   near(N(S('junk'), 1.6), -20 - 0.6 / 1.5 * 27, 'junk bonds ahead by 1.6%, between +1 (−20) and +2.5 (−47): contrarian');
   near(N(S('junk'), 0), 0, 'no change is straight up');
   /* the owner, 2026-12-27: "Money moving into the cyclicals. That would be a buy, and money moving out would be a sell" */
-  near(N(S('cyclicals'), 3.5), 20 + 1.5 / 3 * 27, 'cyclicals ahead by 3.5%, between +2 (+20) and +5 (+47)');
-  assert.deepEqual([N(S('cyclicals'), 12), N(S('cyclicals'), -12), N(S('cyclicals'), 0)], [100, -100, 0]);
+  /* ...and the same day: "Money flows equals pricing and volume". The reading is money flow, XLY's minus XLP's, in points */
+  near(N(S('cyclicals'), 26.3), 47 + 6.3 / 10 * 26, 'money flow +26.3, between +20 (+47) and +30 (+73)');
+  assert.deepEqual([N(S('cyclicals'), 40), N(S('cyclicals'), -40), N(S('cyclicals'), 0), N(S('cyclicals'), -10)], [100, -100, 0, -20]);
   assert.equal(N(S('vix'), NaN), null);
   assert.equal(N(S('vix'), undefined), null);
 });
@@ -140,11 +141,11 @@ test('every gauge says why it leans: the short phrase below the neutral shade, t
     assert.ok(g.unit.length <= 24, g.k + ': the line under the dial stays one line (' + g.unit + ')');
   }
   /* each phrase stands on the side its scale leans: the buy phrase where the raw reading sends the needle right */
-  const hi = { vix: 'high', breadth: 'Few', fearGreed: 'fearful', stoch: 'oversold', spx200: 'above', cross: 'above', year: 'Up', junk: 'lag', cyclicals: 'lead' };
+  const hi = { vix: 'high', breadth: 'Few', fearGreed: 'fearful', stoch: 'oversold', spx200: 'above', cross: 'above', year: 'Up', junk: 'lag', cyclicals: 'moving into' };
   for (const g of G.list) assert.ok(g.why.buy.includes(hi[g.k]), g.k + ': ' + g.why.buy);
   /* the symbols are named where a reading is a fund's */
   assert.deepEqual(J_(['stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals'].map(k => G.list.find(x => x.k === k).unit)),
-    ['SPY, 13-week %K', 'SPY vs its 200-day', 'SPY, the two averages', 'SPY over 12 months', 'HYG vs IEF, 1 month', 'XLY vs XLP, 1 month']);
+    ['SPY, 13-week %K', 'SPY vs its 200-day', 'SPY, the two averages', 'SPY over 12 months', 'HYG vs IEF, 1 month', 'XLY vs XLP money flow']);
   /* on a tile: the phrase of the side the printed needle stands on, and none without a reading */
   const a = d.layersGauges(inputOf({ vix: 30, fg: 50, now: 100 }), 55), by = Object.fromEntries(a.list.map(x => [x.k, x]));
   assert.deepEqual([by.vix.why, by.breadth.why, by.fearGreed.why, by.junk.why], ['Fear is high: sellers may be nearly done.', 'About half of stocks hold their 50-day.', 'The crowd is neither fearful nor greedy.', null]);
@@ -183,7 +184,10 @@ test('the demo input fills every gauge, and the readings are the feed\'s own ser
   near(r.vix, last(m.vix.c), 'the VIX close');
   near(r.year, (last(m.spy.a) / back(m.spy.a, 252) - 1) * 100, 'SPY adjusted, 252 sessions');
   near(r.junk, ((last(m.hyg.a) / last(m.ief.a)) / (back(m.hyg.a, 21) / back(m.ief.a, 21)) - 1) * 100, 'junk against Treasuries');
-  near(r.cyclicals, ((last(input.funds.XLY.a) / last(input.funds.XLP.a)) / (back(input.funds.XLY.a, 21) / back(input.funds.XLP.a, 21)) - 1) * 100, 'XLY against XLP');
+  /* money flow by hand: each close within its range, weighted by volume, over the last 21 sessions */
+  const flow = s => { let f = 0, v = 0; for (let i = s.c.length - 21; i < s.c.length; i++) { f += s.h[i] > s.l[i] ? (2 * s.c[i] - s.h[i] - s.l[i]) / (s.h[i] - s.l[i]) * s.v[i] : 0; v += s.v[i]; } return f / v * 100; };
+  near(r.cyclicals, flow(input.funds.XLY) - flow(input.funds.XLP), 'XLY money flow minus XLP money flow');
+  assert.ok(Math.abs(flow(input.funds.XLY)) <= 100 && Math.abs(r.cyclicals) <= 200);
   const mean = (a, n) => a.slice(-n).reduce((s, v) => s + v, 0) / n;
   near(r.cross, (mean(m.spy.a, 50) / mean(m.spy.a, 200) - 1) * 100, 'the 50-day against the 200-day, adjusted');
   near(r.breadth, scored.breadth, 'the scored day\'s breadth');
@@ -212,9 +216,12 @@ test('a gauge\'s detail: every line is the rule\'s own figure, the sums add up, 
     assert.ok(e.buy[0][0] > 40 && e.short[0][0] > 40 && e.any[2], x.k + ': measured on both sides');
     assert.ok(e.buy[0][0] === (e.buy[1] ? e.buy[1][0] : 0) + e.buy[2][0] && e.short[0][0] === (e.short[1] ? e.short[1][0] : 0) + e.short[2][0], x.k + ': the halves add up to the whole');
   }
-  /* the arithmetic a reader can redo from the lines: cyclicals is XLY over XLP, now against 21 sessions earlier */
-  const cy = d.layersGaugeDetail('cyclicals', input, breadth).sections[0].rows.map(r => num(r.v));
-  assert.ok(Math.abs(((cy[0] / cy[2]) / (cy[1] / cy[3]) - 1) * 100 - cy[4]) < 0.05, 'the four prices give the reading');
+  /* the arithmetic a reader can redo from the lines: cyclicals is XLY's money flow minus XLP's, each with its close and its volume */
+  const cyRows = d.layersGaugeDetail('cyclicals', input, breadth).sections[0].rows, cy = cyRows.map(r => num(r.v));
+  assert.deepEqual(J_(cyRows.map(r => r.k.replace(/ money flow:.*/, ' money flow'))), ['XLY close', 'XLY shares traded over the last 21 sessions', 'XLY money flow', 'XLP close', 'XLP shares traded over the last 21 sessions', 'XLP money flow', 'XLY money flow minus XLP money flow']);
+  assert.ok(Math.abs(cy[2] - cy[5] - cy[6]) <= 0.11, 'the two money flows give the reading');
+  assert.match(cyRows[1].v, /^\d+\.\d million$/); assert.equal(cy[0], input.funds.XLY.c.at(-1));
+  assert.equal(cyRows[6].v, d.layersGauges(input, breadth).list.find(x => x.k === 'cyclicals').text);
   const sp = d.layersGaugeDetail('spx200', input, breadth).sections[0].rows.map(r => num(r.v));
   assert.ok(Math.abs((sp[0] / sp[1] - 1) * 100 - sp[2]) < 0.05, 'the close and its average give the reading');
   /* the big needle, line by line */
@@ -258,4 +265,29 @@ test('a gauge\'s detail: every line is the rule\'s own figure, the sums add up, 
   assert.equal(d.layersGaugeEachWords(REC.each.cross, 'short'), 'Behind any day before 2010 only');
   assert.equal(d.layersGaugeEachWords(REC.each.fearGreed, 'buy'), 'Measured since 2011 only: ahead of any day');
   assert.equal(d.layersGaugeEachWords(REC.each.spx200, 'buy'), 'Ahead of any day before 2010 only');
+});
+
+test('money flow is price WITH volume: the close within the day\'s range, weighted by that day\'s volume', () => {
+  const d = load(), F = d.lyMoneyFlow;
+  const bars = rows => ({ h: rows.map(r => r[0]), l: rows.map(r => r[1]), c: rows.map(r => r[2]), v: rows.map(r => r[3]) });
+  /* every close at the high is +100, at the low −100, in the middle 0, whatever the volume */
+  near(F(bars([[11, 10, 11, 5], [12, 11, 12, 9]]), 2), 100); near(F(bars([[11, 10, 10, 5], [12, 11, 11, 9]]), 2), -100); near(F(bars([[11, 10, 10.5, 5], [12, 10, 11, 9]]), 2), 0);
+  /* the same two closes, one at the high and one at the low: the heavier day decides (price alone would say 0) */
+  near(F(bars([[11, 10, 11, 900], [11, 10, 10, 100]]), 2), 80, 'strong close on the heavy day');
+  near(F(bars([[11, 10, 11, 100], [11, 10, 10, 900]]), 2), -80, 'weak close on the heavy day');
+  /* only the last n sessions count, and a day with no range adds its volume and no flow */
+  near(F(bars([[11, 10, 10, 1e9], [11, 10, 11, 50], [10, 10, 10, 50]]), 2), 50);
+  /* no reading without n whole bars, without volume, or with a hole */
+  for (const s of [null, {}, bars([[11, 10, 11, 5]]), { h: [11, 11], l: [10, 10], c: [11, 11] }, bars([[11, 10, 11, 5], [11, 10, null, 5]]), bars([[11, 10, 11, 0], [11, 10, 11, 0]])]) assert.ok(Number.isNaN(F(s, 2)));
+  /* the gauge: cyclicals' flow minus staples', and its text is points, signed, never a percent */
+  const input = d.buildDemoLayersInput(new d.Date()), set = (s, to) => { for (let i = s.c.length - 21; i < s.c.length; i++) s.c[i] = to === 'h' ? s.h[i] : to === 'l' ? s.l[i] : (s.h[i] + s.l[i]) / 2; };
+  set(input.funds.XLY, 'h'); set(input.funds.XLP, 'l');
+  let t = d.layersGauges(input, 50).list.find(x => x.k === 'cyclicals'); near(t.raw, 200); assert.deepEqual([t.needle, t.text, t.why], [100, '+200.0', 'Money is moving into cyclicals over staples.']);
+  set(input.funds.XLY, 'l'); set(input.funds.XLP, 'h');
+  t = d.layersGauges(input, 50).list.find(x => x.k === 'cyclicals'); assert.deepEqual([t.needle, t.text, t.why], [-100, '−200.0', 'Money is leaving cyclicals for staples.']);
+  set(input.funds.XLY, 'm'); set(input.funds.XLP, 'm');
+  t = d.layersGauges(input, 50).list.find(x => x.k === 'cyclicals'); assert.deepEqual([t.needle, t.text, t.why], [0, '0.0', 'Money flow is even between the two.']);
+  delete input.funds.XLP.v;
+  t = d.layersGauges(input, 50).list.find(x => x.k === 'cyclicals'); assert.deepEqual([t.needle, t.raw, t.text], [null, null, '—']);
+  assert.equal(d.layersGaugeDetail('cyclicals', input, 50).sections[0].rows[4].v, '—', 'no volume, no figure');
 });
