@@ -557,6 +557,17 @@ test('the panel\'s text colours clear 4.5:1 on its own backgrounds', () => {
   }
 });
 
+test('every dark panel wears the Stochastic charts\' blacks (owner 2026-12-28)', () => {
+  const css = readFileSync(path.join(ROOT, 'styles/layout.css'), 'utf8');
+  const heat = readFileSync(path.join(ROOT, 'scripts/panels/heatmap.js'), 'utf8');
+  const hex = (text, re) => { const m = re.exec(text); assert.ok(m, String(re)); return m[1].toLowerCase(); };
+  const charts = /\n {2}\.area-charts \{\s*(--color-bg[^}]*)\}/.exec(css)[1];
+  const canvas = hex(charts, /--color-bg: (#\w{6})/), raised = hex(charts, /--color-surface-2: (#\w{6})/), line = hex(charts, /--color-border: (#\w{6})/);
+  assert.deepEqual([hex(css, /--ly-canvas: (#\w{6})/), hex(css, /--gg-surface: (#\w{6})/), hex(heat, /canvas: '(#\w{6})'/)], [canvas, canvas, canvas]);
+  assert.deepEqual([hex(css, /--ly-panel-2: (#\w{6})/), hex(heat, /band: '(#\w{6})'/)], [raised, raised]);
+  assert.deepEqual([hex(css, /--ly-border: (#\w{6})/), hex(css, /--gg-line: (#\w{6})/)], [line, line]);
+});
+
 // ── the Trading signals panel's history (owner 2026-11-17) ──────────────────
 /* A stock whose high is always 100 and low always 0, so the raw 92-session %K IS the close, and the slow %K is the
    15-session mean of the closes. Closes of 20, then 50 from session 200: the mean is (20·(15−j) + 50·j)/15, under 30

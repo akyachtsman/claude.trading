@@ -31,6 +31,23 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await link.click();
   await expect(page.locator('#ggTitle')).toBeFocused();
 
+  // One black (the owner, 2026-12-28: "make it all, even the gauges panel, as sharp as the stochastic"): each dark panel
+  // is painted in the Stochastic charts' own canvas colour, flat, with no fade over it.
+  const blacks = await page.evaluate(() => {
+    const probe = document.createElement('i');
+    probe.style.background = 'var(--color-bg)';
+    document.querySelector('.area-charts').appendChild(probe);
+    const canvas = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    const painted = ['gaugesPanel', 'layersPanel', 'simPanel', 'sigPanel', 'ggDetailPanel', 'layersDetailPanel'].map(id => {
+      const c = getComputedStyle(document.getElementById(id));
+      return id + ' ' + c.backgroundColor + ' ' + c.backgroundImage;
+    });
+    return { canvas, painted };
+  });
+  expect(blacks.canvas).toBe('rgb(2, 3, 5)');
+  for (const p of blacks.painted) expect(p).toMatch(/ rgb\(2, 3, 5\) none$/);
+
   // 2. The big gauge is the rules' own answer for the demo input: number, word, needle angle, both sides.
   const want = await page.evaluate(() => {
     const input = buildDemoLayersInput(new Date()), g = layersGauges(input, layersScore(input).breadth);
