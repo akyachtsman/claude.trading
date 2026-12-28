@@ -9,8 +9,10 @@
    arc on top, two straight sides running out from a cut-off bottom) in the finish he picked, black and cream: black
    face, cream marks, an orange needle, a chrome rim. 0 straight up is neutral, B on the right is 100 points to the buy
    side and S on the left 100 to the short side; the scale is POINTS, never a percent chance. Green and red on the arc
-   are his own words for buy and short (the panel's named exception to "gain and loss colours are P&L only"); a
-   gauge that weighs nothing in the big needle has a grey arc, and each gauge says its side and weight in words.
+   are his own words for buy and short (the panel's named exception to "gain and loss colours are P&L only"). Every
+   gauge with a reading wears both bands, red on the left and green on the right (the owner, 2026-12-27: "Can you
+   include those color tiles on all the gauges?"); the chip beside the dial says, in words, what it counts for in the
+   big needle. Only the options tile, which has no needle yet, keeps a grey arc.
 
    Nothing here is a rule: scripts/layers.js layersGauges() computes every number from the Strategies Chart's own daily
    input (desk-layers), so the panel rides that feed — its lamp and stamp are the Strategies Chart's, it is drawn on
@@ -30,7 +32,8 @@ const GG_SHADOW_GROUP = 'Options market';
 let ggUid = 0;
 
 /* One fuel gauge as an SVG. `v` the needle in points (−100…+100; null draws the face without a needle), `kind` which
-   side of the arc is coloured ('both' the big gauge, 'buy', 'short', 'none'), `label` its accessible name. */
+   side of the arc is coloured ('both' every gauge with a reading, 'none' the options tile; 'buy' and 'short' paint one
+   side only and are not used since the owner asked for both on every gauge), `label` its accessible name. */
 function ggFan(S, v, kind, label) {
   const big = S > 300, id = 'ggClip' + (++ggUid);
   const pad = big ? 8 : 5, cx = S / 2, R = (S / 2 - pad) / Math.sin(ggRad(GG_SIDE)), cy = pad + R;
@@ -121,7 +124,7 @@ function ggTile(g) {
   box.title = g.name + ': ' + ggScaleWords(d) + '. Click for its readings and sources.';
   box.dataset.lean = g.needle == null ? '' : g.why === d.why.buy ? 'buy' : g.why === d.why.short ? 'short' : 'flat';
   box.append(el('h4', 'gg-name', g.name), el('p', 'gg-why', g.why || 'No reading today.'),
-    ggDial(ggOpener(ggFan(GG_SMALL, g.needle, g.side || 'none', g.name + ': ' + g.text + ', ' + lean + (g.why ? '. ' + g.why : '')), g.k, g.name), g.text, ggWeightChip(g)),
+    ggDial(ggOpener(ggFan(GG_SMALL, g.needle, 'both', g.name + ': ' + g.text + ', ' + lean + (g.why ? '. ' + g.why : '')), g.k, g.name), g.text, ggWeightChip(g)),
     el('div', 'gg-unit', old ? 'stale: last reading ' + lyDay(old.d) : g.unit));
   return box;
 }
@@ -223,8 +226,9 @@ function ggSetInput(input, breadth) {
   ggPaintLamp();
   if (ggOpen && ggDetailFill(ggOpen)) ggDetailRebind();   /* a new close arrived with the list open: it shows the new figures */
 }
-/* ── A gauge's detail: its readings with their dates, the needle's arithmetic, its part in the big needle, its own
-   record and its source, line by line and numbered (layersGaugeDetail in scripts/layers.js gives every line). ── */
+/* ── A gauge's detail in plain words: what it is, the idea behind it, what its numbers mean (with their dates and
+   the needle's arithmetic) and where each number comes from, line by line and numbered (layersGaugeDetail in
+   scripts/layers.js gives every line). A `note` line is a sentence on its own, with no figure beside it. ── */
 function ggDetailFill(k) {
   const body = document.getElementById('ggDetailBody'), title = document.getElementById('ggDetailTitle'), sub = document.getElementById('ggDetailSub');
   if (!body || !ggInput) return false;
@@ -232,15 +236,16 @@ function ggDetailFill(k) {
   try { d = layersGaugeDetail(k, ggInput[0], ggInput[1]); } catch (e) { console.warn('Gauges: the detail failed', e && e.message); }
   if (!d) return false;
   title.textContent = d.name;
-  sub.textContent = (k === 'big' ? 'how the big needle is summed' : 'how this gauge is read') + (d.asOf ? ' · close of ' + lyDay(d.asOf) : '');
+  sub.textContent = (k === 'big' ? 'what the big needle is and how it is summed' : 'what this gauge is and how to read it') + (d.asOf ? ' · close of ' + lyDay(d.asOf) : '');
   let n = 0;
   body.replaceChildren(...d.sections.map(sec => {
     const box = el('section', 'gg-dsec'), list = el('ol', 'gg-dl');
     list.start = n + 1;
     for (const row of sec.rows) {
       n++;
-      const li = el('li', 'gg-dli' + (row.reading || row.sum ? ' gg-dli--key' : '') + (row.words || sec.src ? ' gg-dli--words' : ''));
-      li.append(el('span', 'gg-dk', row.k + (row.d ? ', ' + lyDay(row.d) : '')), el('span', 'gg-dv', row.v));
+      const li = el('li', 'gg-dli' + (row.note ? ' gg-dli--note' : '') + (row.reading || row.sum ? ' gg-dli--key' : '') + (row.words || sec.src ? ' gg-dli--words' : ''));
+      li.append(el('span', 'gg-dk', row.k + (row.d ? ', ' + lyDay(row.d) : '')));
+      if (!row.note) li.append(el('span', 'gg-dv', row.v));
       list.appendChild(li);
     }
     box.append(el('h3', 'gg-dh', sec.h), list);

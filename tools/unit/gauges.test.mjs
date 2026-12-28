@@ -1,5 +1,5 @@
 /* Unit tests for the gauges (scripts/layers.js: LAYERS_GAUGES, LAYERS_GAUGES_RECORD, layersGaugeNeedle,
-   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v34).
+   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v35).
    Run: `node --test tools/unit/`.
 
    The rules are specs/layers-heat-map/LAYERS_HEAT_MAP.md, section 4, "The gauges"; every expected number here is
@@ -22,7 +22,7 @@ const inputOf = ({ vix, fg, was = 100, now = 100, fgAt = '2026-12-24' }) => {
 
 test('the gauge tables: nine gauges in three groups, every scale from one end to the other through 0, buy shares of 100, frozen', () => {
   const d = load(), G = d.LAYERS_GAUGES;
-  assert.equal(d.LAYERS_RULES.version, 'v34');
+  assert.equal(d.LAYERS_RULES.version, 'v35');
   assert.equal(G.status, 'proposed', 'the weights are a proposal until the owner rules on them');
   assert.ok(Object.isFrozen(G) && Object.isFrozen(G.list) && Object.isFrozen(G.buy) && Object.isFrozen(G.zones));
   assert.deepEqual(J_(G.list.map(x => x.k)), ['vix', 'breadth', 'fearGreed', 'stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals']);
@@ -195,76 +195,91 @@ test('the demo input fills every gauge, and the readings are the feed\'s own ser
 
 /* The owner, 2026-12-27: "when I click on the gauge, I need details of where all the indicators and the sources you're
    getting to actually come up with your conclusion. Line by line list." */
-test('a gauge\'s detail: every line is the rule\'s own figure, the sums add up, each gauge has its record and its source', () => {
-  const d = load(), G = d.LAYERS_GAUGES, REC = d.LAYERS_GAUGES_RECORD;
+test('a gauge\'s detail in plain words: what it is, the idea behind it, what the numbers mean, where each number comes from, and no history', () => {
+  const d = load(), G = d.LAYERS_GAUGES, REC = d.LAYERS_GAUGES_RECORD, ABOUT = d.LAYERS_GAUGE_ABOUT, SRC = d.LAYERS_GAUGE_SRC;
   const input = d.buildDemoLayersInput(new d.Date()), breadth = d.layersScore(input).breadth, g = d.layersGauges(input, breadth);
   const num = t => Number(String(t).replace('−', '-').replace(/[^0-9.+-]/g, ''));
-  assert.deepEqual(J_(Object.keys(d.LAYERS_GAUGE_SRC).sort()), J_(G.list.map(x => x.k).sort()), 'a source for every gauge');
-  assert.deepEqual(J_(Object.keys(REC.each).sort()), J_(G.list.map(x => x.k).sort()), 'a record for every gauge');
+  const keys = G.list.map(x => x.k).sort();
+  assert.deepEqual(J_(Object.keys(SRC).sort()), J_(keys), 'sources for every gauge');
+  assert.deepEqual(J_(Object.keys(ABOUT).sort()), J_([...keys, 'big'].sort()), 'an explanation for every gauge and for the big needle');
+  assert.deepEqual(J_(Object.keys(REC.each).sort()), J_(keys), 'the record of every gauge is still kept, though the list no longer shows it');
+  for (const a of Object.values(ABOUT)) for (const f of ['what', 'idea', 'read']) assert.ok(typeof a[f] === 'string' && a[f].length > 30 && a[f].length <= 330 && /[.]$/.test(a[f]), f + ': ' + a[f]);
+  /* the owner, 2026-12-27: "This is too technical" and, of the measured record, "I don't need any of that stuff" */
+  const PLAIN = /\bspells?\b|\bsessions?\b|[Nn]eedle past|any day|ordinary day|\bhalves\b|rose \d+%|since 2010|\d{4} to \d{4}/;
+  const check = (det, who) => { for (const s of det.sections) { assert.doesNotMatch(s.h, PLAIN, who + ': ' + s.h); for (const r of s.rows) {
+    assert.ok(typeof r.k === 'string' && r.k, who + ': ' + JSON.stringify(r));
+    if (r.note) assert.equal(r.v, undefined, who + ': a sentence on its own carries no figure'); else assert.ok(typeof r.v === 'string' && r.v, who + ': ' + JSON.stringify(r));
+    assert.doesNotMatch(r.k + ' ' + (r.v || ''), PLAIN, who + ': ' + r.k); } } };
   for (const x of G.list) {
-    const det = d.layersGaugeDetail(x.k, input, breadth), tile = g.list.find(t => t.k === x.k);
+    const det = d.layersGaugeDetail(x.k, input, breadth), tile = g.list.find(t => t.k === x.k), S = det.sections;
     assert.equal(det.name, x.name); assert.equal(det.asOf, input.asOf);
-    assert.deepEqual(J_(det.sections.map(s => s.h.replace(/,.*/, ''))), ['The reading', 'The needle', 'In the big needle', 'On its own', 'Source'], x.k);
-    for (const s of det.sections) for (const r of s.rows) assert.ok(typeof r.k === 'string' && r.k && typeof r.v === 'string' && r.v, x.k + ': ' + JSON.stringify(r));
-    const rows = det.sections[0].rows, last = rows[rows.length - 1];
-    assert.ok(last.reading && last.v === tile.text, x.k + ': the last line of the reading is the tile\'s own figure');
+    assert.deepEqual(J_(S.map(s => s.h)), ['What it is', 'The idea behind it', 'What the numbers mean', 'On the dial', 'Where each number comes from'], x.k);
+    check(det, x.k);
+    assert.deepEqual(J_([S[0].rows, S[1].rows, S[2].rows[0]]), [[{ k: ABOUT[x.k].what, note: true }], [{ k: ABOUT[x.k].idea, note: true }], { k: ABOUT[x.k].read, note: true }], x.k + ': the three explanations, each a sentence on its own');
+    const rows = S[2].rows, reading = rows[rows.length - 2], plain = rows[rows.length - 1];
+    assert.ok(reading.reading && reading.v === tile.text, x.k + ': the last figure is the tile\'s own');
+    assert.deepEqual([plain.k, plain.v], ['In plain words', tile.why], x.k + ': then what it means today, the tile\'s own phrase');
     assert.ok(rows.every(r => r.d == null || /^\d{4}-\d\d-\d\d$/.test(r.d)), x.k + ': dates are dates');
-    assert.match(det.sections[1].rows[1].v, new RegExp('^needle [+−]?' + Math.abs(tile.needle) + '$'), x.k + ': the needle line is the tile\'s needle');
-    assert.equal(det.sections[1].rows[2].v, tile.why, x.k + ': the lean line is the tile\'s phrase');
-    assert.equal(det.sections[4].rows[0].v, d.LAYERS_GAUGE_SRC[x.k]);
+    assert.match(S[3].rows[1].v, new RegExp('^needle at [+−]?' + Math.abs(tile.needle) + '$'), x.k + ': the needle line is the tile\'s needle');
+    assert.equal(S[3].rows[2].v, tile.needle > 20 ? 'Leans buy' : tile.needle < -20 ? 'Leans short' : 'No lean', x.k);
+    assert.match(S[3].rows[3].v, tile.side ? /^adds (nothing|\d+\.\d\d) today$/ : /^adds nothing$/, x.k + ': what it adds to the big needle');
+    assert.deepEqual(J_(S[4].rows.map(r => [r.k, r.v])), J_([...SRC[x.k], ['The needle and its lean', 'This dashboard\'s own scale, shown above']]), x.k + ': each number with its source');
+    assert.ok(SRC[x.k].length >= 1 && SRC[x.k].every(p => p.length === 2 && p.every(t => typeof t === 'string' && t)), x.k);
     const e = REC.each[x.k];
     assert.ok(e.buy[0][0] > 40 && e.short[0][0] > 40 && e.any[2], x.k + ': measured on both sides');
     assert.ok(e.buy[0][0] === (e.buy[1] ? e.buy[1][0] : 0) + e.buy[2][0] && e.short[0][0] === (e.short[1] ? e.short[1][0] : 0) + e.short[2][0], x.k + ': the halves add up to the whole');
   }
   /* the arithmetic a reader can redo from the lines: cyclicals is XLY's money flow minus XLP's, each with its close and its volume */
-  const cyRows = d.layersGaugeDetail('cyclicals', input, breadth).sections[0].rows, cy = cyRows.map(r => num(r.v));
-  assert.deepEqual(J_(cyRows.map(r => r.k.replace(/ money flow:.*/, ' money flow'))), ['XLY close', 'XLY shares traded over the last 21 sessions', 'XLY money flow', 'XLP close', 'XLP shares traded over the last 21 sessions', 'XLP money flow', 'XLY money flow minus XLP money flow']);
+  const cyRows = d.layersGaugeDetail('cyclicals', input, breadth).sections[2].rows.slice(1, -1), cy = cyRows.map(r => num(r.v));
+  assert.deepEqual(J_(cyRows.map(r => r.k)), ['XLY close', 'XLY shares traded over the last month (21 trading days)', 'XLY money flow over that month (−100 to +100)', 'XLP close', 'XLP shares traded over the last month (21 trading days)', 'XLP money flow over that month (−100 to +100)', 'XLY money flow minus XLP money flow']);
   assert.ok(Math.abs(cy[2] - cy[5] - cy[6]) <= 0.11, 'the two money flows give the reading');
   assert.match(cyRows[1].v, /^\d+\.\d million$/); assert.equal(cy[0], input.funds.XLY.c.at(-1));
-  assert.equal(cyRows[6].v, d.layersGauges(input, breadth).list.find(x => x.k === 'cyclicals').text);
-  const sp = d.layersGaugeDetail('spx200', input, breadth).sections[0].rows.map(r => num(r.v));
+  assert.equal(cyRows[6].v, g.list.find(x => x.k === 'cyclicals').text);
+  const sp = d.layersGaugeDetail('spx200', input, breadth).sections[2].rows.slice(1, -1).map(r => num(r.v));
   assert.ok(Math.abs((sp[0] / sp[1] - 1) * 100 - sp[2]) < 0.05, 'the close and its average give the reading');
-  /* the big needle, line by line */
-  const big = d.layersGaugeDetail('big', input, breadth), adds = rows => rows.filter(r => /^adds /.test(r.v)).reduce((s, r) => s + num(r.v), 0);
-  assert.deepEqual(J_(big.sections.map(s => s.h.replace(/,.*/, ''))), ['The buy side', 'The short side', 'The big needle', 'Days in this shade', 'Shown', 'Sources']);
-  assert.ok(Math.abs(adds(big.sections[0].rows.slice(0, -1)) - g.parts.buyV) <= 0.02, 'the buy lines add up to the buy side');
-  assert.ok(Math.abs(adds(big.sections[1].rows.slice(0, -1)) - g.parts.shortV) <= 0.02, 'the short lines add up to the short side');
+  /* the big needle: the same four parts, with its sum line by line */
+  const big = d.layersGaugeDetail('big', input, breadth), B = big.sections, adds = rows => rows.filter(r => /^adds \d/.test(r.v)).reduce((s, r) => s + num(r.v), 0);
+  assert.deepEqual(J_(B.map(s => s.h)), ['What it is', 'The idea behind it', 'What the numbers mean', 'The buy side: fear in the market', 'The short side: the trend', 'The big needle', 'Shown for you to read, not counted', 'Where each number comes from']);
+  check(big, 'big');
+  assert.deepEqual(J_([B[0].rows[0].k, B[1].rows[0].k, B[2].rows[0].k]), [ABOUT.big.what, ABOUT.big.idea, ABOUT.big.read]);
+  assert.deepEqual([B[2].rows[1].k, B[2].rows[1].v], ['The big needle today', (g.big > 0 ? '+' : g.big < 0 ? '−' : '') + Math.abs(g.big) + ': ' + g.word]);
+  assert.ok(Math.abs(adds(B[3].rows.slice(0, -1)) - g.parts.buyV) <= 0.02, 'the buy lines add up to the buy side');
+  assert.ok(Math.abs(adds(B[4].rows.slice(0, -1)) - g.parts.shortV) <= 0.02, 'the short lines add up to the short side');
   const one = v => (Math.round(v * 100) / 100).toFixed(2);   /* the detail's own two decimals */
-  assert.equal(big.sections[0].rows.at(-1).v, one(g.parts.buyV)); assert.equal(big.sections[1].rows.at(-1).v, one(g.parts.shortV));
-  assert.equal(big.sections[2].rows[0].k, 'Buy side ' + one(g.parts.buyV) + ' minus short side ' + one(g.parts.shortV) + ', rounded to a whole point');
+  assert.equal(B[3].rows.at(-1).v, one(g.parts.buyV)); assert.equal(B[4].rows.at(-1).v, one(g.parts.shortV));
+  assert.equal(B[5].rows[0].k, 'Buy side ' + one(g.parts.buyV) + ' minus short side ' + one(g.parts.shortV) + ', rounded to a whole point');
   /* two sides that each round one way and subtract the other: the line shows them as summed, so it still adds up */
   const both = d.layersGauges(inputOf({ vix: 21.3, fg: 50, was: 100, now: 99 }), 55), bd = d.layersGaugeDetail('big', inputOf({ vix: 21.3, fg: 50, was: 100, now: 99 }), 55);
   assert.notEqual(both.buy - both.short, both.big, 'the whole numbers alone would not add up here');
-  const ops = bd.sections[2].rows[0].k.match(/Buy side ([\d.]+) minus short side ([\d.]+)/).slice(1).map(Number);
+  const ops = bd.sections[5].rows[0].k.match(/Buy side ([\d.]+) minus short side ([\d.]+)/).slice(1).map(Number);
   assert.equal(Math.round(ops[0] - ops[1]), both.big, 'the operands shown give the needle shown');
-  assert.equal(num(bd.sections[2].rows[0].v), both.big);
-  assert.equal(num(big.sections[2].rows[0].v), g.big); assert.equal(big.sections[2].rows[1].v, g.word);
-  assert.equal(big.sections[3].rows.at(-1).v, g.note);
-  assert.match(big.sections[4].rows[0].k, /Stochastic.*Cyclicals/);
-  assert.deepEqual(J_(big.sections[5].rows.map(r => r.k)), ['VIX', 'Breadth', 'Fear & Greed', '50-day vs 200-day']);
+  assert.equal(num(bd.sections[5].rows[0].v), both.big);
+  assert.equal(num(B[5].rows[0].v), g.big); assert.equal(B[5].rows[1].v, g.word);
+  assert.match(B[6].rows[0].k, /Stochastic.*Cyclicals/);
+  assert.deepEqual(J_(B[7].rows.map(r => r.k.replace(/:.*/, ''))), ['VIX', 'Breadth', 'Breadth', 'Fear & Greed', '50-day vs 200-day', '50-day vs 200-day', 'Each small needle, the two sides and the big needle']);
   assert.deepEqual(J_(g.parts.buy.map(p => Math.round(p.share))), [50, 25, 25]);
   /* a missing reading re-bases the others' shares, and its line says it is left out */
   const noVix = structuredClone(J_(input)); delete noVix.market.vix;
   const g2 = d.layersGauges(noVix, breadth), b2 = d.layersGaugeDetail('big', noVix, breadth);
   assert.deepEqual(J_(g2.parts.buy.map(p => [p.k, Math.round(p.share)])), [['breadth', 50], ['fearGreed', 50]]);
-  assert.match(b2.sections[0].rows[0].k, /^VIX: no reading today, left out$/);
+  assert.match(b2.sections[3].rows[0].k, /^VIX: no reading today, left out$/);
   /* ...and a gauge's own line says today's share, not only the share it has when every reading is there */
-  assert.match(d.layersGaugeDetail('fearGreed', noVix, breadth).sections[2].rows[0].k, /^25% of the buy side \(50% today: VIX missing\), counted only while it leans buy$/);
-  assert.equal(d.layersGaugeDetail('fearGreed', input, breadth).sections[2].rows[0].k, '25% of the buy side, counted only while it leans buy');
+  const fgLine = inp => d.layersGaugeDetail('fearGreed', inp, breadth).sections[3].rows[3];
+  assert.equal(fgLine(noVix).k, 'In the big needle it makes up 25% of the buy side (50% today: VIX missing), and counts only while it leans buy');
+  assert.equal(fgLine(input).k, 'In the big needle it makes up 25% of the buy side, and counts only while it leans buy');
   const fgPart = g2.parts.buy.find(p => p.k === 'fearGreed');
-  assert.equal(d.layersGaugeDetail('fearGreed', noVix, breadth).sections[2].rows[0].v, 'adds ' + one(fgPart.adds) + ' today');
-  assert.equal(d.layersGaugeDetail('vix', noVix, breadth).sections[1].rows[1].k, 'No reading today, so no needle');
+  assert.equal(fgLine(noVix).v, (fgPart.adds >= 0.005 ? 'adds ' + one(fgPart.adds) : 'adds nothing') + ' today');
+  const vx = d.layersGaugeDetail('vix', noVix, breadth).sections;
+  assert.equal(vx[3].rows[1].k, 'No reading today, so no needle'); assert.deepEqual([vx[2].rows.at(-1).v, vx[3].rows[2].v, vx[3].rows[3].v], ['No reading today.', '—', 'left out today']);
   /* a stale Fear & Greed says so on its own line */
   const stale = J_(input); stale.fearGreed = [{ d: '2026-01-05', v: 20 }];
-  assert.match(d.layersGaugeDetail('fearGreed', stale, breadth).sections[0].rows.at(-1).k, /More than 7 days before this close: left out/);
-  /* no day's figures: nothing to show for the big needle but the missing names */
-  assert.match(d.layersGaugeDetail('big', {}, NaN).sections[2].rows[0].k, /^Cannot be read today/);
+  assert.match(d.layersGaugeDetail('fearGreed', stale, breadth).sections[2].rows.at(-2).k, /More than 7 days before this close: left out/);
+  /* no day's figures: the explanations stand, and the needle says it cannot be read */
+  const none = d.layersGaugeDetail('big', {}, NaN).sections;
+  assert.match(none[2].rows[1].k, /^The big needle cannot be read today/);
+  assert.deepEqual(J_(none.map(s => s.h)), ['What it is', 'The idea behind it', 'What the numbers mean', 'The buy side: fear in the market', 'The short side: the trend', 'Shown for you to read, not counted', 'Where each number comes from']);
   assert.equal(d.layersGaugeDetail('nope', input, breadth), null);
-  /* a side's own record in words */
-  assert.equal(d.layersGaugeEachWords(REC.each.vix, 'buy'), 'Ahead of any day since 2010 only');
-  assert.equal(d.layersGaugeEachWords(REC.each.cross, 'short'), 'Behind any day before 2010 only');
-  assert.equal(d.layersGaugeEachWords(REC.each.fearGreed, 'buy'), 'Measured since 2011 only: ahead of any day');
-  assert.equal(d.layersGaugeEachWords(REC.each.spx200, 'buy'), 'Ahead of any day before 2010 only');
+  assert.equal(typeof d.layersGaugeEachWords, 'undefined', 'the record in words is gone with the history lines');
 });
 
 test('money flow is price WITH volume: the close within the day\'s range, weighted by that day\'s volume', () => {
@@ -289,5 +304,5 @@ test('money flow is price WITH volume: the close within the day\'s range, weight
   t = d.layersGauges(input, 50).list.find(x => x.k === 'cyclicals'); assert.deepEqual([t.needle, t.text, t.why], [0, '0.0', 'Money flow is even between the two.']);
   delete input.funds.XLP.v;
   t = d.layersGauges(input, 50).list.find(x => x.k === 'cyclicals'); assert.deepEqual([t.needle, t.raw, t.text], [null, null, '—']);
-  assert.equal(d.layersGaugeDetail('cyclicals', input, 50).sections[0].rows[4].v, '—', 'no volume, no figure');
+  assert.equal(d.layersGaugeDetail('cyclicals', input, 50).sections[2].rows[5].v, '—', 'no volume, no figure');
 });

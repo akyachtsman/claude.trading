@@ -51,6 +51,11 @@
    v34 (2026-12-27, the owner: "pricing is not a good indicator ... It has to be associated with volume. You need to
    see money flows. Money flows equals pricing and volume"): Cyclicals reads MONEY FLOW, XLY's minus XLP's over 21
    sessions (lyMoneyFlow), no longer the two funds' price change. It still weighs 0: the big needle is unchanged.
+   v35 (2026-12-27, the owner on the detail: "This is too technical", then "I just need an explanation of what it is,
+   what's the science behind it, and what the numbers mean, and which sources did you use to obtain which numbers"):
+   layersGaugeDetail says, in plain words, what each gauge is, the idea behind it, what its numbers mean and where
+   each number comes from (LAYERS_GAUGE_ABOUT, LAYERS_GAUGE_SRC by number). The measured record is no longer in the
+   list ("I don't need any of that stuff"); LAYERS_GAUGES_RECORD keeps it. No needle changed.
 
    Plain functions, no DOM: scripts/panels/strategies.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -66,7 +71,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v34',                 /* the rules file version these numbers come from */
+  version: 'v35',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -1566,17 +1571,54 @@ function layersGaugeReadings(input, breadth, G = LAYERS_GAUGES) {
     cyclicals: lyMoneyFlow(f.XLY, n) - lyMoneyFlow(f.XLP, n),
   };
 }
-/* Where each reading comes from, as the detail list names it. */
+/* Where each number comes from, as the detail list names it: [the number, its source] in the order a reader meets
+   them (the owner, 2026-12-27: "which sources did you use to obtain which numbers"). */
+const LY_GG_OURS = 'Worked out by this dashboard from those prices';
 const LAYERS_GAUGE_SRC = Object.freeze({
-  vix: 'Yahoo Finance, ^VIX, daily close',
-  breadth: 'Counted by this dashboard from the daily closes of the S&P 500 stocks (Yahoo Finance)',
-  fearGreed: 'CNN Fear & Greed index, from the public history file github.com/whit3rabbit/fear-greed-data',
-  stoch: 'Yahoo Finance, SPY, daily high, low and close',
-  spx200: 'Yahoo Finance, SPY, adjusted daily close',
-  cross: 'Yahoo Finance, SPY, adjusted daily close',
-  year: 'Yahoo Finance, SPY, adjusted daily close',
-  junk: 'Yahoo Finance, HYG and IEF, adjusted daily closes',
-  cyclicals: 'Yahoo Finance, XLY and XLP, daily high, low, close and volume',
+  vix: [['The VIX close', 'Yahoo Finance, ^VIX, daily close (the index itself is published by Cboe)']],
+  breadth: [['Each S&P 500 stock\'s daily closes', 'Yahoo Finance'], ['The share standing above their 50-day average', 'Counted by this dashboard over the S&P 500\'s members']],
+  fearGreed: [['The index', 'CNN Fear & Greed index, from the public history file github.com/whit3rabbit/fear-greed-data']],
+  stoch: [['SPY daily high, low and close', 'Yahoo Finance'], ['The 13-week %K', LY_GG_OURS]],
+  spx200: [['SPY daily close, adjusted for payouts', 'Yahoo Finance'], ['The 200-day average and the gap to it', LY_GG_OURS]],
+  cross: [['SPY daily close, adjusted for payouts', 'Yahoo Finance'], ['The two averages and the gap between them', LY_GG_OURS]],
+  year: [['SPY daily close, adjusted for payouts', 'Yahoo Finance'], ['The 12-month change', LY_GG_OURS]],
+  junk: [['HYG and IEF daily closes, adjusted for payouts', 'Yahoo Finance'], ['The month\'s gap between the two', LY_GG_OURS]],
+  cyclicals: [['XLY and XLP daily high, low, close and volume', 'Yahoo Finance'], ['Each fund\'s money flow and the gap between them', 'Worked out by this dashboard from those prices and volumes']],
+});
+/* Each gauge in plain words, for its detail (the owner, 2026-12-27: "I just need an explanation of what it is, what's
+   the science behind it, and what the numbers mean"): `what` it is, the `idea` behind reading it, and how to `read`
+   its number. `big` is the big needle's. Explanation only, no measured record: he asked for the history out. */
+const LAYERS_GAUGE_ABOUT = Object.freeze({
+  big: { what: 'One needle that sums up the small gauges: how strongly conditions lean toward buying or toward shorting US stocks (the S&P 500) over the coming month.',
+    idea: 'Two ideas are combined. Stocks have tended to be a better buy while investors are afraid, so fear in the market pushes the needle toward buy. And a market whose trend has turned down tends to stay weak, so a falling trend pushes it toward short.',
+    read: 'The needle runs from −100 (full short) through 0 (neutral) to +100 (full buy). These are points, not a percent chance. Between −20 and +20 it leans neither way.' },
+  vix: { what: 'The VIX is the market\'s "fear index": the size of the swings in the S&P 500 that option prices are bracing for over the next 30 days, as a yearly percent.',
+    idea: 'When investors are scared they pay more for protection and the VIX jumps. Panics have tended to be better moments to buy than calm markets, so this gauge is read against the crowd: high fear leans buy, a very calm market leans short.',
+    read: 'About 18 is ordinary. Under 14 is very calm, 25 and up is fear, 40 and up is panic.' },
+  breadth: { what: 'The share of the S&P 500\'s stocks that trade above their own average price of the last 50 trading days.',
+    idea: 'It shows how many stocks take part in a move. When very few stand above their average, the selling has been broad and is often close to spent, so a low figure leans buy. When nearly all stand above it, the market is stretched.',
+    read: 'Around 50% is an even split. Under 25% is a washout, over 75% is stretched.' },
+  fearGreed: { what: 'CNN\'s Fear & Greed index: one number from 0 to 100 that blends seven market measures (momentum, new highs against new lows, breadth, put and call options, junk bond demand, volatility and safe-haven demand).',
+    idea: 'It measures the crowd\'s mood. Extreme fear has tended to come near lows and extreme greed near highs, so it is read against the crowd: fear leans buy, greed leans short.',
+    read: '0 to 24 is extreme fear, 25 to 44 fear, 45 to 55 neutral, 56 to 75 greed, above 75 extreme greed.' },
+  stoch: { what: 'A stochastic oscillator on SPY (the S&P 500 fund) over 13 weeks: where the price stands between its lowest and highest of the last 92 trading days, smoothed over 15 days.',
+    idea: 'Prices swing between stretches of buying and selling. Near the bottom of its 13-week range the market is "oversold" and a bounce is more likely; near the top it is "overbought".',
+    read: '0 is the bottom of the 13-week range and 100 the top. Under 20 is oversold, over 80 is overbought.' },
+  spx200: { what: 'How far SPY (the S&P 500 fund) stands above or below its average price of the last 200 trading days, in percent.',
+    idea: 'The 200-day average is the most widely watched line between an uptrend and a downtrend. Above it the long-term trend is up and dips tend to be bought; below it the trend is down.',
+    read: '0% is a price right on its average. A plus is above it, a minus below.' },
+  cross: { what: 'SPY\'s average price of the last 50 trading days compared with its average of the last 200, in percent.',
+    idea: 'When the faster average falls under the slower one (a "death cross") a downtrend has taken hold; when it rises above (a "golden cross") an uptrend has. It turns later than the price does, and gives fewer false alarms.',
+    read: 'A plus means the 50-day average is above the 200-day (uptrend), a minus means below it (downtrend).' },
+  year: { what: 'How much SPY (the S&P 500 fund) gained or lost over the last 12 months, payouts included.',
+    idea: 'Momentum: a market that rose over the past year has tended to keep rising, and one that fell to keep falling.',
+    read: 'A plus is a gain over the year, a minus a loss. The S&P 500\'s long-run average is about +10% a year.' },
+  junk: { what: 'How junk bonds (the HYG fund: loans to the weakest companies) did against safe 7 to 10 year Treasuries (the IEF fund) over the last month.',
+    idea: 'Lenders to weak companies are quick to sense trouble. When junk bonds lag Treasuries, lenders are afraid; when they beat them, lenders are relaxed. Like the Mood gauges it is read against the crowd: credit fear leans buy.',
+    read: 'A plus means junk bonds beat Treasuries over the month, a minus means they lagged.' },
+  cyclicals: { what: 'Money flow into cyclical stocks (the XLY fund: retailers, cars, travel) compared with staples (the XLP fund: food and household goods) over the last month.',
+    idea: 'Investors buy cyclicals when they expect good times and shelter in staples when they expect bad ones. Money flow joins price and volume: a close near the day\'s high on heavy volume counts as money coming in, near the low as money going out. Money moving into cyclicals leans buy.',
+    read: 'Each fund\'s money flow runs from −100 (every day closed at its low) to +100 (every day closed at its high). The reading is XLY\'s minus XLP\'s: a plus means money favours cyclicals.' },
 });
 /* The numbers ONE gauge's reading is cut from, line by line (owner 2026-12-27: "details of where all the indicators
    and the sources ... Line by line list"): each { k: what, d: its date or null, v: the figure as printed }, the last
@@ -1589,9 +1631,9 @@ function layersGaugeInputs(k, input, breadth, G = LAYERS_GAUGES) {
   const row = (what, p, text) => ({ k: what, d: p.d || null, v: text == null ? lyF2(p.v) : text });
   const avg = (s, len) => { const a = arr(s, true); return { v: lySmaAt(a, len, a ? a.length - 1 : -1), d: at(s, 0, true).d }; };
   const reading = (what, d) => ({ k: what, d: d || null, v: layersGaugeText(k, raw), reading: true });
-  const pair = (A, a, B, b) => [row(A + ' adjusted close', at(a, 0, true)), row(A + ', ' + n + ' sessions earlier', at(a, n, true)),
-    row(B + ' adjusted close', at(b, 0, true)), row(B + ', ' + n + ' sessions earlier', at(b, n, true)),
-    reading(A + ' divided by ' + B + ', now against ' + n + ' sessions earlier')];
+  const pair = (A, a, B, b) => [row(A + ' close (adjusted for payouts)', at(a, 0, true)), row(A + ' one month earlier (' + n + ' trading days)', at(a, n, true)),
+    row(B + ' close (adjusted for payouts)', at(b, 0, true)), row(B + ' one month earlier (' + n + ' trading days)', at(b, n, true)),
+    reading('How much ' + A + ' gained on ' + B + ' over that month')];
   if (k === 'vix') return [reading('VIX close', at(m.vix, 0).d)];
   if (k === 'breadth') return [reading('S&P 500 stocks above their own 50-day average', asOf)];
   if (k === 'fearGreed') {
@@ -1605,85 +1647,75 @@ function layersGaugeInputs(k, input, breadth, G = LAYERS_GAUGES) {
     const s = m.spy, ok = s && [s.h, s.l, s.c].every(Array.isArray) && s.c.length >= WSTOCH.k;
     if (!ok) return [reading('SPY 13-week %K', null)];
     const hi = Math.max(...s.h.slice(-WSTOCH.k)), lo = Math.min(...s.l.slice(-WSTOCH.k)), c = at(s, 0);
-    return [row('SPY close', c), { k: 'SPY highest high of the last ' + WSTOCH.k + ' sessions', d: null, v: lyF2(hi) }, { k: 'SPY lowest low of the last ' + WSTOCH.k + ' sessions', d: null, v: lyF2(lo) },
+    return [row('SPY close', c), { k: 'SPY highest price of the last ' + WSTOCH.k + ' trading days', d: null, v: lyF2(hi) }, { k: 'SPY lowest price of the last ' + WSTOCH.k + ' trading days', d: null, v: lyF2(lo) },
       { k: 'Where the close stands in that range (0 the low, 100 the high)', d: null, v: hi === lo ? '50' : String(Math.round((c.v - lo) / (hi - lo) * 100)) },
-      reading('That figure averaged over ' + WSTOCH.kSmooth + ' sessions: the 13-week %K', c.d)];
+      reading('That figure averaged over ' + WSTOCH.kSmooth + ' trading days: the 13-week %K', c.d)];
   }
-  if (k === 'spx200') return [row('SPY adjusted close', at(m.spy, 0, true)), row('SPY 200-day average', avg(m.spy, 200)), reading('The close against the average')];
-  if (k === 'cross') return [row('SPY 50-day average', avg(m.spy, 50)), row('SPY 200-day average', avg(m.spy, 200)), reading('The 50-day against the 200-day')];
-  if (k === 'year') return [row('SPY adjusted close', at(m.spy, 0, true)), row('SPY, ' + G.year + ' sessions earlier', at(m.spy, G.year, true)), reading('The change over 12 months')];
+  if (k === 'spx200') return [row('SPY close (adjusted for payouts)', at(m.spy, 0, true)), row('SPY average of the last 200 trading days', avg(m.spy, 200)), reading('How far the close stands above or below that average')];
+  if (k === 'cross') return [row('SPY average of the last 50 trading days', avg(m.spy, 50)), row('SPY average of the last 200 trading days', avg(m.spy, 200)), reading('How far the 50-day average stands above or below the 200-day')];
+  if (k === 'year') return [row('SPY close (adjusted for payouts)', at(m.spy, 0, true)), row('SPY 12 months earlier (' + G.year + ' trading days)', at(m.spy, G.year, true)), reading('The change over those 12 months')];
   if (k === 'junk') return pair('HYG', m.hyg, 'IEF', m.ief);
   if (k === 'cyclicals') {
     const traded = s => { const a = s && Array.isArray(s.v) && s.v.length >= n ? s.v.slice(-n).map(lyNum) : null, sum = a && a.every(Number.isFinite) ? a.reduce((x, y) => x + y, 0) : NaN; return Number.isFinite(sum) ? (sum / 1e6).toFixed(1) + ' million' : '—'; };
-    const fund = (A, s) => [row(A + ' close', at(s, 0)), { k: A + ' shares traded over the last ' + n + ' sessions', d: null, v: traded(s) },
-      { k: A + ' money flow: each close within its day\'s range, weighted by that day\'s volume (−100 to +100)', d: null, v: lyFlowPts(lyMoneyFlow(s, n)) }];
+    const fund = (A, s) => [row(A + ' close', at(s, 0)), { k: A + ' shares traded over the last month (' + n + ' trading days)', d: null, v: traded(s) },
+      { k: A + ' money flow over that month (−100 to +100)', d: null, v: lyFlowPts(lyMoneyFlow(s, n)) }];
     return [...fund('XLY', f.XLY), ...fund('XLP', f.XLP), reading('XLY money flow minus XLP money flow', at(f.XLY, 0).d)];
   }
   return [];
 }
-/* One side of one gauge's own record against any day, in a few words: where it stood ahead of (buy) or behind
-   (short) any day on BOTH the share of rising months and the average. */
-function layersGaugeEachWords(e, side) {
-  const better = i => { const a = e.any[i], x = e[side][i]; return !a || !x ? null : side === 'buy' ? x[2] > a[0] && x[3] > a[1] : x[2] < a[0] && x[3] < a[1]; };
-  const first = better(1), since = better(2), w = side === 'buy' ? 'ahead of' : 'behind';
-  if (first == null) return since ? 'Measured since ' + e.from.slice(0, 4) + ' only: ' + w + ' any day' : 'Measured since ' + e.from.slice(0, 4) + ' only: not ' + w + ' any day';
-  return first && since ? w.charAt(0).toUpperCase() + w.slice(1) + ' any day in both halves' : first ? w.charAt(0).toUpperCase() + w.slice(1) + ' any day before 2010 only' : since ? w.charAt(0).toUpperCase() + w.slice(1) + ' any day since 2010 only' : 'Not ' + w + ' any day in either half';
-}
-/* The whole detail of one gauge, or of the big needle (k 'big'), as sections of lines { k, v, d?, src? } for the
-   panel's dialog: every figure is this file's own, so the list can never say something the gauge does not read. */
+/* The whole detail of one gauge, or of the big needle (k 'big'), as sections of lines for the panel's dialog:
+   { k, v, d?, reading?, sum?, words? }, or { k, note: true } for a sentence that stands alone. Every figure is this
+   file's own, so the list can never say something the gauge does not read. The owner, 2026-12-27: "I just need an
+   explanation of what it is, what's the science behind it, and what the numbers mean, and which sources did you use
+   to obtain which numbers" (and of the measured record, "I don't need any of that stuff"): four parts in plain words
+   and no history. The record stays in LAYERS_GAUGES_RECORD and the rules file. "One month" is 21 trading days. */
 function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_RECORD) {
   const g = layersGauges(input, breadth, G, REC), sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
-  const two = v => (Math.round(v * 100) / 100).toFixed(2), pct = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + '%';
-  const nameOf = key => G.list.find(d => d.k === key).name, days = n => n.toLocaleString('en-US');
-  const sources = keys => keys.map(key => ({ k: nameOf(key), v: LAYERS_GAUGE_SRC[key] }));
+  const two = v => (Math.round(v * 100) / 100).toFixed(2), nameOf = key => G.list.find(d => d.k === key).name;
+  const adds = v => (v >= 0.005 ? 'adds ' + two(v) : 'adds nothing');
+  const A = LAYERS_GAUGE_ABOUT[k], note = text => ({ k: text, note: true });
+  const OURS = { k: 'The needle and its lean', v: 'This dashboard\'s own scale, shown above' };
   if (k === 'big') {
     const sideRows = (W, parts, word) => Object.keys(W).map(key => {
       const t = g.list.find(x => x.k === key), p = parts.find(x => x.k === key);
       if (!p) return { k: t.name + ': no reading today, left out', v: '—' };
-      return { k: t.name + ': needle ' + sign(t.needle) + (p.lean >= 0.005 ? ', leans ' + word + ' by ' + two(p.lean) : ', not on the ' + word + ' side') + '; its share ' + Math.round(p.share) + '%', v: 'adds ' + two(p.adds) };
+      return { k: t.name + (p.lean >= 0.005 ? ' leans ' + word + ' by ' + two(p.lean) + ' points, times its ' + Math.round(p.share) + '% share of this side' : ' does not lean ' + word + ' today (its share of this side is ' + Math.round(p.share) + '%)'), v: adds(p.adds) };
     });
-    const zero = g.list.filter(t => !t.side).map(t => t.name), has = g.big != null, z = G.zones, r = g.record;
+    const zero = g.list.filter(t => !t.side).map(t => t.name), has = g.big != null, z = G.zones;
     const sections = [
-      { h: 'The buy side', rows: [...sideRows(G.buy, g.parts.buy, 'buy'), { k: 'Buy side, the sum', v: g.buy == null ? '—' : two(g.parts.buyV), sum: true }] },
-      { h: 'The short side', rows: [...sideRows(G.short, g.parts.short, 'short'), { k: 'Short side, the sum', v: g.short == null ? '—' : two(g.parts.shortV), sum: true }] },
-      { h: 'The big needle', rows: has ? [{ k: 'Buy side ' + two(g.parts.buyV) + ' minus short side ' + two(g.parts.shortV) + ', rounded to a whole point', v: sign(g.big), sum: true },
-        { k: 'Its shade: ' + (g.zone === 3 ? 'from −20 to +20' : g.zone > 3 ? 'above ' + sign(z[g.zone]) + (g.zone < 6 ? ', up to ' + sign(z[g.zone + 1]) : '') : 'below ' + sign(z[g.zone + 1]) + (g.zone > 0 ? ', down to ' + sign(z[g.zone]) : '')), v: g.word }]
-        : [{ k: 'Cannot be read today' + (g.missing.length ? ': ' + g.missing.join(', ') + ' missing' : ''), v: '—' }] },
+      { h: 'What it is', rows: [note(A.what)] },
+      { h: 'The idea behind it', rows: [note(A.idea)] },
+      { h: 'What the numbers mean', rows: [note(A.read), has ? { k: 'The big needle today', v: sign(g.big) + ': ' + g.word, reading: true }
+        : { k: 'The big needle cannot be read today' + (g.missing.length ? ': ' + g.missing.join(', ') + ' missing' : ''), v: '—' }] },
+      { h: 'The buy side: fear in the market', rows: [...sideRows(G.buy, g.parts.buy, 'buy'), { k: 'The buy side, added up', v: g.buy == null ? '—' : two(g.parts.buyV), sum: true }] },
+      { h: 'The short side: the trend', rows: [...sideRows(G.short, g.parts.short, 'short'), { k: 'The short side, added up', v: g.short == null ? '—' : two(g.parts.shortV), sum: true }] },
     ];
-    if (has) sections.push({ h: 'Days in this shade, ' + REC.from.slice(0, 4) + ' to ' + REC.to.slice(0, 4), rows: [
-      { k: 'Days like this', v: days(r.days) + ' in ' + r.spells + ' spells' },
-      { k: 'The S&P 500 rose over the next 21 sessions', v: r.up + '% of the time (any day ' + REC.all.up + '%)' },
-      { k: 'Average over those 21 sessions', v: pct(r.avg) + ' (any day ' + pct(REC.all.avg) + ')' },
-      { k: 'Since 2010', v: 'rose ' + r.since[0] + '%, ' + pct(r.since[1]) },
-      { k: g.zone < 3 ? 'A short with a 5% stop' : 'A buy with a 7% stop', v: 'won ' + r.trade[0] + '%, ' + pct(r.trade[1]) + ' a trade, stop hit ' + r.trade[2] + '%' },
-      { k: 'What the record says', v: g.note, words: true }] });
-    sections.push({ h: 'Shown, not counted (weight 0)', rows: [{ k: zero.join(', '), v: 'adds 0' }] });
-    sections.push({ h: 'Sources', rows: sources([...Object.keys(G.buy), ...Object.keys(G.short)]), src: true });
+    if (has) sections.push({ h: 'The big needle', rows: [{ k: 'Buy side ' + two(g.parts.buyV) + ' minus short side ' + two(g.parts.shortV) + ', rounded to a whole point', v: sign(g.big), sum: true },
+      { k: 'That falls in the shade ' + (g.zone === 3 ? 'from −20 to +20' : g.zone > 3 ? 'above ' + sign(z[g.zone]) + (g.zone < 6 ? ', up to ' + sign(z[g.zone + 1]) : '') : 'below ' + sign(z[g.zone + 1]) + (g.zone > 0 ? ', down to ' + sign(z[g.zone]) : '')), v: g.word }] });
+    sections.push({ h: 'Shown for you to read, not counted', rows: [{ k: zero.join(', '), v: 'add nothing' }] });
+    sections.push({ h: 'Where each number comes from', src: true, rows: [...[...Object.keys(G.buy), ...Object.keys(G.short)].flatMap(key => LAYERS_GAUGE_SRC[key].map(([what, from]) => ({ k: nameOf(key) + ': ' + (/^[A-Z][a-z]/.test(what) ? what.charAt(0).toLowerCase() + what.slice(1) : what), v: from }))),
+      { k: 'Each small needle, the two sides and the big needle', v: 'Worked out by this dashboard, as the lines above show' }] });
     return { k, name: 'Buy or short', asOf: g.asOf, sections };
   }
-  const d = G.list.find(x => x.k === k), t = g.list.find(x => x.k === k), e = REC.each[k];
+  const d = G.list.find(x => x.k === k), t = g.list.find(x => x.k === k);
   if (!d) return null;
   const sc = d.scale, txt = v => layersGaugeText(k, v), raw = t.raw;
   let where;
   if (raw == null) where = { k: 'No reading today, so no needle', v: '—' };
-  else if (raw <= sc[0][0] || raw >= sc[sc.length - 1][0]) where = { k: 'At or past the end of its scale (' + txt(raw <= sc[0][0] ? sc[0][0] : sc[sc.length - 1][0]) + ')', v: 'needle ' + sign(t.needle) };
-  else { const i = sc.findIndex(p => raw <= p[0]); where = { k: 'On its scale ' + txt(sc[i - 1][0]) + ' stands at ' + sign(sc[i - 1][1]) + ' and ' + txt(sc[i][0]) + ' at ' + sign(sc[i][1]) + ', a straight line between', v: 'needle ' + sign(t.needle) }; }
+  else if (raw <= sc[0][0] || raw >= sc[sc.length - 1][0]) where = { k: 'Today\'s ' + txt(raw) + ' is at or past the end of the dial (' + txt(raw <= sc[0][0] ? sc[0][0] : sc[sc.length - 1][0]) + ')', v: 'needle at ' + sign(t.needle) };
+  else { const i = sc.findIndex(p => raw <= p[0]); where = { k: 'Today\'s ' + txt(raw) + ' falls between ' + txt(sc[i - 1][0]) + ' (marked ' + sign(sc[i - 1][1]) + ' on the dial) and ' + txt(sc[i][0]) + ' (marked ' + sign(sc[i][1]) + ')', v: 'needle at ' + sign(t.needle) }; }
   const end = n => txt(sc.find(p => p[1] === n)[0]);
   const part = t.side ? g.parts[t.side].find(p => p.k === k) : null;
-  const rec = side => { const x = e[side], lab = side === 'buy' ? 'Needle past +20 (its buy side)' : 'Needle past −20 (its short side)';
-    return [{ k: lab, v: days(x[0][0]) + ' days in ' + x[0][1] + ' spells: rose ' + x[0][2] + '%, ' + pct(x[0][3]) },
-      { k: '… before 2010, and since', v: (x[1] ? x[1][2] + '%, ' + pct(x[1][3]) : 'no reading yet') + ' · ' + x[2][2] + '%, ' + pct(x[2][3]) },
-      { k: '… against any day', v: layersGaugeEachWords(e, side), words: true }]; };
+  const lean = t.needle == null ? null : t.needle > G.zones[4] ? 'buy' : t.needle < G.zones[3] ? 'short' : 'flat';
   return { k, name: d.name, asOf: g.asOf, sections: [
-    { h: 'The reading', rows: layersGaugeInputs(k, input, breadth, G) },
-    { h: 'The needle', rows: [{ k: 'The whole scale: S at ' + end(-100) + ', 0 at ' + end(0) + ', B at ' + end(100), v: '−100 to +100' }, where,
-      { k: t.needle == null ? 'No lean without a reading' : t.needle > G.zones[4] ? 'Past +20, so it leans buy' : t.needle < G.zones[3] ? 'Past −20, so it leans short' : 'Between −20 and +20, so it has no lean', v: t.why || '—', words: true }] },
-    { h: 'In the big needle', rows: [t.side
-      ? { k: G[t.side][k] + '% of the ' + t.side + ' side' + (part && Math.round(part.share) !== G[t.side][k] ? ' (' + Math.round(part.share) + '% today: ' + g.missing.join(', ') + ' missing)' : '') + ', counted only while it leans ' + t.side, v: part ? 'adds ' + two(part.adds) + ' today' : 'left out today' }
-      : { k: 'Weight 0: shown, not counted', v: 'adds 0' }] },
-    { h: 'On its own, ' + e.from.slice(0, 4) + ' to ' + REC.to.slice(0, 4) + ': the S&P 500 over the next 21 sessions', rows: [
-      { k: 'Any day it had a reading', v: 'rose ' + e.any[0][0] + '%, ' + pct(e.any[0][1]) }, ...rec('buy'), ...rec('short')] },
-    { h: 'Source', rows: [{ k: d.name, v: LAYERS_GAUGE_SRC[k] }], src: true },
+    { h: 'What it is', rows: [note(A.what)] },
+    { h: 'The idea behind it', rows: [note(A.idea)] },
+    { h: 'What the numbers mean', rows: [note(A.read), ...layersGaugeInputs(k, input, breadth, G), { k: 'In plain words', v: t.why || 'No reading today.', words: true }] },
+    { h: 'On the dial', rows: [{ k: 'Far left (S) is ' + end(-100) + ', straight up is ' + end(0) + ', far right (B) is ' + end(100), v: '−100 to +100' }, where,
+      { k: 'Past +20 a gauge leans buy, past −20 it leans short, in between it leans neither way', v: lean == null ? '—' : lean === 'buy' ? 'Leans buy' : lean === 'short' ? 'Leans short' : 'No lean' },
+      t.side ? { k: 'In the big needle it makes up ' + G[t.side][k] + '% of the ' + t.side + ' side' + (part && Math.round(part.share) !== G[t.side][k] ? ' (' + Math.round(part.share) + '% today: ' + g.missing.join(', ') + ' missing)' : '') + ', and counts only while it leans ' + t.side, v: part ? adds(part.adds) + ' today' : 'left out today' }
+        : { k: 'It is shown for you to read and is not counted in the big needle', v: 'adds nothing' }] },
+    { h: 'Where each number comes from', src: true, rows: [...LAYERS_GAUGE_SRC[k].map(([what, from]) => ({ k: what, v: from })), OURS] },
   ] };
 }
 /* Why a small gauge leans the way it does, in a few words: the gauge's own phrase for the short side, for the buy
