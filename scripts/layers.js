@@ -1449,7 +1449,7 @@ const LAYERS_GAUGES = Object.freeze({
      fear adds. PROPOSED by code.TRADE, not ruled: the reading, every number here and the hold itself. */
   events: Object.freeze({ scale: Object.freeze([[0.9, 0], [0.95, -20], [1, -47], [1.1, -73], [1.2, -100]].map(Object.freeze)), watch: 0.95, alarm: 1, hold: 47,
     words: Object.freeze(['Calm', 'Watch', 'Alarm']),
-    why: Object.freeze(['Calm: the market prices no trouble in the days ahead.', 'Near-term fear is nearing the 3-month level.', 'The market prices trouble now: the fear may be real.']) }),
+    why: Object.freeze(['Calm: the market prices no trouble ahead.', 'Near-term fear is nearing the 3-month level.', 'Trouble is priced in now: fear may be real.']) }),
   fgStaleDays: 7,                                                /* a Fear & Greed reading older than this, in calendar days before the scored close, is left out (the Strategies Chart's own test for STALE) */
   groups: Object.freeze([['Mood', 4], ['Momentum', 3], ['Sentiment', 2]]),   /* the list below, in order */
   list: Object.freeze([

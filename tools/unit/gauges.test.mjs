@@ -288,7 +288,7 @@ const withFar = (input, far, at = '2026-12-24') => { const i = J_(input); i.mark
 test('the event alarm: the VIX over its 3-month version of the same day, Watch past 0.95 and Alarm past 1.00 on the figure as printed', () => {
   const d = load(), E = d.LAYERS_GAUGES.events;
   assert.deepEqual(J_([E.scale, E.watch, E.alarm, E.hold, E.words]), [[[0.9, 0], [0.95, -20], [1, -47], [1.1, -73], [1.2, -100]], 0.95, 1, 47, ['Calm', 'Watch', 'Alarm']]);
-  assert.ok(Object.isFrozen(E) && Object.isFrozen(E.scale) && E.why.length === 3 && E.why.every(w => w.length <= 56));
+  assert.ok(Object.isFrozen(E) && Object.isFrozen(E.scale) && E.why.length === 3 && E.why.every(w => w.length <= 44));
   const at = (vix, far) => d.layersEventAlarm(withFar(inputOf({ vix, fg: 50 }), far));
   assert.deepEqual(J_(at(14.82, 18.71)), { at: '2026-12-24', vix: 14.82, vix3m: 18.71, ratio: 0.79, text: '0.79', needle: 0, level: 0, word: 'Calm', why: E.why[0] });
   /* the edges belong to the calmer side: 0.95 is still Calm, 1.00 still Watch */

@@ -34,7 +34,7 @@ const GG_SHADOW_GROUP = 'Options market';
    second, the news watch, is not connected yet, so it is named and drawn without a needle: real data or nothing. */
 const GG_EVENTS_GROUP = 'World events';
 const GG_EVENT = Object.freeze({ name: 'Event alarm', unit: 'VIX vs its 3-month' });
-const GG_NEWS = Object.freeze({ name: 'News watch', text: 'off', unit: 'no feed yet', why: 'World, US and sector headlines: not connected yet.' });
+const GG_NEWS = Object.freeze({ name: 'News watch', text: 'off', unit: 'no feed yet', why: 'World, US and sector news: not connected.' });
 /* The 3-month VIX's daily closes ({ t, c }), which the daily feed does not carry: fetched once for each scored close
    through the price proxy (live only; the demo input has its own) and attached to the input the panel reads. */
 let ggVix3m = null, ggVix3mFor = null, ggVix3mBusy = false;

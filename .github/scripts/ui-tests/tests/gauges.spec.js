@@ -146,15 +146,33 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   const ceiling = fit.vw > 1180 ? 540 : fit.vw > 640 ? 920 : 1750;
   expect(fit.h, 'the panel stays compact at ' + fit.vw + 'px wide').toBeLessThanOrEqual(ceiling);
 
-  /* ...and so is every phrase a gauge can show, whichever side its needle stands on (a tablet's tile is the narrowest) */
-  const long = await page.evaluate(() => { const bad = [];
-    for (const side of ['short', 'flat', 'buy']) for (const t of document.querySelectorAll('#gaugesPanel .gg-tile[data-k]')) {
-      const d = LAYERS_GAUGES.list.find(x => x.k === t.dataset.k), e = t.querySelector('.gg-why'); if (!d) continue;
-      e.textContent = d.why[side];
-      if (e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight) > 2.2 || e.scrollWidth > e.clientWidth + 1) bad.push(d.k + ' ' + side);
+  /* ...and so is every phrase a tile can show, whichever side its needle stands on, the event alarm's and the two
+     needle-less tiles' included (a tablet's tile is the narrowest). Each must also leave room: set on one line it
+     fills at most 84% of its two lines, because browsers break lines differently (a phrase at 94% took a third line
+     in WebKit on a tablet while Chromium still showed two; the fullest that held there stood at 82%). A desktop run
+     measures the tablet's width too, so the narrowest tile is checked wherever the test runs. */
+  const phrases = () => page.evaluate(() => { const bad = [];
+    const oneLine = (e, text) => { const s = document.createElement('span'); s.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:' + getComputedStyle(e).font; s.textContent = text; document.body.appendChild(s); const w = s.getBoundingClientRect().width; s.remove(); return w; };
+    for (const t of document.querySelectorAll('#gaugesPanel .gg-tile[data-k]')) {
+      const d = LAYERS_GAUGES.list.find(x => x.k === t.dataset.k), e = t.querySelector('.gg-why'), was = e.textContent;
+      const all = d ? [d.why.short, d.why.flat, d.why.buy, 'No reading today.'] : t.dataset.k === 'events' ? [...LAYERS_GAUGES.events.why, 'No 3-month VIX for this close.'] : [was];
+      for (const text of all) {
+        e.textContent = text;
+        const lines = e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight), fill = oneLine(e, text) / (2 * e.clientWidth);
+        if (lines > 2.2 || e.scrollWidth > e.clientWidth + 1 || fill > 0.84) bad.push(t.dataset.k + ': "' + text + '" ' + lines.toFixed(1) + ' lines, ' + Math.round(fill * 100) + '% full');
+      }
+      e.textContent = was;
     }
-    ggSetInput(buildDemoLayersInput(new Date()), 50); return bad; });
-  expect(long, 'no phrase needs a third line').toEqual([]);
+    return { bad, tiles: document.querySelectorAll('#gaugesPanel .gg-tile[data-k]').length }; });
+  const long = await phrases();
+  expect(long.tiles, 'every tile is measured').toBe(12);
+  expect(long.bad, 'no phrase needs a third line, or comes close to one').toEqual([]);
+  if (fit.vw > 1180) {
+    const own = page.viewportSize();
+    await page.setViewportSize({ width: 810, height: 1080 });
+    expect(await phrases().then(p => p.bad), 'nor at a tablet\'s width').toEqual([]);
+    await page.setViewportSize(own);
+  }
 
   // 6. A day with no short-side reading draws no big needle and says why; the small gauges that can be read still are.
   await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); delete input.market.spy; ggSetInput(input, 50); });
@@ -296,7 +314,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     [...t.querySelectorAll('.gg-band')].map(b => b.getAttribute('class').replace('gg-band ', '')).join(), [...t.querySelectorAll('svg text')].map(x => x.textContent).join('|')]))
     .toEqual(['Event alarm', calm.why[0], '0.89', 'calm', 'VIX vs its 3-month', '0', '0', 'gg-z0,gg-z1,gg-z2,gg-zn,gg-zn,gg-zn,gg-zn', '!']);
   expect(await newsTile.evaluate(t => [t.querySelector('.gg-name').textContent, t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelector('.gg-unit').textContent, t.querySelectorAll('.gg-needle, .gg-open').length]))
-    .toEqual(['News watch', 'World, US and sector headlines: not connected yet.', 'off', 'not counted', 'no feed yet', 0]);
+    .toEqual(['News watch', 'World, US and sector news: not connected.', 'off', 'not counted', 'no feed yet', 0]);
   await expect(page.locator('#ggHeld')).toHaveCount(0);
   await expect(page.locator('#ggSide .gg-alarm')).toHaveCount(0);
   await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('While the event alarm is on, it is held at Lean buy.');
