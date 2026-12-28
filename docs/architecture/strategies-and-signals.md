@@ -118,7 +118,9 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   minutes while the tab is seen (each answer sets the next request a minute after the server's kept reading runs out, `layersNewsNext`) (live only, and only while `DESK_WATCH_LIVE` in `scripts/config.js` is true: on since
   2026-12-28, after the owner's "yes" to the `desk-news` deploy and a first live list); `ggTakeWatch` keeps the last list across a failed reading (`ggWatchGood`, `ggWatchFail`);
   `layersNewsWatch` (pure, in `scripts/layers.js`) turns them into the tile's model and drops any entry it cannot trust;
-  `ggNewsTile` draws the three-position dial, `ggPaintAlert` the alert line `#ggAlert` above `.gg-main`, and `ggDetailFill('news')`
+  `ggNewsTile` draws the three-position dial, `ggPaintAlert` the alert line `#ggAlert` above `.gg-main` (a ticker since
+  2026-12-28: every event on one line in `.gg-alert-track`, two copies of `.gg-alert-run` so the loop has no seam,
+  `ggAlertFit` sets `data-scroll` and the duration from `GG_TICK_PX_S`; same events = no rebuild, so a redraw never restarts it), and `ggDetailFill('news')`
   the list from `layersNewsDetail` (a row with `link` gets its headline under it, an anchor only for an https address,
   written as text). It warns only: nothing in `layersGauges` reads it. The demo draws `layersDemoWatch`.
 - **Evidence cards on hover (owner 2026-12-08: the readings behind a rating "as a hover over to support the rating in each of the
