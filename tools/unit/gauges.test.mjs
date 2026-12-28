@@ -438,6 +438,19 @@ test('the news watch: three positions, threats first, counted at his three level
     ['Under way now', 'Today', 'Tomorrow', 'Tue, Dec 29', 'Tomorrow', 'Sun, Jan 3', '']);
 });
 
+test('the news watch: the page asks again a minute after the server\'s kept reading runs out, never on a fixed timer', () => {
+  const d = load(), next = d.layersNewsNext, M = 60000, T = Date.parse('2026-12-28T15:00:00Z'), at = ms => new Date(ms).toISOString();
+  const ok = ms => ({ state: 'ok', at: at(ms), alerts: [] });
+  assert.equal(next(ok(T - 10000), null, T), 31 * M - 10000, 'a reading made 10 s ago: the kept answer runs out in 29 min 50 s, so ask a minute after that');
+  assert.equal(next(ok(T - 20 * M), null, T), 11 * M, 'a reading another tab caused 20 minutes ago: ask when ITS 30 minutes are over, not in 30 more');
+  assert.equal(next(ok(T - 45 * M), null, T), M, 'never sooner than a minute');
+  assert.equal(next(ok(T + 10 * M), null, T), 31 * M, 'a reading stamped ahead of this clock: never longer than the full span');
+  assert.equal(next(ok(T - 20 * M), at(T - 20 * M), T), 31 * M, 'the same reading as last time (the clocks disagree): the full span, not a request every minute');
+  for (const w of [null, undefined, {}, { state: 'limit', at: at(T - 20 * M) }, { state: 'ok' }, { state: 'ok', at: 'soon' }, { state: 'ok', at: 5 }])
+    assert.equal(next(w, null, T), 31 * M, 'a failure or an answer with no usable time waits the full span: ' + JSON.stringify(w));
+  assert.equal(next(ok(T), null, NaN), 31 * M);
+  assert.deepEqual([d.LAYERS_NEWS.pollMin, d.LAYERS_NEWS.pollSlackSec], [30, 60]);
+});
 test('the news watch: an old list never reads as today\'s, and a failed reading keeps the last list with its time', () => {
   const d = load(), W = d.layersNewsWatch, list = listOf([ev('world', 'now', true, 'Strikes')]);
   /* 120 minutes old still counts; a minute more does not: no needle, no word, the list kept for the click-through */

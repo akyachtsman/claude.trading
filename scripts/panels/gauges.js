@@ -40,8 +40,7 @@ const GG_NEWS = Object.freeze({ name: 'News watch', unit: 'no feed yet' });
 const GG_NEWS_ENDS = Object.freeze(['!', '']);
 /* The news watch's last list (kept across a failed reading, shown with its time) and the state of the latest reading
    when it was not a list. Live asks desk-news about every half hour, the server's own pace; the demo draws a made-up list. */
-let ggWatchGood = null, ggWatchFail = null, ggWatchBusy = false, ggWatchOn = false;
-const GG_WATCH_MS = 30 * 60 * 1000;
+let ggWatchGood = null, ggWatchFail = null, ggWatchBusy = false, ggWatchOn = false, ggWatchAt = null;
 const ggWatchModel = () => layersNewsWatch(ggWatchGood, ggWatchFail, Date.now());
 /* The 3-month VIX's daily closes ({ t, c }), which the daily feed does not carry: fetched once for each scored close
    through the price proxy (live only; the demo input has its own) and attached to the input the panel reads. */
@@ -323,7 +322,8 @@ function ggTakeWatch(out) {
   /* every dial was drawn again, so whichever list is open gets its way back to the new button; the news list also shows the new events */
   if (ggOpen && (ggOpen !== 'news' || ggDetailFill('news'))) ggDetailRebind();
 }
-/* Ask the server (live only, and only once the watch's switch is on). A hidden tab waits until it is looked at. */
+/* Ask the server (live only, and only once the watch's switch is on). A hidden tab waits until it is looked at.
+   Each answer sets the one timer for the next request, counted from the reading's own time (layersNewsNext). */
 async function ggLoadWatch() {
   if (!DESK_WATCH_LIVE || ggWatchBusy) return;
   if (document.hidden) { document.addEventListener('visibilitychange', function back() { if (document.hidden) return; document.removeEventListener('visibilitychange', back); ggLoadWatch(); }); return; }
@@ -331,13 +331,15 @@ async function ggLoadWatch() {
   let out = null;
   try { out = await deskFeed('desk-news', { action: 'watch' }); } catch (e) { console.warn('Gauges: the news watch failed', e && e.message); }
   ggWatchBusy = false;
+  const w = out && out.watch;
+  setTimeout(ggLoadWatch, layersNewsNext(w, ggWatchAt, Date.now()));
+  if (w && w.state === 'ok' && typeof w.at === 'string') ggWatchAt = w.at;
   ggTakeWatch(out);
 }
 function ggStartWatch() {
   if (ggWatchOn || !DESK_WATCH_LIVE) return;
   ggWatchOn = true;
   ggLoadWatch();
-  setInterval(ggLoadWatch, GG_WATCH_MS);
 }
 function ggSetInput(input, breadth, live) {
   const sec = document.getElementById('gaugesPanel');

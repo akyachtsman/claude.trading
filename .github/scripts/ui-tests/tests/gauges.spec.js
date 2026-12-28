@@ -453,5 +453,42 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   page.on('request', q => { if (/desk-news/.test(q.url())) asked.push(q.url()); });
   await page.evaluate(() => { ggStartWatch(); return ggLoadWatch(); });
   expect([N.live, asked.length], 'the watch\'s switch is off until the deploy is approved: the page never asks').toEqual([false, 0]);
+
+  /* 11. With the switch on (config.js rewritten: the page as it will be after the deploy) the page asks once at the
+     start, and each answer sets ONE timer for the next request, counted from the reading's own time. A fixed half-hour
+     timer would land seconds before the server's kept reading runs out, so the list would be an hour old before it
+     is replaced. The server is a stand-in here and the timer is caught, never waited for. */
+  const on = await page.context().newPage();
+  let shut = false;
+  on.on('pageerror', e => errs.push(String(e)));
+  await on.route(/\/scripts\/config\.js/, async r => {
+    try {
+      const res = await r.fetch(), shipped = await res.text();
+      expect(shipped, 'the watch\'s switch is in config.js, off as shipped').toContain('const DESK_WATCH_LIVE = false;');
+      await r.fulfill({ response: res, body: shipped.replace('const DESK_WATCH_LIVE = false;', 'const DESK_WATCH_LIVE = true;') });
+    } catch (e) { if (!shut) throw e; }
+  });
+  await gotoDemo(on, '#ggBig svg', 20000);
+  const paced = await on.evaluate(async () => {
+    const waits = [], calls = [], real = window.setTimeout;
+    window.setTimeout = (fn, ms, ...rest) => (fn === ggLoadWatch ? (waits.push(ms), 0) : real(fn, ms, ...rest));
+    const at = new Date(Date.now() - 20 * 60000).toISOString();   /* a reading the server made 20 minutes ago */
+    window.deskFeed = async (name, params) => { calls.push(name + ':' + (params && params.action)); return { ok: true, watch: { ...layersDemoWatch(Date.now()), at } }; };
+    ggWatchGood = null;
+    ggStartWatch(); ggStartWatch();
+    await new Promise(r => real(r, 60));
+    ggStartWatch();   /* every new close starts the panel again: the watch is started once */
+    await new Promise(r => real(r, 60));
+    const first = { calls: calls.length, waits: waits.slice(), state: document.querySelector('#gaugesPanel .gg-tile[data-k="news"]').dataset.state };
+    await ggLoadWatch();   /* the timer fires; the stand-in still holds the same reading */
+    window.setTimeout = real;
+    return { live: DESK_WATCH_LIVE, first, calls, waits };
+  });
+  expect([paced.live, paced.first.calls, paced.first.waits.length, paced.first.state], 'one request at the start, one timer, and the list is on the tile').toEqual([true, 1, 1, 'ok']);
+  expect(paced.first.waits[0], 'the next request waits for THAT reading\'s 30 minutes plus a minute: 11 minutes, not 30').toBeGreaterThan(11 * 60000 - 5000);
+  expect(paced.first.waits[0]).toBeLessThanOrEqual(11 * 60000);
+  expect([paced.calls, paced.waits.length, paced.waits[1]], 'the same reading again (the clocks disagree): the full span, one timer still').toEqual([['desk-news:watch', 'desk-news:watch'], 2, 31 * 60000]);
+  shut = true;
+  await on.close();
   expect(errs, 'no page errors').toEqual([]);
 });

@@ -106,7 +106,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   `big` at `LAYERS_GAUGES.events.hold` and returns `sum` and `held`; the panel prints `#ggHeld` and a `.gg-alarm` line.
   **The news watch** (rules v37, his "look to the news ... that's imminent" and "global, national, sector ... before I pull the
   trigger"): the one part of the panel with a feed of its own. `ggLoadWatch` asks `desk-news` `{action:'watch'}` about every 30
-  minutes while the tab is seen (live only, and only while `DESK_WATCH_LIVE` in `scripts/config.js` is true; false until the
+  minutes while the tab is seen (each answer sets the next request a minute after the server's kept reading runs out, `layersNewsNext`) (live only, and only while `DESK_WATCH_LIVE` in `scripts/config.js` is true; false until the
   deploy is approved); `ggTakeWatch` keeps the last list across a failed reading (`ggWatchGood`, `ggWatchFail`);
   `layersNewsWatch` (pure, in `scripts/layers.js`) turns them into the tile's model and drops any entry it cannot trust;
   `ggNewsTile` draws the three-position dial, `ggPaintAlert` the alert line `#ggAlert` above `.gg-main`, and `ggDetailFill('news')`

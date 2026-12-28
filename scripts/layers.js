@@ -1815,6 +1815,7 @@ const LAYERS_NEWS = Object.freeze({
   words: Object.freeze(['Quiet', 'Events ahead', 'Threat']),
   needle: Object.freeze([0, -50, -100]),
   why: Object.freeze(['No imminent event in the headlines read.', 'Scheduled events in the next 7 days.', 'A threat to stocks is under way or due.']),   /* brief: two lines above the dial on the narrowest tile (S90) */
+  pollMin: 30, pollSlackSec: 60,   /* the server keeps one reading 30 minutes; the page asks again a minute after that runs out (layersNewsNext) */
   staleMin: 120,      /* a list older than this is shown with its time and no needle: an old "Quiet" must never read as today's */
   max: 12, whatMax: 120, headMax: 240,
   off: 'World, US and sector news: not connected.',
@@ -1829,6 +1830,17 @@ const LY_DOW = Object.freeze(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
 const LY_MON = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
 const lyDayPlus = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 /* "now" → "Under way now"; a day → "Today", "Tomorrow" or "Wed, Dec 30", against the list's own Pacific day. */
+/* How long the page waits before it asks the server again, in ms. The server keeps one reading for 30 minutes
+   counted from the moment the reading was MADE, so a request any sooner only gets the same list back: the wait runs
+   from the reading's own time (`at`) plus a minute's slack, never from when the page happened to ask (a fixed
+   half-hour timer lands seconds before the kept reading runs out, and the list is then an hour old before it is
+   replaced). At least a minute, at most the full span. A failure, an answer with no usable time, or the same reading
+   as last time (`prevAt`: the two clocks disagree) waits the full span. */
+function layersNewsNext(watch, prevAt, nowMs) {
+  const N = LAYERS_NEWS, full = N.pollMin * 60000 + N.pollSlackSec * 1000;
+  const at = watch && watch.state === 'ok' && typeof watch.at === 'string' && watch.at !== prevAt ? Date.parse(watch.at) : NaN;
+  return Number.isFinite(at) && Number.isFinite(nowMs) ? Math.min(full, Math.max(60000, at + full - nowMs)) : full;
+}
 function layersNewsWhen(when, today) {
   if (when === 'now') return 'Under way now';
   if (!LY_ISO.test(String(when))) return '';
