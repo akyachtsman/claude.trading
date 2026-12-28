@@ -59,10 +59,10 @@ Full list and the rules around each: [SECURITY.md](SECURITY.md).
   other holding as a single stock, "near" at 2 points from a stop. Not read, for want of data in the import: purchase
   dates (the 21-session clocks) and closed real trades; adding them changes `desk-ibkr-sync` and its table, which
   needs his approval.
-- The Gauges panel (ruling U, rules v31 to v33, 2026-12-27) is built on the owner's "build it", then made compact with a phrase on each gauge at his ask. PROPOSED by code.TRADE and
+- The Gauges panel (ruling U, rules v31 to v34, 2026-12-27) is built on the owner's "build it", then made compact with a phrase on each gauge at his ask. PROPOSED by code.TRADE and
   waiting on his ruling, each an edit to `LAYERS_GAUGES`: the weights (buy side VIX 50, Breadth 25, Fear & Greed 25;
   short side the 50-day against the 200-day), each gauge's table, the shades' edges and words. RULED 2026-12-27: a gauge belongs only if it bears on buying or selling stocks (Macro group removed, nine stay), cyclicals
-  leading is the buy side. Open with him: junk bonds still contrarian; whether the two lighter reds read Caution only (a short lost there since 2010); a
+  leading is the buy side, and Cyclicals reads money flow (price with volume), never price alone. Open with him: junk bonds still contrarian; whether the two lighter reds read Caution only (a short lost there since 2010); a
   dip-risk tile; folding the panel into the Strategies Chart later (his "we might consolidate later").
 - `NYSE_HOLIDAYS` (and `BOND_ONLY_HOLIDAYS`) end in 2027: extend before 2028.
 - The IBKR Flex token expires about 2027-12-24 (renewed 2026-12-24 for 1 year): renew in Client Portal, then update the `IBKR_FLEX_TOKEN` secret and `IBKR_TOKEN_EXPIRES` in `scripts/config.js`.
