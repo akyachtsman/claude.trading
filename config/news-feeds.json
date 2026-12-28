@@ -22,7 +22,11 @@
     "desk-news allows at most 8 general feeds.",
     "FRED + St. Louis Fed carry the macro headlines that used to sit in the",
     "embedded FRED widget, retired 2026-08-07 along with the TradingView",
-    "economic calendar. Holdings rank first, so these fill the tail."
+    "economic calendar. Holdings rank first, so these fill the tail.",
+    "watch (optional): the feeds the Gauges panel's news watch reads, as",
+    "{ group: world | us | market, src, url (https) }, 12 at most. Leave it",
+    "out to use desk-news's built-in list; an empty or malformed list also",
+    "falls back to it. The watch's click-through shows each feed's count."
   ],
   "general": [
     { "src": "CNBC", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114" },

@@ -1684,6 +1684,17 @@
 .gg-w--alarm { background: var(--gg-short-ink); color: var(--gg-face, #0e0f12); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }   /* the event alarm, on */
 .gg-held { margin-top: 4px; font: 600 var(--font-2xs)/1.4 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--gg-short-ink); text-align: center; }
 .gg-alarm b { color: var(--gg-short-ink); }
+/* the news watch's alert line: one button across the panel, read before any gauge */
+.gg-alert { border-bottom: 1px solid var(--gg-line); }
+.gg-alert-btn { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px var(--space-3); width: 100%; margin: 0; padding: 6px var(--space-4); border: 0; background: none; color: var(--gg-ink); font: 400 var(--font-sm)/1.45 var(--font-sans); text-align: left; cursor: pointer; }
+.gg-alert[data-level="2"] .gg-alert-btn { background: var(--gg-short-bg); }
+.gg-alert-btn:hover .gg-alert-more { text-decoration: underline; }
+.gg-alert-btn:focus-visible { outline: 2px solid var(--gg-accent); outline-offset: -2px; }
+.gg-alert-list { display: flex; flex-wrap: wrap; gap: 2px var(--space-4); flex: 1 1 320px; min-width: 0; }
+.gg-alert-it { min-width: 0; overflow-wrap: anywhere; }
+.gg-alert-it b { margin-right: 2px; font-weight: 600; color: var(--gg-ink-2); }
+.gg-alert-it--threat b { color: var(--gg-short-ink); }
+.gg-alert-more { margin-left: auto; color: var(--gg-accent); white-space: nowrap; }
 .gg-rows { display: flex; flex-wrap: wrap; min-width: 0; overflow: hidden; }
 .gg-row { display: contents; }
 .gg-grp { flex: var(--gg-n, 1) 1 calc(var(--gg-n, 1) * 140px); min-width: 0; margin: -1px 0 0 -1px; border-top: 1px solid var(--gg-line); border-left: 1px solid var(--gg-line); }
@@ -1743,6 +1754,17 @@
 .gg-dli--key .gg-dv { color: var(--ly-accent); }
 .gg-dli--words .gg-dk { width: 38%; }
 .gg-dli--note .gg-dk { display: block; width: auto; color: var(--ly-ink); }   /* a sentence on its own: what the gauge is, the idea behind it */
+/* a listed event of the news watch: the event and its day on the first line, then its tag and the real headline it came from */
+.gg-dli--event .gg-dk { color: var(--ly-ink); font-weight: 600; }
+.gg-dli--threat .gg-dv { color: var(--ly-sell-ink); }
+.gg-dfrom { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-2); margin-top: 2px; font: 400 var(--font-xs)/1.45 var(--font-sans); color: var(--ly-ink-2); }
+.gg-dfrom .gg-w { flex: 0 0 auto; }
+.gg-detail .gg-w--alarm { background: var(--ly-sell-ink); color: #14161B; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }   /* the dialog stands outside the gauges' own palette */
+.gg-detail .gg-w--zero { background: var(--ly-border); color: var(--ly-ink-2); }
+.gg-dsector { font-weight: 600; color: var(--ly-ink); }
+.gg-dhead { min-width: 0; overflow-wrap: anywhere; color: var(--ly-ink); }
+a.gg-dhead { color: var(--ly-accent); text-decoration: underline; }
+.gg-dby::before { content: '· '; }
 .gg-dli--words .gg-dv { width: 62%; font: 400 var(--font-sm)/1.45 var(--font-sans); }
 @media (max-width: 560px) {
   .gg-dk, .gg-dv, .gg-dli--words .gg-dk, .gg-dli--words .gg-dv { display: block; width: auto; text-align: left; }
