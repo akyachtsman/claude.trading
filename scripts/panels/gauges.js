@@ -31,10 +31,17 @@ const GG_SHADOW = Object.freeze({ name: 'Calls vs puts', text: 'shadow', unit: '
 const GG_SHADOW_GROUP = 'Options market';
 /* The event alarm's two tiles (owner 2026-12-27: "anticipating geopolitical events around the world. Can you incorporate
    that as a major gauge?"). The first reads the market (the VIX over its 3-month version, layersEventAlarm); the
-   second, the news watch, is not connected yet, so it is named and drawn without a needle: real data or nothing. */
+   second, the news watch, reads the headlines (layersNewsWatch: the server's list of events under way or dated within
+   7 days, at his three levels, world, US and sector). Until the watch has answered a list it is named and drawn
+   without a needle: real data or nothing. */
 const GG_EVENTS_GROUP = 'World events';
 const GG_EVENT = Object.freeze({ name: 'Event alarm', unit: 'VIX vs its 3-month' });
-const GG_NEWS = Object.freeze({ name: 'News watch', text: 'off', unit: 'no feed yet', why: 'World, US and sector news: not connected.' });
+const GG_NEWS = Object.freeze({ name: 'News watch', unit: 'no feed yet' });
+const GG_NEWS_ENDS = Object.freeze(['!', '']);
+/* The news watch's last list (kept across a failed reading, shown with its time) and the state of the latest reading
+   when it was not a list. Live asks desk-news about every half hour, the server's own pace; the demo draws a made-up list. */
+let ggWatchGood = null, ggWatchFail = null, ggWatchBusy = false, ggWatchOn = false, ggWatchAt = null;
+const ggWatchModel = () => layersNewsWatch(ggWatchGood, ggWatchFail, Date.now());
 /* The 3-month VIX's daily closes ({ t, c }), which the daily feed does not carry: fetched once for each scored close
    through the price proxy (live only; the demo input has its own) and attached to the input the panel reads. */
 let ggVix3m = null, ggVix3mFor = null, ggVix3mBusy = false;
@@ -152,14 +159,41 @@ function ggEventTile(d) {
     el('div', 'gg-unit', GG_EVENT.unit));
   return box;
 }
-function ggNewsTile() {
-  const box = el('div', 'gg-tile gg-tile--shadow');
+function ggNewsTile(w) {
+  const off = w.state === 'off', box = el('div', 'gg-tile gg-tile--news' + (w.level == null ? ' gg-tile--shadow' : ''));
+  const lean = w.level == null ? 'no needle' : w.level === 0 ? 'needle at 0, quiet' : 'needle ' + ggSign(w.needle) + ' of 100, toward alarm';
+  const label = GG_NEWS.name + ': ' + (w.on ? w.text + (w.alerts.length === 1 ? ' event listed' : ' events listed') : off ? 'not connected' : 'no reading') + ', ' + lean + '. ' + w.why;
   box.dataset.k = 'news';
-  box.title = GG_NEWS.name + ': a watch on world, US and sector headlines for events in the days ahead. Not connected yet, so it has no needle.';
-  box.append(el('h4', 'gg-name', GG_NEWS.name), el('p', 'gg-why', GG_NEWS.why),
-    ggDial(ggFan(GG_SMALL, null, 'none', GG_NEWS.name + ': not connected, no needle'), GG_NEWS.text, el('span', 'gg-w gg-w--zero', 'not counted')),
-    el('div', 'gg-unit', GG_NEWS.unit));
+  box.dataset.state = w.state;
+  box.dataset.level = w.level == null ? '' : String(w.level);
+  box.dataset.needle = w.needle == null ? '' : String(w.needle);
+  box.title = GG_NEWS.name + ': a watch on world, US and sector headlines for events under way or dated in the next 7 days. ' + (off ? 'Not connected yet, so it has no needle.' : 'It warns only and moves no needle. Click for the list and its sources.');
+  const chip = el('span', 'gg-w ' + (w.level === 2 ? 'gg-w--alarm' : w.level === 1 ? 'gg-w--short' : 'gg-w--zero'), w.level == null ? (w.stale ? 'stale' : off ? 'not counted' : 'no reading') : w.word.toLowerCase());
+  const fan = ggFan(GG_SMALL, w.needle, w.level == null ? 'none' : 'short', label, w.level == null ? undefined : GG_NEWS_ENDS);
+  const unit = !w.on ? (off ? GG_NEWS.unit : 'world, US and sectors') : 'World ' + w.counts.world + ' · US ' + w.counts.us + ' · Sector ' + w.counts.sector;
+  box.append(el('h4', 'gg-name', GG_NEWS.name), el('p', 'gg-why', w.why), ggDial(off ? fan : ggOpener(fan, 'news', GG_NEWS.name), w.text, chip), el('div', 'gg-unit', unit));
   return box;
+}
+/* The alert line across the top of the panel: whatever the news watch lists, dangers first, so it is read before any
+   gauge ("so I can see anything before I pull the trigger on any trade"). One button; it opens the whole list. */
+function ggPaintAlert(w) {
+  const bar = document.getElementById('ggAlert');
+  if (!bar) return;
+  const show = w.on && !w.stale && w.alerts.length > 0;
+  bar.hidden = !show;
+  bar.dataset.level = show ? String(w.level) : '';
+  if (!show) { bar.replaceChildren(); return; }
+  const btn = el('button', 'gg-alert-btn'), list = el('span', 'gg-alert-list'), top = w.alerts.slice(0, 3), more = w.alerts.length - top.length;
+  btn.type = 'button'; btn.dataset.open = 'news';
+  btn.setAttribute('aria-haspopup', 'dialog');
+  btn.append(el('span', 'gg-w ' + (w.level === 2 ? 'gg-w--alarm' : 'gg-w--short'), w.level === 2 ? (w.threats === 1 ? 'Threat' : w.threats + ' threats') : 'Events ahead'));
+  for (const a of top) {
+    const it = el('span', 'gg-alert-it' + (a.threat ? ' gg-alert-it--threat' : ''));
+    it.append(el('b', '', a.whenWord), ' ' + a.what);
+    list.appendChild(it);
+  }
+  btn.append(list, el('span', 'gg-alert-more', (more > 0 ? '+' + more + ' more · ' : '') + 'see the list'));
+  bar.replaceChildren(btn);
 }
 function ggShadowTile() {
   const box = el('div', 'gg-tile gg-tile--shadow');
@@ -254,7 +288,9 @@ function renderGauges() {
     return row;
   };
   /* the event alarm leads the second row, right beside the big gauge it can hold */
-  rows.replaceChildren(rowOf(groups.slice(0, 2), 'gg-row--1'), rowOf([[GG_EVENTS_GROUP, [ggEventTile(d), ggNewsTile()]], ...groups.slice(2)], 'gg-row--2'));
+  const watch = ggWatchModel();
+  rows.replaceChildren(rowOf(groups.slice(0, 2), 'gg-row--1'), rowOf([[GG_EVENTS_GROUP, [ggEventTile(d), ggNewsTile(watch)]], ...groups.slice(2)], 'gg-row--2'));
+  ggPaintAlert(watch);
 }
 
 /* Called with every NEW scored input and that day's breadth (demo once; live once per new session, with `live` set:
@@ -275,6 +311,36 @@ function ggLoadEvents(input, breadth) {
   }).catch(e => { ggVix3mFor = input.asOf; console.warn('Gauges: the 3-month VIX did not load', e && e.message); })
     .finally(() => { ggVix3mBusy = false; if (ggVix3m && ggInput && ggInput[2] === input) ggSetInput(input, breadth, true); });
 }
+/* Take the server's answer to the news watch: a list replaces the last one; anything else keeps the last list and
+   records why, so the tile says what happened instead of going blank. `out` is desk-news's reply, null when the call failed. */
+function ggTakeWatch(out) {
+  const w = out && out.watch;
+  if (w && w.state === 'ok' && Array.isArray(w.alerts)) { ggWatchGood = w; ggWatchFail = null; }
+  else ggWatchFail = !out ? 'error' : w && typeof w.state === 'string' ? w.state : 'old';   /* no `watch` in the answer: the function on the server predates it */
+  if (!ggData) return;
+  renderGauges();
+  /* every dial was drawn again, so whichever list is open gets its way back to the new button; the news list also shows the new events */
+  if (ggOpen && (ggOpen !== 'news' || ggDetailFill('news'))) ggDetailRebind();
+}
+/* Ask the server (live only, and only once the watch's switch is on). A hidden tab waits until it is looked at.
+   Each answer sets the one timer for the next request, counted from the reading's own time (layersNewsNext). */
+async function ggLoadWatch() {
+  if (!DESK_WATCH_LIVE || ggWatchBusy) return;
+  if (document.hidden) { document.addEventListener('visibilitychange', function back() { if (document.hidden) return; document.removeEventListener('visibilitychange', back); ggLoadWatch(); }); return; }
+  ggWatchBusy = true;
+  let out = null;
+  try { out = await deskFeed('desk-news', { action: 'watch' }); } catch (e) { console.warn('Gauges: the news watch failed', e && e.message); }
+  ggWatchBusy = false;
+  const w = out && out.watch;
+  setTimeout(ggLoadWatch, layersNewsNext(w, ggWatchAt, Date.now()));
+  if (w && w.state === 'ok' && typeof w.at === 'string') ggWatchAt = w.at;
+  ggTakeWatch(out);
+}
+function ggStartWatch() {
+  if (ggWatchOn || !DESK_WATCH_LIVE) return;
+  ggWatchOn = true;
+  ggLoadWatch();
+}
 function ggSetInput(input, breadth, live) {
   const sec = document.getElementById('gaugesPanel');
   if (!sec || !input) return;
@@ -283,7 +349,8 @@ function ggSetInput(input, breadth, live) {
   try { ggData = layersGauges(input, breadth); } catch (e) { console.warn('Gauges: the readings failed', e && e.message); return; }
   ggInput = [input, breadth, fed];
   sec.hidden = false;
-  if (live) ggLoadEvents(fed, breadth);   /* the demo never asks the network: its input has its own 3-month VIX */
+  if (live) { ggLoadEvents(fed, breadth); ggStartWatch(); }   /* the demo never asks the network: its input has its own 3-month VIX */
+  else if (!ggWatchGood) ggWatchGood = layersDemoWatch(Date.now());   /* and its own made-up list of events */
   ggWireDetail();
   renderGauges();
   ggPaintLamp();
@@ -296,10 +363,10 @@ function ggDetailFill(k) {
   const body = document.getElementById('ggDetailBody'), title = document.getElementById('ggDetailTitle'), sub = document.getElementById('ggDetailSub');
   if (!body || !ggInput) return false;
   let d = null;
-  try { d = layersGaugeDetail(k, ggInput[0], ggInput[1]); } catch (e) { console.warn('Gauges: the detail failed', e && e.message); }
+  try { d = k === 'news' ? layersNewsDetail(ggWatchModel()) : layersGaugeDetail(k, ggInput[0], ggInput[1]); } catch (e) { console.warn('Gauges: the detail failed', e && e.message); }
   if (!d) return false;
   title.textContent = d.name;
-  sub.textContent = (k === 'big' ? 'what the big needle is and how it is summed' : 'what this gauge is and how to read it') + (d.asOf ? ' · close of ' + lyDay(d.asOf) : '');
+  sub.textContent = k === 'news' ? 'events under way or dated in the next 7 days' : (k === 'big' ? 'what the big needle is and how it is summed' : 'what this gauge is and how to read it') + (d.asOf ? ' · close of ' + lyDay(d.asOf) : '');
   let n = 0;
   body.replaceChildren(...d.sections.map(sec => {
     const box = el('section', 'gg-dsec'), list = el('ol', 'gg-dl');
@@ -309,6 +376,15 @@ function ggDetailFill(k) {
       const li = el('li', 'gg-dli' + (row.note ? ' gg-dli--note' : '') + (row.reading || row.sum ? ' gg-dli--key' : '') + (row.words || sec.src ? ' gg-dli--words' : ''));
       li.append(el('span', 'gg-dk', row.k + (row.d ? ', ' + lyDay(row.d) : '')));
       if (!row.note) li.append(el('span', 'gg-dv', row.v));
+      if (row.link) li.classList.add('gg-dli--event');
+      if (row.threat) li.classList.add('gg-dli--threat');
+      if (row.link) {   /* a listed event: its real headline under it (a link when the feed gave an https one), then who printed it and when */
+        const from = el('span', 'gg-dfrom');
+        let head = el('span', 'gg-dhead', row.link.h);
+        if (row.link.url) { head = el('a', 'gg-dhead', row.link.h); head.href = row.link.url; head.target = '_blank'; head.rel = 'noopener noreferrer'; }
+        from.append(el('span', 'gg-w ' + (row.threat ? 'gg-w--alarm' : 'gg-w--zero'), row.tag), ...(row.sector ? [el('span', 'gg-dsector', row.sector)] : []), head, el('span', 'gg-dby', row.link.by));
+        li.appendChild(from);
+      }
       list.appendChild(li);
     }
     box.append(el('h3', 'gg-dh', sec.h), list);
@@ -321,7 +397,7 @@ function ggDetailFill(k) {
    opened again where it stands (openModal's own re-open), with the focus left where it is. */
 function ggDetailRebind() {
   const back = document.getElementById('ggDetailBackdrop'), held = document.activeElement;
-  const btn = document.querySelector('#gaugesPanel .gg-open[data-open="' + ggOpen + '"]');
+  const btn = document.querySelector('#gaugesPanel [data-open="' + ggOpen + '"]');
   if (!back || back.hidden || !btn) return;
   openModal(back, { initialFocus: back.contains(held) ? held : document.getElementById('ggDetailClose'), restoreFocusTo: btn, onDismiss: closeGaugeDetail });
 }
@@ -337,7 +413,7 @@ function ggWireDetail() {
   if (!sec || !close || sec.dataset.wired) return;
   sec.dataset.wired = '1';
   sec.addEventListener('click', ev => {
-    const box = ev.target.closest('.gg-tile, .gg-bigw'), btn = box && box.querySelector('.gg-open');
+    const box = ev.target.closest('.gg-tile, .gg-bigw'), btn = ev.target.closest('.gg-alert-btn') || (box && box.querySelector('.gg-open'));
     if (btn) openGaugeDetail(btn.dataset.open, btn);
   });
   close.addEventListener('click', closeGaugeDetail);

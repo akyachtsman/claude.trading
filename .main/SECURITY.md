@@ -41,6 +41,11 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
   The model gets only the cleaned typed topic; its reply can only become a validated short phrase; the
   key and its error text never leave the function. The counter table has no policy and no browser-role
   privilege (service_role gets EXECUTE on the function only).
+- The news watch (`desk-news`, `{action:'watch'}`; in the source, not deployed until the owner approves): a visitor (or a
+  forged Origin) can make it read the watch feeds and call the same model, at most once per 30 minutes per function
+  instance (one answer is kept), each reading one unit of the SAME daily cap. The model gets only public headlines; its
+  answer can only pick headline numbers and fill checked fields (level, sector, day, a short line with no link); the
+  headline, source, link and time shown are the feed's own, and the page writes them as text and links only https.
 - CNBC (browser-side data calls to `quote.cnbc.com` and, for 1D/1W, `ts-api.cnbc.com`; not vendor JS): sees each viewer's IP, user-agent and origin; no desk
   data crosses; replies parsed field by field as untrusted; an unofficial endpoint (failure = NOT LIVE).
   The S1/S3 console allowlist is widened by exactly `OPTIONAL_FEED` and `OPTIONAL_FEED_CHARTS`.

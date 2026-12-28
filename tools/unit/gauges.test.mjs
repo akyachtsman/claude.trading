@@ -1,5 +1,5 @@
 /* Unit tests for the gauges (scripts/layers.js: LAYERS_GAUGES, LAYERS_GAUGES_RECORD, layersGaugeNeedle,
-   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v36).
+   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v37).
    Run: `node --test tools/unit/`.
 
    The rules are specs/layers-heat-map/LAYERS_HEAT_MAP.md, section 4, "The gauges"; every expected number here is
@@ -22,7 +22,7 @@ const inputOf = ({ vix, fg, was = 100, now = 100, fgAt = '2026-12-24' }) => {
 
 test('the gauge tables: nine gauges in three groups, every scale from one end to the other through 0, buy shares of 100, frozen', () => {
   const d = load(), G = d.LAYERS_GAUGES;
-  assert.equal(d.LAYERS_RULES.version, 'v36');
+  assert.equal(d.LAYERS_RULES.version, 'v37');
   assert.equal(G.status, 'proposed', 'the weights are a proposal until the owner rules on them');
   assert.ok(Object.isFrozen(G) && Object.isFrozen(G.list) && Object.isFrozen(G.buy) && Object.isFrozen(G.zones));
   assert.deepEqual(J_(G.list.map(x => x.k)), ['vix', 'breadth', 'fearGreed', 'stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals']);
@@ -358,7 +358,7 @@ test('the event alarm\'s detail: the same four plain parts, its two closes with 
   assert.deepEqual(J_(S[3].rows.map(r => [r.k, r.v])), [['Straight up is 0.90 or lower (calm), far left (!) is 1.20 or higher. It never leans buy', '0 to −100'],
     ['Today\'s 1.25 is at or past the end of the dial (1.20)', 'needle at −100'], ['Up to 0.95 is Calm, above it Watch, and above 1.00 the Alarm is on', 'Alarm'],
     ['While it says Alarm, the big needle is held at +47, the top of Lean buy, however much fear adds', 'holding: +100 shown as +47']]);
-  assert.ok(S[4].rows.length === 1 && S[4].rows[0].note && /not connected yet/.test(S[4].rows[0].k), 'the news watch says it is not connected');
+  assert.ok(S[4].rows.length === 1 && S[4].rows[0].note && /reads the market only/.test(S[4].rows[0].k) && /News watch beside it/.test(S[4].rows[0].k), 'it says what it cannot see and points at the news watch');
   assert.deepEqual(J_(S[5].rows.map(r => r.k)), ['The VIX close', 'The 3-month VIX close', 'The VIX over its 3-month version', 'The needle and its lean']);
   /* in between two marks, calm, and an alarm with nothing to hold */
   const calm = of(withFar(inputOf({ vix: 19.4, fg: 50 }), 20), 55).sections[3].rows;
@@ -396,4 +396,120 @@ test('money flow is price WITH volume: the close within the day\'s range, weight
   delete input.funds.XLP.v;
   t = d.layersGauges(input, 50).list.find(x => x.k === 'cyclicals'); assert.deepEqual([t.needle, t.raw, t.text], [null, null, '—']);
   assert.equal(d.layersGaugeDetail('cyclicals', input, 50).sections[2].rows[5].v, '—', 'no volume, no figure');
+});
+
+/* ── The news watch (owner 2026-12-27: "look to the news ... Not like something that you think is likely to happen, but
+   that's imminent"; "I have a global, national, sector ... before I pull the trigger on any trade") ───────────────── */
+const NOW = Date.parse('2026-12-28T04:00:00Z');   /* 8:00 PM Pacific, Sunday Dec 27 */
+const listOf = (alerts, over = {}) => ({ state: 'ok', at: '2026-12-28T03:50:00Z', today: '2026-12-27', days: 7, read: 40, feeds: [{ group: 'world', src: 'Wire A', n: 25 }, { group: 'us', src: 'Wire B', n: 15 }, { group: 'market', src: 'Wire C', n: null }], alerts, ...over });
+const ev = (level, when, threat, what = 'An event', over = {}) => ({ level, sector: null, when, threat, what, h: 'Headline about ' + what, src: 'Wire A', url: 'https://example.com/a', ts: '2026-12-28T03:00:00Z', ...over });
+
+test('the news watch: no list means no needle and no count, and it says why', () => {
+  const d = load(), W = d.layersNewsWatch;
+  const off = J_(W(null, null, NOW));
+  assert.deepEqual([off.on, off.state, off.level, off.needle, off.text, off.why, off.alerts.length], [false, 'off', null, null, 'off', 'World, US and sector news: not connected.', 0]);
+  /* a reading that failed with nothing kept: a dash, and the reason in plain words */
+  for (const [state, words] of [['limit', 'Today\'s news reading limit is used up.'], ['feeds', 'No headline could be read just now.'], ['old', 'The news watch is not on the server yet.'],
+    ['off', 'The news watch is off on the server.'], ['unconfigured', 'The news watch is off on the server.'], ['origin', 'Answers only the dashboard\'s own address.'], ['slow', 'The last reading of the news failed.'], ['anything else', 'The last reading of the news failed.']]) {
+    const w = J_(W(null, state, NOW));
+    assert.deepEqual([w.on, w.level, w.needle, w.text, w.why], [false, null, null, '—', words], state);
+  }
+  /* every phrase the tile can print is brief (S90 measures them in the tile; this keeps a new one from slipping in long) */
+  const N_ = d.LAYERS_NEWS;
+  for (const p of [...N_.why, N_.off, ...Object.values(N_.fail), N_.failAny, W(listOf([]), null, NOW + 23 * 3600000).why]) assert.ok(p.length <= 44, p);
+  /* something that is not a list is not one: no state, no array, no time */
+  for (const bad of [{}, { state: 'feeds', at: '2026-12-28T03:50:00Z', alerts: [] }, { state: 'ok', at: '2026-12-28T03:50:00Z' }, { state: 'ok', at: 'yesterday', alerts: [] }]) assert.equal(W(bad, null, NOW).on, false);
+});
+
+test('the news watch: three positions, threats first, counted at his three levels', () => {
+  const d = load(), W = d.layersNewsWatch;
+  const quiet = J_(W(listOf([]), null, NOW));
+  assert.deepEqual([quiet.on, quiet.level, quiet.word, quiet.needle, quiet.text, quiet.why], [true, 0, 'Quiet', 0, '0', 'No imminent event in the headlines read.']);
+  const ahead = J_(W(listOf([ev('us', '2026-12-29', false), ev('sector', '2026-12-30', false, 'A ruling', { sector: 'Energy' })]), null, NOW));
+  assert.deepEqual([ahead.level, ahead.word, ahead.needle, ahead.text, ahead.threats, ahead.counts], [1, 'Events ahead', -50, '2', 0, { world: 0, us: 1, sector: 1 }]);
+  const hot = J_(W(listOf([ev('world', 'now', true, 'Strikes'), ev('us', '2026-12-29', false), ev('us', '2026-12-31', false)]), null, NOW));
+  assert.deepEqual([hot.level, hot.word, hot.needle, hot.text, hot.threats, hot.counts], [2, 'Threat', -100, '3', 1, { world: 1, us: 2, sector: 0 }]);
+  assert.deepEqual([hot.at, hot.read, hot.days, hot.stale, hot.note], ['19:50 PT', 40, 7, false, null]);
+  assert.deepEqual(hot.alerts.map(a => [a.what, a.whenWord, a.threat, a.ago]), [['Strikes', 'Under way now', true, '1 h ago'], ['An event', 'Tue, Dec 29', false, '1 h ago'], ['An event', 'Thu, Dec 31', false, '1 h ago']]);
+  assert.deepEqual(hot.feeds, [{ group: 'world', src: 'Wire A', n: 25 }, { group: 'us', src: 'Wire B', n: 15 }, { group: 'market', src: 'Wire C', n: null }]);
+  /* the days read against the list's own Pacific day, across a month's end */
+  const N = d.layersNewsWhen;
+  assert.deepEqual([N('now', '2026-12-27'), N('2026-12-27', '2026-12-27'), N('2026-12-28', '2026-12-27'), N('2026-12-29', '2026-12-27'), N('2027-01-01', '2026-12-31'), N('2027-01-03', '2026-12-31'), N('soon', '2026-12-27')],
+    ['Under way now', 'Today', 'Tomorrow', 'Tue, Dec 29', 'Tomorrow', 'Sun, Jan 3', '']);
+});
+
+test('the news watch: the page asks again a minute after the server\'s kept reading runs out, never on a fixed timer', () => {
+  const d = load(), next = d.layersNewsNext, M = 60000, T = Date.parse('2026-12-28T15:00:00Z'), at = ms => new Date(ms).toISOString();
+  const ok = ms => ({ state: 'ok', at: at(ms), alerts: [] });
+  assert.equal(next(ok(T - 10000), null, T), 31 * M - 10000, 'a reading made 10 s ago: the kept answer runs out in 29 min 50 s, so ask a minute after that');
+  assert.equal(next(ok(T - 20 * M), null, T), 11 * M, 'a reading another tab caused 20 minutes ago: ask when ITS 30 minutes are over, not in 30 more');
+  assert.equal(next(ok(T - 45 * M), null, T), M, 'never sooner than a minute');
+  assert.equal(next(ok(T + 10 * M), null, T), 31 * M, 'a reading stamped ahead of this clock: never longer than the full span');
+  assert.equal(next(ok(T - 20 * M), at(T - 20 * M), T), 31 * M, 'the same reading as last time (the clocks disagree): the full span, not a request every minute');
+  for (const w of [null, undefined, {}, { state: 'limit', at: at(T - 20 * M) }, { state: 'ok' }, { state: 'ok', at: 'soon' }, { state: 'ok', at: 5 }])
+    assert.equal(next(w, null, T), 31 * M, 'a failure or an answer with no usable time waits the full span: ' + JSON.stringify(w));
+  assert.equal(next(ok(T), null, NaN), 31 * M);
+  assert.deepEqual([d.LAYERS_NEWS.pollMin, d.LAYERS_NEWS.pollSlackSec], [30, 60]);
+});
+test('the news watch: an old list never reads as today\'s, and a failed reading keeps the last list with its time', () => {
+  const d = load(), W = d.layersNewsWatch, list = listOf([ev('world', 'now', true, 'Strikes')]);
+  /* 120 minutes old still counts; a minute more does not: no needle, no word, the list kept for the click-through */
+  const edge = J_(W(list, null, Date.parse('2026-12-28T05:50:00Z'))), old = J_(W(list, null, Date.parse('2026-12-28T05:51:00Z')));
+  assert.deepEqual([edge.level, edge.stale, edge.state], [2, false, 'ok']);
+  assert.deepEqual([old.on, old.level, old.word, old.needle, old.stale, old.state, old.text, old.alerts.length, old.why], [true, null, null, null, true, 'stale', '1', 1, 'Last read 2 h ago: too old to count.']);
+  const quietOld = J_(W(listOf([]), null, Date.parse('2026-12-28T09:00:00Z')));
+  assert.deepEqual([quietOld.level, quietOld.word, quietOld.stale], [null, null, true], 'an old Quiet is not Quiet');
+  /* the latest reading failed: the list stands, and the note says so */
+  const kept = J_(W(list, 'limit', NOW));
+  assert.deepEqual([kept.on, kept.level, kept.text, kept.note], [true, 2, '1', 'Today\'s news reading limit is used up.']);
+});
+
+test('the news watch: the page trusts nothing in a list', () => {
+  const d = load(), W = d.layersNewsWatch;
+  const w = J_(W(listOf([
+    ev('world', 'now', true, 'Kept'),
+    ev('galaxy', 'now', true, 'Unknown level'), ev('us', 'next week', false, 'No real day'), ev('us', '2026-12-29', false, ''), ev('us', '2026-12-29', false, 'No headline', { h: '' }), null, 'text',
+    ev('us', '2026-12-29', 'yes', 'Threat that is not a boolean'),
+    ev('us', '2026-12-29', false, 'Plain http', { url: 'http://example.com/a' }), ev('us', '2026-12-29', false, 'A script', { url: 'javascript:alert(1)' }), ev('us', '2026-12-29', false, 'A space', { url: 'https://example.com/a b' }),
+    ev('sector', '2026-12-30', false, '  spaced \n out  ', { sector: ' Energy ', src: '', ts: 'no time' }),
+  ]), null, NOW));
+  assert.deepEqual(w.alerts.map(a => a.what), ['Kept', 'Threat that is not a boolean', 'Plain http', 'A script', 'A space', 'spaced out']);
+  assert.deepEqual(w.alerts.map(a => a.url), ['https://example.com/a', 'https://example.com/a', null, null, null, 'https://example.com/a']);
+  assert.deepEqual([w.threats, w.alerts[1].threat, w.counts], [1, false, { world: 1, us: 4, sector: 1 }]);
+  assert.deepEqual([w.alerts[5].sector, w.alerts[5].src, w.alerts[5].ago], ['Energy', 'source not named', null]);
+  /* never more than twelve, and an over-long line is cut */
+  const many = J_(W(listOf(Array.from({ length: 20 }, (_, i) => ev('us', '2026-12-29', false, 'Event ' + i + ' ' + 'x'.repeat(200)))), null, NOW));
+  assert.deepEqual([many.alerts.length, many.text, many.counts.us, many.alerts[0].what.length], [12, '12', 12, 120]);
+});
+
+test('the news watch: its click-through lists the events by level, each with its real headline, and names its sources', () => {
+  const d = load(), W = d.layersNewsWatch, D = d.layersNewsDetail;
+  const w = W(listOf([ev('world', 'now', true, 'Strikes'), ev('us', '2026-12-29', false, 'Rate decision', { url: null }), ev('sector', '2026-12-30', false, 'A ruling', { sector: 'Health Care' })]), null, NOW);
+  const S = J_(D(w).sections);
+  assert.deepEqual(S.map(s => s.h), ['What it is', 'The idea behind it', 'What the numbers mean', 'World', 'United States', 'Sectors', 'Where each thing comes from']);
+  assert.deepEqual(S[2].rows.slice(1).map(r => [r.k, r.v]), [['Events listed', '3'], ['World', '1'], ['United States', '1'], ['Sectors', '1'], ['Of them, threats to stocks', '1'], ['Read at', '19:50 PT, 40 headlines'], ['In plain words', 'A threat to stocks is under way or due.']]);
+  assert.deepEqual(S[3].rows, [{ k: 'Strikes', v: 'Under way now', tag: 'Threat', threat: true, sector: null, link: { h: 'Headline about Strikes', url: 'https://example.com/a', by: 'Wire A, 1 h ago' } }]);
+  assert.deepEqual([S[4].rows[0].tag, S[4].rows[0].link.url, S[4].rows[0].v], ['Scheduled', null, 'Tue, Dec 29']);
+  assert.deepEqual([S[5].rows[0].sector, S[5].rows[0].v], ['Health Care', 'Wed, Dec 30']);
+  assert.deepEqual(S[6].rows.slice(0, 3).map(r => [r.k, r.v]), [['Wire A (world news)', '25 headlines'], ['Wire B (US news)', '15 headlines'], ['Wire C (market news)', 'could not be read']]);
+  assert.match(S[6].rows[4].v, /An AI model \(Claude\).*can miss an event or misjudge one/);
+  assert.match(S[2].rows[0].k, /warns only: it never moves the big needle/);
+  /* a level with nothing says so; a quiet list shows all three empty */
+  const quiet = J_(D(W(listOf([]), null, NOW)).sections);
+  assert.deepEqual(quiet.slice(3, 6).map(s => s.rows.map(r => r.k)), [['Nothing listed.'], ['Nothing listed.'], ['Nothing listed for a single sector.']]);
+  /* no list: the explanation and the reason, no levels, nothing invented */
+  const off = J_(D(W(null, null, NOW)).sections);
+  assert.deepEqual(off.map(s => s.h), ['What it is', 'The idea behind it', 'What the numbers mean', 'Where each thing comes from']);
+  assert.deepEqual(off[2].rows.slice(1).map(r => r.v), ['World, US and sector news: not connected.']);
+  /* a kept list after a failed reading says which list it is */
+  const kept = J_(D(W(listOf([]), 'feeds', NOW)).sections);
+  assert.equal(kept[2].rows[kept[2].rows.length - 1].k, 'No headline could be read just now. The list below is the last one read, at 19:50 PT.');
+});
+
+test('the demo\'s news list is made up and says so: no links, every line marked Demo', () => {
+  const d = load(), demo = J_(d.layersDemoWatch(NOW)), w = J_(d.layersNewsWatch(demo, null, NOW));
+  assert.deepEqual([w.level, w.text, w.counts, w.threats], [2, '4', { world: 1, us: 2, sector: 1 }, 1]);
+  for (const a of w.alerts) { assert.equal(a.url, null); assert.match(a.what, /^Demo: /); assert.match(a.h, /^Demo headline: /); assert.match(a.src, /^Demo /); }
+  /* in the server's own order: dangers first, then the soonest */
+  assert.deepEqual(w.alerts.map(a => [a.level, a.whenWord]), [['world', 'Under way now'], ['us', 'Tue, Dec 29'], ['sector', 'Wed, Dec 30'], ['us', 'Thu, Dec 31']]);
 });

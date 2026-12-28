@@ -60,6 +60,10 @@
    anticipating geopolitical events around the world. Can you incorporate that as a major gauge?"): the EVENT ALARM,
    the VIX over its 3-month version (layersEventAlarm, LAYERS_GAUGES.events). While it says Alarm the big needle is
    held at the top of Lean buy (layersGauges: sum, held). The market half only; the news watch is not connected yet.
+   v37 (2026-12-28, the owner: "look to the news and anticipate something that might be happening ... that's imminent";
+   "I have a global, national, sector ... before I pull the trigger on any trade"): the NEWS WATCH (LAYERS_NEWS,
+   layersNewsWatch, layersNewsDetail): desk-news's list of events under way or dated within 7 days, at his three
+   levels. It warns and holds nothing; no needle of the gauges changed. Off in live until its deploy is approved.
 
    Plain functions, no DOM: scripts/panels/strategies.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -75,7 +79,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v36',                 /* the rules file version these numbers come from */
+  version: 'v37',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -1742,7 +1746,7 @@ function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GA
       { h: 'On the dial', rows: [{ k: 'Straight up is ' + f2(sc[0][0]) + ' or lower (calm), far left (!) is ' + f2(sc[sc.length - 1][0]) + ' or higher. It never leans buy', v: '0 to −100' }, where,
         { k: 'Up to ' + f2(E.watch) + ' is Calm, above it Watch, and above ' + f2(E.alarm) + ' the Alarm is on', v: ev.word || '—' },
         { k: 'While it says Alarm, the big needle is held at ' + sign(E.hold) + ', the top of Lean buy, however much fear adds', v: hold }] },
-      { h: 'The news watch', rows: [note('A second reading, a watch on world, US and sector headlines for events in the days ahead, is not connected yet. Until it is, this gauge reads the market only.')] },
+      { h: 'The news watch', rows: [note('This gauge reads the market only, so it cannot see what the market has not noticed yet. The News watch beside it reads world, US and sector headlines for events under way or dated in the next 7 days.')] },
       { h: 'Where each number comes from', src: true, rows: [...LAYERS_GAUGE_SRC.events.map(([what, from]) => ({ k: what, v: from })), OURS] },
     ] };
   }
@@ -1797,6 +1801,122 @@ function layersEventAlarm(input, G = LAYERS_GAUGES) {
   const level = !ok ? null : ratio > E.alarm ? 2 : ratio > E.watch ? 1 : 0;
   return { at, vix: Number.isFinite(vix) ? vix : null, vix3m: Number.isFinite(far) ? far : null, ratio, text: ok ? ratio.toFixed(2) : '—',
     needle: ok ? Math.round(layersGaugeNeedle(E.scale, ratio)) + 0 : null, level, word: ok ? E.words[level] : null, why: ok ? E.why[level] : null };
+}
+/* ── The news watch (owner 2026-12-27: "look to the news and anticipate something that might be happening ... Not like
+   something that you think is likely to happen, but that's imminent"; and "that's what I want the dashboard to alert me
+   of everything that's going on. That's why I have a global, national, sector ... before I pull the trigger on any
+   trade"). The server (desk-news, action "watch") has an AI model screen the headlines of world, US and market feeds
+   for events under way or dated within 7 days and answers a list; each entry points at the real headline it came
+   from. Nothing here scores: the watch WARNS and holds no needle, because a reading of the news has no record to
+   measure. Its dial has three positions (Quiet, Events ahead, Threat), not a measurement. Every figure and word is the
+   dashboard's proposal, not a ruling; the three levels (world, US, sector) are his. */
+const LAYERS_NEWS = Object.freeze({
+  levels: Object.freeze([['world', 'World'], ['us', 'United States'], ['sector', 'Sectors']].map(Object.freeze)),
+  words: Object.freeze(['Quiet', 'Events ahead', 'Threat']),
+  needle: Object.freeze([0, -50, -100]),
+  why: Object.freeze(['No imminent event in the headlines read.', 'Scheduled events in the next 7 days.', 'A threat to stocks is under way or due.']),   /* brief: two lines above the dial on the narrowest tile (S90) */
+  pollMin: 30, pollSlackSec: 60,   /* the server keeps one reading 30 minutes; the page asks again a minute after that runs out (layersNewsNext) */
+  staleMin: 120,      /* a list older than this is shown with its time and no needle: an old "Quiet" must never read as today's */
+  max: 12, whatMax: 120, headMax: 240,
+  off: 'World, US and sector news: not connected.',
+  fail: Object.freeze({ limit: 'Today\'s news reading limit is used up.', feeds: 'No headline could be read just now.',
+    off: 'The news watch is off on the server.', unconfigured: 'The news watch is off on the server.', origin: 'Answers only the dashboard\'s own address.',
+    old: 'The news watch is not on the server yet.' }),
+  failAny: 'The last reading of the news failed.',
+});
+const LY_PT_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
+const LY_PT_HM = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const LY_DOW = Object.freeze(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+const LY_MON = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
+const lyDayPlus = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+/* "now" → "Under way now"; a day → "Today", "Tomorrow" or "Wed, Dec 30", against the list's own Pacific day. */
+/* How long the page waits before it asks the server again, in ms. The server keeps one reading for 30 minutes
+   counted from the moment the reading was MADE, so a request any sooner only gets the same list back: the wait runs
+   from the reading's own time (`at`) plus a minute's slack, never from when the page happened to ask (a fixed
+   half-hour timer lands seconds before the kept reading runs out, and the list is then an hour old before it is
+   replaced). At least a minute, at most the full span. A failure, an answer with no usable time, or the same reading
+   as last time (`prevAt`: the two clocks disagree) waits the full span. */
+function layersNewsNext(watch, prevAt, nowMs) {
+  const N = LAYERS_NEWS, full = N.pollMin * 60000 + N.pollSlackSec * 1000;
+  const at = watch && watch.state === 'ok' && typeof watch.at === 'string' && watch.at !== prevAt ? Date.parse(watch.at) : NaN;
+  return Number.isFinite(at) && Number.isFinite(nowMs) ? Math.min(full, Math.max(60000, at + full - nowMs)) : full;
+}
+function layersNewsWhen(when, today) {
+  if (when === 'now') return 'Under way now';
+  if (!LY_ISO.test(String(when))) return '';
+  if (LY_ISO.test(String(today)) && when === today) return 'Today';
+  if (LY_ISO.test(String(today)) && when === lyDayPlus(today, 1)) return 'Tomorrow';
+  const [y, m, d] = when.split('-').map(Number);
+  return LY_DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] + ', ' + LY_MON[m - 1] + ' ' + d;
+}
+const lyAgo = min => min < 1 ? 'just now' : min < 60 ? Math.round(min) + ' min ago' : min < 1440 ? Math.round(min / 60) + ' h ago' : Math.round(min / 1440) + ' d ago';
+/* The watch as the panel shows it. `good` is the last list the server answered ({ state: 'ok', at, today, days, read,
+   feeds, alerts }), kept by the page across a failed reading; `fail` is the state of the latest reading when it was
+   not a list (null when it was). The page trusts nothing in a list: an entry with an unknown level, no wording or no
+   headline is dropped, and a link is kept only when it is https. No list at all means no needle and no count. */
+function layersNewsWatch(good, fail, nowMs, N = LAYERS_NEWS) {
+  const str = (v, max) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '';
+  const known = new Set(N.levels.map(l => l[0])), counts = Object.fromEntries(N.levels.map(l => [l[0], 0]));
+  const failWords = fail ? (N.fail[fail] || N.failAny) : null;
+  const atMs = good ? Date.parse(good.at) : NaN, ok = !!good && good.state === 'ok' && Array.isArray(good.alerts) && Number.isFinite(atMs);
+  if (!ok) return { on: false, state: fail || 'off', level: null, word: null, needle: null, text: fail ? '—' : 'off', why: failWords || N.off, counts, threats: 0, alerts: [], feeds: [], read: null, at: null, ageMin: null, stale: false, today: null, days: null, note: failWords };
+  const today = LY_ISO.test(String(good.today)) ? good.today : LY_PT_DAY.format(new Date(atMs));
+  const alerts = [];
+  for (const a of good.alerts) {
+    if (alerts.length >= N.max || !a || !known.has(a.level)) continue;
+    const what = str(a.what, N.whatMax), h = str(a.h, N.headMax), when = a.when === 'now' || LY_ISO.test(String(a.when)) ? a.when : null;
+    if (!what || !h || !when) continue;
+    const ts = Date.parse(a.ts);
+    alerts.push({ level: a.level, sector: str(a.sector, 40) || null, when, whenWord: layersNewsWhen(when, today), threat: a.threat === true, what, h, src: str(a.src, 40) || 'source not named',
+      url: typeof a.url === 'string' && /^https:\/\/[^\s]+$/.test(a.url) ? a.url : null, ago: Number.isFinite(ts) && Number.isFinite(nowMs) ? lyAgo(Math.max(0, (nowMs - ts) / 60000)) : null });
+    counts[a.level]++;
+  }
+  const threats = alerts.filter(a => a.threat).length, ageMin = Number.isFinite(nowMs) ? Math.max(0, (nowMs - atMs) / 60000) : 0, stale = ageMin > N.staleMin;
+  const level = stale ? null : threats ? 2 : alerts.length ? 1 : 0, at = LY_PT_HM.format(new Date(atMs)) + ' PT';
+  const feeds = (Array.isArray(good.feeds) ? good.feeds : []).filter(f => f && typeof f.src === 'string').slice(0, 12).map(f => ({ group: str(f.group, 12), src: str(f.src, 40), n: Number.isInteger(f.n) && f.n >= 0 ? f.n : null }));
+  return { on: true, state: stale ? 'stale' : 'ok', level, word: stale ? null : N.words[level], needle: stale ? null : N.needle[level], text: String(alerts.length),
+    why: stale ? 'Last read ' + lyAgo(ageMin) + ': too old to count.' : N.why[level], counts, threats, alerts, feeds,
+    read: Number.isInteger(good.read) ? good.read : null, at, ageMin, stale, today, days: Number.isInteger(good.days) ? good.days : 7, note: failWords };
+}
+/* The watch's click-through, in the gauges' own shape ({ name, sections: [{ h, rows }] }): what it is, the idea, what
+   the numbers mean, the events by level (each with its real headline, `link`), and where each thing comes from. */
+function layersNewsDetail(w, N = LAYERS_NEWS) {
+  const note = t => ({ k: t, note: true }), plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const sections = [
+    { h: 'What it is', rows: [note('A watch on the news for events that could move US stocks in the next 7 days: events under way right now, and events with a date. It is here so that no trade is placed without seeing them.')] },
+    { h: 'The idea behind it', rows: [note('Fear in the market is usually a chance to buy, but not when the fear is about something real that is still unfolding. About every half hour an AI model reads the newest headlines from world, US and market news feeds and keeps only what is happening now or has a date within 7 days. Forecasts, opinion and "could" or "may" stories are left out.')] },
+  ];
+  const read = [note('The number on the tile is how many events are listed. The dial has three positions, not a measurement: straight up is Quiet (nothing listed), halfway is Events ahead (scheduled events only, such as a rate decision or a jobs report), and far left is Threat (at least one danger to stocks, such as a war, an attack, sanctions or a shutdown). It warns only: it never moves the big needle.')];
+  if (w.on) {
+    read.push({ k: 'Events listed', v: String(w.alerts.length), reading: true }, ...N.levels.map(([k, name]) => ({ k: name, v: String(w.counts[k]) })), { k: 'Of them, threats to stocks', v: String(w.threats) },
+      { k: 'Read at', v: w.at + (w.read == null ? '' : ', ' + plural(w.read, 'headline', 'headlines')) }, { k: 'In plain words', v: w.why, words: true });
+  } else read.push({ k: 'In plain words', v: w.why, words: true });
+  if (w.on && w.note) read.push(note(w.note + ' The list below is the last one read, at ' + w.at + '.'));
+  sections.push({ h: 'What the numbers mean', rows: read });
+  if (w.on) {
+    for (const [k, name] of N.levels) {
+      const rows = w.alerts.filter(a => a.level === k).map(a => ({ k: a.what, v: a.whenWord, tag: a.threat ? 'Threat' : 'Scheduled', threat: a.threat, sector: k === 'sector' ? a.sector : null,
+        link: { h: a.h, url: a.url, by: a.src + (a.ago ? ', ' + a.ago : '') } }));
+      sections.push({ h: name, rows: rows.length ? rows : [note(k === 'sector' ? 'Nothing listed for a single sector.' : 'Nothing listed.')] });
+    }
+  }
+  const src = [];
+  for (const f of w.feeds) src.push({ k: f.src + (f.group ? ' (' + (f.group === 'us' ? 'US' : f.group) + ' news)' : ''), v: f.n == null ? 'could not be read' : plural(f.n, 'headline', 'headlines') });
+  src.push({ k: 'Each headline, its source and its time', v: 'The news feed\'s own; the link opens the story' }, { k: 'Which events are listed, and the one line that names each', v: 'An AI model (Claude) reading those headlines. It can miss an event or misjudge one, so open the headline before acting on it' });
+  sections.push({ h: 'Where each thing comes from', src: true, rows: src });
+  return { k: 'news', name: 'News watch', asOf: null, sections };
+}
+/* The demo's watch: made-up events on a made-up wire (no links), dated from the demo's own day. */
+function layersDemoWatch(nowMs) {
+  const at = new Date(nowMs), today = LY_PT_DAY.format(at), ts = h => new Date(nowMs - h * 3600000).toISOString();
+  return { state: 'ok', at: at.toISOString(), today, days: 7, read: 42, dropped: 0,
+    feeds: [{ group: 'world', src: 'Demo world wire', n: 15 }, { group: 'us', src: 'Demo US wire', n: 15 }, { group: 'market', src: 'Demo market wire', n: 12 }],
+    alerts: [
+      { level: 'world', sector: 'Energy', when: 'now', threat: true, what: 'Demo: strikes reported near a major oil shipping lane', h: 'Demo headline: strikes reported near a major oil shipping lane, tankers rerouted', src: 'Demo world wire', url: null, ts: ts(1) },
+      { level: 'us', sector: null, when: lyDayPlus(today, 2), threat: false, what: 'Demo: central bank rate decision due', h: 'Demo headline: central bank meets this week, rate decision due', src: 'Demo US wire', url: null, ts: ts(3) },
+      { level: 'sector', sector: 'Health Care', when: lyDayPlus(today, 3), threat: false, what: 'Demo: ruling due on a drug-pricing rule', h: 'Demo headline: court to rule on a drug-pricing rule', src: 'Demo market wire', url: null, ts: ts(7) },
+      { level: 'us', sector: null, when: lyDayPlus(today, 4), threat: false, what: 'Demo: monthly jobs report due', h: 'Demo headline: monthly jobs report due at the end of the week', src: 'Demo US wire', url: null, ts: ts(5) },
+    ] };
 }
 /* The whole panel's numbers: every small gauge ({ k, name, unit, raw, text, needle (whole points, null when the
    reading is missing), side 'buy' | 'short' | null, weight (its share of its side, 0 when it weighs nothing) }), the

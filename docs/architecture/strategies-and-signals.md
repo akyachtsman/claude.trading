@@ -102,8 +102,16 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   actually real ... Can you incorporate that as a major gauge?"): `layersEventAlarm` reads the VIX over ^VIX3M of the same day;
   the daily feed lacks ^VIX3M, so `ggLoadEvents` asks `quote-proxy` once per scored close (live only: `ggSetInput(input,
   breadth, true)`) and `ggWithEvents` attaches it as `market.vix3m`; the demo input has its own. `ggEventTile` leads row 2
-  in the group World events beside `ggNewsTile` (the news watch, not connected). While it says Alarm, `layersGauges` holds
+  in the group World events beside `ggNewsTile`. While it says Alarm, `layersGauges` holds
   `big` at `LAYERS_GAUGES.events.hold` and returns `sum` and `held`; the panel prints `#ggHeld` and a `.gg-alarm` line.
+  **The news watch** (rules v37, his "look to the news ... that's imminent" and "global, national, sector ... before I pull the
+  trigger"): the one part of the panel with a feed of its own. `ggLoadWatch` asks `desk-news` `{action:'watch'}` about every 30
+  minutes while the tab is seen (each answer sets the next request a minute after the server's kept reading runs out, `layersNewsNext`) (live only, and only while `DESK_WATCH_LIVE` in `scripts/config.js` is true; false until the
+  deploy is approved); `ggTakeWatch` keeps the last list across a failed reading (`ggWatchGood`, `ggWatchFail`);
+  `layersNewsWatch` (pure, in `scripts/layers.js`) turns them into the tile's model and drops any entry it cannot trust;
+  `ggNewsTile` draws the three-position dial, `ggPaintAlert` the alert line `#ggAlert` above `.gg-main`, and `ggDetailFill('news')`
+  the list from `layersNewsDetail` (a row with `link` gets its headline under it, an anchor only for an https address,
+  written as text). It warns only: nothing in `layersGauges` reads it. The demo draws `layersDemoWatch`.
 - **Evidence cards on hover (owner 2026-12-08: the readings behind a rating "as a hover over to support the rating in each of the
   pertinent display boxes" → "proceed")** — the ONE card `#layersTip` (now in its own `.ly-scope` wrapper after `.ly-row`, outside the
   Strategies Chart's section, which stays hidden in live until its feed answers) serves the Strategies Chart (tiles, cells, ledger boxes,

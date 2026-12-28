@@ -136,7 +136,9 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     const cut = [...document.querySelectorAll('#gaugesPanel .gg-tile')].filter(t => { const b = t.getBoundingClientRect();
       return [...t.querySelectorAll('.gg-val, .gg-w, .gg-name, .gg-why, .gg-unit')].some(e => { const r = e.getBoundingClientRect(); return r.right > b.right + 0.5 || r.left < b.left - 0.5 || e.scrollWidth > e.clientWidth + 1; }); }).length;
     const why = [...document.querySelectorAll('#gaugesPanel .gg-why')].map(e => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight));
-    return { page: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, out, wide, cut, lines: Math.round(Math.max(...why)), vw: window.innerWidth, h: Math.round(p.height) };
+    /* the news watch's alert line is measured on its own: its length follows the day's events, not the panel's design */
+    const alert = Math.round(document.getElementById('ggAlert').getBoundingClientRect().height);
+    return { page: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, out, wide, cut, lines: Math.round(Math.max(...why)), vw: window.innerWidth, h: Math.round(p.height) - alert, alert };
   });
   const fit = await fitOf();
   expect({ page: fit.page, out: fit.out, wide: fit.wide, cut: fit.cut }, 'nothing spills and nothing is cut off').toEqual({ page: true, out: 0, wide: 0, cut: 0 });
@@ -145,6 +147,8 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
      tablet and 2,504 on a phone; these ceilings keep it from growing back (measured 443, 793 and 1,523). */
   const ceiling = fit.vw > 1180 ? 540 : fit.vw > 640 ? 920 : 1750;
   expect(fit.h, 'the panel stays compact at ' + fit.vw + 'px wide').toBeLessThanOrEqual(ceiling);
+  /* and the alert line above it stays a line: three events at most, one row on a desktop (measured 32, 74 and 133) */
+  expect(fit.alert, 'the alert line stays brief at ' + fit.vw + 'px wide').toBeLessThanOrEqual(fit.vw > 1180 ? 64 : fit.vw > 640 ? 120 : 190);
 
   /* ...and so is every phrase a tile can show, whichever side its needle stands on, the event alarm's and the two
      needle-less tiles' included (a tablet's tile is the narrowest). Each must also leave room: set on one line it
@@ -157,7 +161,8 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     const oneLine = (e, text) => { const s = document.createElement('span'); s.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:' + getComputedStyle(e).font; s.textContent = text; document.body.appendChild(s); const w = s.getBoundingClientRect().width; s.remove(); return w; };
     for (const t of document.querySelectorAll('#gaugesPanel .gg-tile[data-k]')) {
       const d = LAYERS_GAUGES.list.find(x => x.k === t.dataset.k), e = t.querySelector('.gg-why'), was = e.textContent;
-      const all = d ? [d.why.short, d.why.flat, d.why.buy, 'No reading today.'] : t.dataset.k === 'events' ? [...LAYERS_GAUGES.events.why, 'No 3-month VIX for this close.'] : [was];
+      const all = d ? [d.why.short, d.why.flat, d.why.buy, 'No reading today.'] : t.dataset.k === 'events' ? [...LAYERS_GAUGES.events.why, 'No 3-month VIX for this close.']
+        : t.dataset.k === 'news' ? [...LAYERS_NEWS.why, LAYERS_NEWS.off, ...Object.values(LAYERS_NEWS.fail), LAYERS_NEWS.failAny, layersNewsWatch(layersDemoWatch(Date.now() - 23 * 3600000), null, Date.now()).why] : [was];
       for (const text of all) {
         e.textContent = text;
         const lines = e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight), fill = oneLine(e, text) / (2 * e.clientWidth);
@@ -189,7 +194,8 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   /* a gauge with no reading still fits its tile (the label was 'not available', too wide beside a compact dial) */
   expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nothing is cut off when readings are missing').toEqual([true, 0, 0, 0]);
   await page.evaluate(() => ggSetInput({ market: {}, fearGreed: [] }, null));
-  await expect(page.locator('#gaugesPanel .gg-tile .gg-needle')).toHaveCount(0);
+  /* (the news watch reads the headlines, not this input: its needle is its own, step 10) */
+  await expect(page.locator('#gaugesPanel .gg-tile:not([data-k="news"]) .gg-needle')).toHaveCount(0);
   expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nor when every reading is missing').toEqual([true, 0, 0, 0]);
 
   // 7. A Fear & Greed reading more than seven days older than the close is not today's: the tile says so with its
@@ -307,16 +313,14 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('Click a gauge for its readings and sources, line by line.');
 
   // 9. The event alarm (the owner, 2026-12-27: "the fear is actually real ... Can you incorporate that as a major gauge?"):
-  //    its own dial, which runs from calm to alarm and never leans buy, leads the second row beside the news watch, which
-  //    is not connected yet. While it says Alarm the big needle is held at the top of Lean buy, and the panel says so.
+  //    its own dial, which runs from calm to alarm and never leans buy, leads the second row beside the news watch
+  //    (step 10). While it says Alarm the big needle is held at the top of Lean buy, and the panel says so.
   const evTile = page.locator('.gg-tile[data-k="events"]'), newsTile = page.locator('.gg-tile[data-k="news"]');
   const calm = await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); ggSetInput(input, 50); return { ev: ggData.events, held: ggData.held, why: LAYERS_GAUGES.events.why }; });
   expect([calm.ev.text, calm.ev.word, calm.held]).toEqual(['0.89', 'Calm', false]);
   expect(await evTile.evaluate(t => [t.querySelector('.gg-name').textContent, t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelector('.gg-unit').textContent, t.dataset.level, t.dataset.needle,
     [...t.querySelectorAll('.gg-band')].map(b => b.getAttribute('class').replace('gg-band ', '')).join(), [...t.querySelectorAll('svg text')].map(x => x.textContent).join('|')]))
     .toEqual(['Event alarm', calm.why[0], '0.89', 'calm', 'VIX vs its 3-month', '0', '0', 'gg-z0,gg-z1,gg-z2,gg-zn,gg-zn,gg-zn,gg-zn', '!']);
-  expect(await newsTile.evaluate(t => [t.querySelector('.gg-name').textContent, t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelector('.gg-unit').textContent, t.querySelectorAll('.gg-needle, .gg-open').length]))
-    .toEqual(['News watch', 'World, US and sector news: not connected.', 'off', 'not counted', 'no feed yet', 0]);
   await expect(page.locator('#ggHeld')).toHaveCount(0);
   await expect(page.locator('#ggSide .gg-alarm')).toHaveCount(0);
   await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('While the event alarm is on, it is held at Lean buy.');
@@ -337,14 +341,14 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(page.locator('#ggSide .gg-alarm')).toHaveText('Held at Lean buy. Fear alone would read +' + hot.sum + ' (' + hot.sumWord + '), but the event alarm is on: the VIX is 1.25 times its 3-month version, so the market is pricing trouble now. On buy days like this since 2006 the S&P 500 fell 10% or more within a month '
     + hot.rec.buyOn.fell10 + '% of the time, against ' + hot.rec.buyOff.fell10 + '% with the alarm off.');
   expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nothing is cut off while it holds').toEqual([true, 0, 0, 0]);
-  expect(await page.evaluate(() => document.getElementById('gaugesPanel').getBoundingClientRect().height), 'still compact while it holds').toBeLessThanOrEqual(await page.evaluate(() => innerWidth >= 1180 ? 560 : innerWidth >= 640 ? 960 : 1750));
+  expect(await fitOf().then(f => f.h), 'still compact while it holds').toBeLessThanOrEqual(await page.evaluate(() => innerWidth >= 1180 ? 560 : innerWidth >= 640 ? 960 : 1750));
   /* its own list: the same plain parts, the two closes, and what it is doing to the big needle */
   await evTile.locator('button.gg-open').click();
   await expect(page.locator('#ggDetailTitle')).toHaveText('Event alarm');
   expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(['What it is', 'The idea behind it', 'What the numbers mean', 'On the dial', 'The news watch', 'Where each number comes from']);
   await expect(page.locator('#ggDetailBody .gg-dli--key .gg-dv')).toHaveText('1.25');
   await expect(page.locator('#ggDetailBody .gg-dsec').nth(3).locator('.gg-dv').last()).toHaveText('holding: +' + hot.sum + ' shown as +47');
-  await expect(page.locator('#ggDetailBody .gg-dsec').nth(4)).toContainText('not connected yet');
+  await expect(page.locator('#ggDetailBody .gg-dsec').nth(4)).toContainText('The News watch beside it reads world, US and sector headlines');
   expect(await page.locator('#ggDetailBody').textContent()).not.toMatch(NO_HISTORY);
   await page.keyboard.press('Escape');
   await page.locator('#ggBig button.gg-open').click();
@@ -363,8 +367,128 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect([blind.held, blind.big === blind.sum, blind.text]).toEqual([false, true, '—']);
   expect(await evTile.evaluate(t => [t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelectorAll('.gg-needle').length]))
     .toEqual(['No 3-month VIX for this close.', '—', 'no reading', 0]);
-  /* the news watch opens nothing */
+
+  // 10. The news watch (the owner, 2026-12-27: "look to the news and anticipate something that might be happening ... Not
+  //     like something that you think is likely to happen, but that's imminent"; "I have a global, national, sector ...
+  //     so I can see anything before I pull the trigger on any trade"): a tile with a three-position dial, an alert line
+  //     across the top of the panel, and a list at his three levels, each event with the headline it came from. It
+  //     warns only: no needle of the gauges moves with it. The demo's list is made up and says so.
+  const alertBar = page.locator('#ggAlert'), tileOf = () => newsTile.evaluate(t => [t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelector('.gg-unit').textContent,
+    t.dataset.state, t.dataset.level, t.dataset.needle, t.querySelectorAll('.gg-needle').length, t.querySelectorAll('button.gg-open').length]);
+  const N = await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; ggSetInput(buildDemoLayersInput(new Date()), 50); return { why: LAYERS_NEWS.why, off: LAYERS_NEWS.off, fail: LAYERS_NEWS.fail, big: ggData.big, live: DESK_WATCH_LIVE }; });
+  await expect(newsTile.locator('.gg-name')).toHaveText('News watch');
+  expect(await tileOf()).toEqual([N.why[2], '4', 'threat', 'World 1 · US 2 · Sector 1', 'ok', '2', '-100', 1, 1]);
+  expect(await newsTile.evaluate(t => [...t.querySelectorAll('svg text')].map(x => x.textContent).join('|')), 'a one-sided dial: it never leans buy').toBe('!');
+  await expect(alertBar).toBeVisible();
+  expect(await alertBar.evaluate(b => [b.dataset.level, b.querySelector('.gg-w').textContent, [...b.querySelectorAll('.gg-alert-it')].map(i => i.textContent), b.querySelector('.gg-alert-more').textContent, b.querySelectorAll('.gg-alert-it--threat').length,
+    b.compareDocumentPosition(document.querySelector('#gaugesPanel .gg-main')) & Node.DOCUMENT_POSITION_FOLLOWING ? 'above the gauges' : 'below']))
+    .toEqual(['2', 'Threat', [expect.stringMatching(/^Under way now Demo: strikes reported near a major oil shipping lane$/), expect.stringMatching(/ Demo: central bank rate decision due$/), expect.stringMatching(/ Demo: ruling due on a drug-pricing rule$/)], '+1 more · see the list', 1, 'above the gauges']);
+  expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nothing is cut off with the alert line up').toEqual([true, 0, 0, 0]);
+  /* the alert line opens the list: the plain parts, then World, United States and Sectors, then the sources */
+  await alertBar.locator('button.gg-alert-btn').click();
+  await expect(back).toBeVisible();
+  await expect(page.locator('#ggDetailTitle')).toHaveText('News watch');
+  expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(['What it is', 'The idea behind it', 'What the numbers mean', 'World', 'United States', 'Sectors', 'Where each thing comes from']);
+  await expect(page.locator('#ggDetailBody .gg-dli--key .gg-dv')).toHaveText('4');
+  expect(await page.locator('#ggDetailBody .gg-dli--event').evaluateAll(ls => ls.map(l => [l.querySelector('.gg-dk').textContent, l.querySelector('.gg-dfrom .gg-w').textContent, l.classList.contains('gg-dli--threat'), l.querySelector('.gg-dhead').tagName, /^Demo headline: /.test(l.querySelector('.gg-dhead').textContent), /^Demo .+ wire, \d+ h ago$/.test(l.querySelector('.gg-dby').textContent)])))
+    .toEqual([['Demo: strikes reported near a major oil shipping lane', 'Threat', true, 'SPAN', true, true], ['Demo: central bank rate decision due', 'Scheduled', false, 'SPAN', true, true], ['Demo: monthly jobs report due', 'Scheduled', false, 'SPAN', true, true], ['Demo: ruling due on a drug-pricing rule', 'Scheduled', false, 'SPAN', true, true]]);
+  await expect(page.locator('#ggDetailBody .gg-dli--event .gg-dv').first()).toHaveText('Under way now');
+  await expect(page.locator('#ggDetailBody .gg-dsector')).toHaveText('Health Care');
+  await expect(page.locator('#ggDetailBody .gg-dsec').last()).toContainText('An AI model (Claude) reading those headlines. It can miss an event or misjudge one');
+  expect(await page.evaluate(() => { const p = document.getElementById('ggDetailPanel').getBoundingClientRect(); return [...document.querySelectorAll('#ggDetailPanel *')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.right > p.right + 0.5 || r.left < p.left - 0.5); }).length; }), 'the list fits its dialog').toBe(0);
+  /* a real list's headline is a link out, only when its address is https; the page writes it as text, never as markup */
+  await page.evaluate(() => { const a = ggWatchGood.alerts; a[0].url = 'https://example.com/story?a=1'; a[0].h = '<img src=x onerror=alert(1)> Strikes'; a[1].url = 'javascript:alert(1)'; a[2].url = 'http://example.com/plain'; ggTakeWatch({ ok: true, watch: ggWatchGood }); });
+  await expect(page.locator('#ggDetailTitle'), 'a new list arrived with the dialog open: it stays open').toHaveText('News watch');
+  expect(await page.locator('#ggDetailBody .gg-dli--event .gg-dhead').evaluateAll(hs => hs.map(h => [h.tagName, h.getAttribute('href'), h.getAttribute('target'), h.getAttribute('rel')])))
+    .toEqual([['A', 'https://example.com/story?a=1', '_blank', 'noopener noreferrer'], ['SPAN', null, null, null], ['SPAN', null, null, null], ['SPAN', null, null, null]]);
+  expect(await page.evaluate(() => [document.querySelectorAll('#ggDetailBody img').length, document.querySelector('#ggDetailBody a.gg-dhead').textContent])).toEqual([0, '<img src=x onerror=alert(1)> Strikes']);
+  await page.keyboard.press('Escape');
+  await expect(back).toBeHidden();
+  /* the tile opens the same list */
+  await newsTile.locator('button.gg-open').click();
+  await expect(page.locator('#ggDetailTitle')).toHaveText('News watch');
+  await page.locator('#ggDetailClose').click();
+  await expect(back).toBeHidden();
+  /* a new list also redraws every OTHER dial: a list of another gauge that is open stays open and still returns the focus to its (new) button */
+  await page.locator('#gaugesPanel .gg-tile[data-k="vix"] button.gg-open').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#ggDetailTitle')).toHaveText('VIX');
+  await page.evaluate(() => ggTakeWatch({ ok: true, watch: ggWatchGood }));
+  await expect(page.locator('#ggDetailTitle'), 'the VIX list is still the one open').toHaveText('VIX');
+  await page.keyboard.press('Escape');
+  await expect(back).toBeHidden();
+  expect(await page.evaluate(() => { const e = document.activeElement; return [e.dataset.open, e.isConnected, e === document.querySelector('#gaugesPanel .gg-tile[data-k="vix"] .gg-open')]; }), 'the focus returns to the VIX dial drawn by the update').toEqual(['vix', true, true]);
+  /* scheduled events only: halfway, and the line says Events ahead; nothing listed: Quiet, straight up, no line */
+  await page.evaluate(() => { ggWatchGood.alerts = ggWatchGood.alerts.filter(a => !a.threat); renderGauges(); });
+  expect(await tileOf()).toEqual([N.why[1], '3', 'events ahead', 'World 0 · US 2 · Sector 1', 'ok', '1', '-50', 1, 1]);
+  expect(await alertBar.evaluate(b => [b.hidden, b.dataset.level, b.querySelector('.gg-w').textContent, b.querySelector('.gg-alert-more').textContent])).toEqual([false, '1', 'Events ahead', 'see the list']);
+  await page.evaluate(() => { ggWatchGood.alerts = []; renderGauges(); });
+  expect(await tileOf()).toEqual([N.why[0], '0', 'quiet', 'World 0 · US 0 · Sector 0', 'ok', '0', '0', 1, 1]);
+  await expect(alertBar).toBeHidden();
+  /* an old list never reads as today's: past two hours it loses its needle and its line, and keeps its list */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now() - 3 * 3600000); renderGauges(); });
+  expect(await tileOf().then(t => t.slice(1))).toEqual(['4', 'stale', 'World 1 · US 2 · Sector 1', 'stale', '', '', 0, 1]);
+  await expect(newsTile.locator('.gg-why')).toHaveText('Last read 3 h ago: too old to count.');
+  await expect(alertBar).toBeHidden();
+  /* the server's other answers: a reading that failed keeps the last list and says why in it; the function before the
+     watch (no `watch` in its answer) and a failed call leave a dash and the reason, never a made-up reading */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggTakeWatch({ ok: true, watch: { state: 'limit', at: new Date().toISOString() } }); });
+  expect(await tileOf().then(t => [t[1], t[2], t[4]])).toEqual(['4', 'threat', 'ok']);
+  await newsTile.locator('button.gg-open').click();
+  await expect(page.locator('#ggDetailBody .gg-dsec').nth(2)).toContainText(N.fail.limit + ' The list below is the last one read, at ');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { ggWatchGood = null; ggTakeWatch({ ok: true, groups: [] }); });
+  expect(await tileOf()).toEqual([N.fail.old, '—', 'no reading', 'world, US and sectors', 'old', '', '', 0, 1]);
+  await page.evaluate(() => ggTakeWatch(null));
+  expect(await tileOf().then(t => [t[0], t[1], t[4]])).toEqual(['The last reading of the news failed.', '—', 'error']);
+  /* not connected (the live page until the owner's deploy): named, no needle, no line, and it opens nothing */
+  await page.evaluate(() => { ggWatchGood = null; ggWatchFail = null; renderGauges(); });
+  expect(await tileOf()).toEqual([N.off, 'off', 'not counted', 'no feed yet', 'off', '', '', 0, 0]);
+  await expect(alertBar).toBeHidden();
   await newsTile.click();
   await expect(back).toBeHidden();
+  /* through all of it the gauges' own needle never moved, and the demo asked the server for nothing */
+  expect(await page.evaluate(() => ggData.big)).toBe(N.big);
+  const asked = [];
+  page.on('request', q => { if (/desk-news/.test(q.url())) asked.push(q.url()); });
+  await page.evaluate(() => { ggStartWatch(); return ggLoadWatch(); });
+  expect([N.live, asked.length], 'the watch\'s switch is off until the deploy is approved: the page never asks').toEqual([false, 0]);
+
+  /* 11. With the switch on (config.js rewritten: the page as it will be after the deploy) the page asks once at the
+     start, and each answer sets ONE timer for the next request, counted from the reading's own time. A fixed half-hour
+     timer would land seconds before the server's kept reading runs out, so the list would be an hour old before it
+     is replaced. The server is a stand-in here and the timer is caught, never waited for. */
+  const on = await page.context().newPage();
+  let shut = false;
+  on.on('pageerror', e => errs.push(String(e)));
+  await on.route(/\/scripts\/config\.js/, async r => {
+    try {
+      const res = await r.fetch(), shipped = await res.text();
+      expect(shipped, 'the watch\'s switch is in config.js, off as shipped').toContain('const DESK_WATCH_LIVE = false;');
+      await r.fulfill({ response: res, body: shipped.replace('const DESK_WATCH_LIVE = false;', 'const DESK_WATCH_LIVE = true;') });
+    } catch (e) { if (!shut) throw e; }
+  });
+  await gotoDemo(on, '#ggBig svg', 20000);
+  const paced = await on.evaluate(async () => {
+    const waits = [], calls = [], real = window.setTimeout;
+    window.setTimeout = (fn, ms, ...rest) => (fn === ggLoadWatch ? (waits.push(ms), 0) : real(fn, ms, ...rest));
+    const at = new Date(Date.now() - 20 * 60000).toISOString();   /* a reading the server made 20 minutes ago */
+    window.deskFeed = async (name, params) => { calls.push(name + ':' + (params && params.action)); return { ok: true, watch: { ...layersDemoWatch(Date.now()), at } }; };
+    ggWatchGood = null;
+    ggStartWatch(); ggStartWatch();
+    await new Promise(r => real(r, 60));
+    ggStartWatch();   /* every new close starts the panel again: the watch is started once */
+    await new Promise(r => real(r, 60));
+    const first = { calls: calls.length, waits: waits.slice(), state: document.querySelector('#gaugesPanel .gg-tile[data-k="news"]').dataset.state };
+    await ggLoadWatch();   /* the timer fires; the stand-in still holds the same reading */
+    window.setTimeout = real;
+    return { live: DESK_WATCH_LIVE, first, calls, waits };
+  });
+  expect([paced.live, paced.first.calls, paced.first.waits.length, paced.first.state], 'one request at the start, one timer, and the list is on the tile').toEqual([true, 1, 1, 'ok']);
+  expect(paced.first.waits[0], 'the next request waits for THAT reading\'s 30 minutes plus a minute: 11 minutes, not 30').toBeGreaterThan(11 * 60000 - 5000);
+  expect(paced.first.waits[0]).toBeLessThanOrEqual(11 * 60000);
+  expect([paced.calls, paced.waits.length, paced.waits[1]], 'the same reading again (the clocks disagree): the full span, one timer still').toEqual([['desk-news:watch', 'desk-news:watch'], 2, 31 * 60000]);
+  shut = true;
+  await on.close();
   expect(errs, 'no page errors').toEqual([]);
 });
