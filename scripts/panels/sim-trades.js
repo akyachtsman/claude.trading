@@ -792,9 +792,11 @@ function wireSim() {
   if (tabs) tabs.addEventListener('click', ev => {
     const b = ev.target.closest('[data-tab]'), k = ev.target.closest('[data-kind]'), flip = ev.target.closest('[data-flip]');
     if (b) { simTab = b.dataset.tab; renderSim(); }
-    /* a side's own name picks that side; the track between them throws the switch over */
+    /* a side's own name picks that side; the track between them throws the switch over. A press on the name of the side
+       the switch already stands on by itself is his pick too, and is kept (Codex P2, PR #446): the list must not move
+       off it when the positions come or go. */
     const to = k && SIM_KINDS.includes(k.dataset.kind) ? k.dataset.kind : flip ? (simKind === 'real' ? 'sim' : 'real') : null;
-    if (to && to !== simKind) {
+    if (to && to !== simKindPick) {
       simKindPick = to;
       try { localStorage.setItem(SIM_KIND_KEY, to); } catch (_) { /* kept for this page only */ }
       renderSim();

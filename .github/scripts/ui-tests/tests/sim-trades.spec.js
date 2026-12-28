@@ -789,6 +789,13 @@ test('S89: one switch shows the real positions or the simulated trades, each mar
   await expect(page.locator('#simList .sim-row')).toHaveCount(demo.sim);
   await page.evaluate((p) => { DESK.data.accounts = [{ key: '1', label: 'Account one', nav: 200000, positions: p }]; renderSim(); }, S89_POS);
   await expect(sw, 'no pick and a real position: the real side').toHaveAttribute('data-on', 'real');
+  // a press on the name of the side it already stands on is his pick too: kept, and held when the positions go (Codex P2)
+  await kind('real').click();
+  expect(await page.evaluate(() => localStorage.getItem('sim_kind_v1')), 'the side shown by default, once pressed, is stored').toBe('real');
+  await page.evaluate(() => { DESK.data.accounts = [{ key: '1', label: 'Account one', nav: 200000, positions: [] }]; renderSim(); });
+  await expect(sw, 'his pick holds with no position').toHaveAttribute('data-on', 'real');
+  await expect(page.locator('#simList .sim-empty')).toHaveText('No open positions at IBKR: the accounts hold no stock, fund or option.');
+  await page.evaluate((p) => { DESK.data.accounts = [{ key: '1', label: 'Account one', nav: 200000, positions: p }]; renderSim(); }, S89_POS);
   await sw.locator('.sim-swt').click();
   await expect(sw).toHaveAttribute('data-on', 'sim');
   await expect(page.locator('#simTabs [data-kind][aria-pressed="true"]')).toHaveCount(1);
