@@ -581,10 +581,10 @@
           <button type="button" class="ly-btn" data-tab="open" aria-pressed="true">Open</button>
           <button type="button" class="ly-btn" data-tab="closed" aria-pressed="false">Closed</button>
         </div>
-        <div role="group" aria-label="Real money or simulated">
-          <button type="button" class="ly-btn" data-kind="all" aria-pressed="true" title="Real money and simulated together">All</button>
-          <button type="button" class="ly-btn" data-kind="real" aria-pressed="false" title="Real money: the positions read from IBKR">Real</button>
-          <button type="button" class="ly-btn" data-kind="sim" aria-pressed="false" title="Simulated trades: no money behind them">Sim</button>
+        <div class="sim-switch" role="group" aria-label="Real money or simulated" data-on="sim">
+          <button type="button" class="sim-swb" data-kind="real" aria-pressed="false" title="Real money: the positions read from IBKR">Real <span class="sim-swn" hidden></span></button>
+          <span class="sim-swt" data-flip aria-hidden="true"></span>
+          <button type="button" class="sim-swb" data-kind="sim" aria-pressed="true" title="Simulated trades: no money behind them">Sim <span class="sim-swn" hidden></span></button>
         </div>
       </div>
       <div class="sim-list" id="simList" tabindex="-1"></div>
