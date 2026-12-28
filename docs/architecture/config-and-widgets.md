@@ -33,6 +33,11 @@
   from Pages, cached up to an hour); no deploy. `desk-news`'s built-in `DEFAULT_FEED_CONFIG` still names the old address; it applies only
   when the roster cannot be read at all, and fixing it needs a `desk-news` deploy (owner approval). If CNBC ever refuses the search host
   to Supabase too, the panel is back to its two other sources, with no error: check a live `desk-news` reply for `src: "CNBC"` rows.
+  **That happened: found 2026-12-28** (a live reply carried no CNBC row, and the news watch's five `search.cnbc.com` feeds gave nothing).
+  The roster's four CNBC entries are now Google News searches of the site (`site:cnbc.com`, the endpoint the topic box uses, which
+  answers the server): top, finance, investing, earnings. Their `src` is `Google News`, and `parseFeed` gives each row its publisher's
+  name from the title, so the rows still read `CNBC`. A search returns its rows by relevance, not by time, and the first 15 are taken:
+  the newest CNBC story is not guaranteed to be among them. The share and the item ids below describe the roster as it was until then.
   **Majority CNBC (owner 2026-10-11: "Can we do majority CNBC?")**: the roster carries FOUR CNBC sections (Top News `100003114`, Finance
   `10000664`, Investing `15839069`, Earnings `15839135`, each probed 200 with 30 items, all labelled `CNBC`) and `maxItems` is 30. The panel is
   newest-first across every feed (each feed contributes the first 15 items in ITS OWN order, titles deduped, `dedupeRank`), so CNBC's share is

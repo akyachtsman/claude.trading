@@ -31,13 +31,20 @@
     "feed answered the server nothing (the built-in list's five, and the",
     "four in general above), while Google News searches and MarketWatch",
     "answered. So the watch reads searches by subject, CNBC by way of a",
-    "Google News search of its site, and Dow Jones's own feeds."
+    "Google News search of its site, and Dow Jones's own feeds.",
+    "general, the same day: its four CNBC feeds were replaced by four",
+    "Google News searches of cnbc.com (top, finance, investing, earnings),",
+    "so the News panel has CNBC again. A row from a Google News source",
+    "carries its publisher's name (CNBC), not Google's. The old addresses",
+    "were search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01",
+    "with id 100003114, 10000664, 15839069 and 15839135, should they answer",
+    "again."
   ],
   "general": [
-    { "src": "CNBC", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114" },
-    { "src": "CNBC", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664" },
-    { "src": "CNBC", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069" },
-    { "src": "CNBC", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839135" },
+    { "src": "Google News", "url": "https://news.google.com/rss/search?q=site%3Acnbc.com%20when%3A1d&hl=en-US&gl=US&ceid=US:en" },
+    { "src": "Google News", "url": "https://news.google.com/rss/search?q=site%3Acnbc.com%20finance%20OR%20banks%20OR%20economy%20when%3A1d&hl=en-US&gl=US&ceid=US:en" },
+    { "src": "Google News", "url": "https://news.google.com/rss/search?q=site%3Acnbc.com%20investing%20OR%20stocks%20OR%20markets%20when%3A1d&hl=en-US&gl=US&ceid=US:en" },
+    { "src": "Google News", "url": "https://news.google.com/rss/search?q=site%3Acnbc.com%20earnings%20when%3A2d&hl=en-US&gl=US&ceid=US:en" },
     { "src": "MarketWatch", "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories" },
     { "src": "FRED", "url": "https://fredblog.stlouisfed.org/feed/" },
     { "src": "St. Louis Fed", "url": "https://www.stlouisfed.org/rss/page%20resources/publications/blog-entries" }
