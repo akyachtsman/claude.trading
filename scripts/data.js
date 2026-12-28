@@ -74,6 +74,11 @@ function tradingDayOnOrBefore(cal) {
   return d;
 }
 function lastTradingDay(from) { return tradingDayOnOrBefore(ptCalendarDay(from)); }
+/* The session before an ISO calendar day ('2026-12-28' -> '2026-12-24': a holiday and a weekend lie between). */
+function prevSessionDay(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  return m ? isoDate(tradingDayOnOrBefore(new Date(+m[1], +m[2] - 1, +m[3] - 1))) : null;
+}
 function tradingDayLabels(n, endDate) {
   const out = []; const d = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate());
   while (out.length < n) {
@@ -1496,12 +1501,23 @@ function liveLampFor(generatedAt, dataAsOf, priceBound, quoteAt, extAt) {
      Absent (Stooq/FRED, which carry no quote clock) the fetch clock stands in,
      exactly as before. */
   const shownAt = quoteAt || generatedAt;
-  const closeIso = marketCloseInstant(dataAsOf);
+  let closeDay = dataAsOf, closeIso = marketCloseInstant(dataAsOf);
   const stale = {
     cls: 'lamp--stale', text: 'STALE', stamp: fmtUpdated(shownAt, dataAsOf, 'age') + ' — refresh overdue',
     atIso: shownAt, asOf: dataAsOf, tail: 'age', stampSuffix: ' — refresh overdue',
   };
   if (priceBound && !marketSessionOpen()) {
+    /* BEFORE THE OPEN the feed's date can already be today's, and today's close has not happened. desk-market's
+       as-of is the newest core tile's date, and the VIX prints from 3:15 ET: seen live 2026-12-28 08:44Z, as-of
+       Dec 28 over an oldest core quote of the Dec 24 close, which the test below measured against a close still
+       twelve hours ahead and called STALE (S14 red on all four browsers, a healthy feed; the run an hour earlier,
+       before the VIX's first print, was green). A close in the future is no close to measure a snapshot against:
+       the one that counts is the last session's, which is also the number on screen. Once today's session has
+       shut, its own close is in the past and counts again, so nothing below changes after the bell. */
+    if (closeIso && new Date(closeIso).getTime() > Date.now()) {
+      const prev = prevSessionDay(dataAsOf);
+      if (prev) { closeDay = prev; closeIso = marketCloseInstant(prev); }
+    }
     /* EOD is a CLAIM — "this number is the closing print" — and the stamp then
        names the 4pm instant rather than the fetch clock. That claim is only
        true if the snapshot was actually taken at or after the bell. A snapshot
@@ -1544,14 +1560,14 @@ function liveLampFor(generatedAt, dataAsOf, priceBound, quoteAt, extAt) {
     if (Number.isFinite(extMs) && Number.isFinite(closeMs) &&
         extMs > closeMs && extMs - closeMs <= POST_WINDOW_MS) {
       return {
-        cls: 'lamp--eod', text: 'EOD', stamp: fmtUpdated(extAt, dataAsOf, '') + ' — after hrs',
-        atIso: extAt, asOf: dataAsOf, tail: '', stampSuffix: ' — after hrs',
+        cls: 'lamp--eod', text: 'EOD', stamp: fmtUpdated(extAt, closeDay, '') + ' — after hrs',
+        atIso: extAt, asOf: closeDay, tail: '', stampSuffix: ' — after hrs',
       };
     }
     const atIso = closeIso || generatedAt;
     return {
-      cls: 'lamp--eod', text: 'EOD', stamp: fmtUpdated(atIso, dataAsOf, 'close'),
-      atIso, asOf: dataAsOf, tail: 'close',
+      cls: 'lamp--eod', text: 'EOD', stamp: fmtUpdated(atIso, closeDay, 'close'),
+      atIso, asOf: closeDay, tail: 'close',
     };
   }
   const ageMs = Date.now() - new Date(generatedAt).getTime();
