@@ -19,10 +19,13 @@ let simPeriod = (() => { try { const v = localStorage.getItem(SIM_PERIOD_KEY); r
 const simPeriodLabel = (k) => (SIM_PERIODS.find(([x]) => x === k) || [k, k])[1];
 let simTab = 'open', simLoaded = false, simLoading = null, simErr = '', simDemoId = 0, simTimer = 0, simDueAt = 0, simWired = false;
 let simFor = '';                    /* the mode simTrades was read for: demo trades never stay in memory once the page runs live */
-/* which rows the list shows (owner 2026-12-25: real trades and simulated trades in the one panel): both, the real
-   money alone or the simulation alone; a per-viewer convenience like the period, kept in this browser */
-const SIM_KIND_KEY = 'sim_kind_v1', SIM_KINDS = Object.freeze(['all', 'real', 'sim']);
-let simKind = (() => { try { const v = localStorage.getItem(SIM_KIND_KEY); return SIM_KINDS.includes(v) ? v : 'all'; } catch (_) { return 'all'; } })();
+/* which rows the list shows: ONE switch (owner 2026-12-28: "a toggle where if I switch it to the left, it'll be real
+   trades, and if I switch to the right, it will be simulated"), left the real money, right the simulation. His pick is
+   kept in this browser like the period; until he has made one the switch stands on the real side when IBKR's import
+   carries a position and on the simulated side when it carries none (an older stored "all" counts as no pick). */
+const SIM_KIND_KEY = 'sim_kind_v1', SIM_KINDS = Object.freeze(['real', 'sim']);
+let simKindPick = (() => { try { const v = localStorage.getItem(SIM_KIND_KEY); return SIM_KINDS.includes(v) ? v : null; } catch (_) { return null; } })();
+let simKind = 'sim';   /* the side shown, settled at each paint (renderSim) */
 const SIM_POLL_OPEN_MS = 60_000, SIM_POLL_SHUT_MS = 15 * 60_000;
 
 const simOn = () => DESK.mode === 'demo' || (DESK_SIM_LIVE && DESK.authed);
@@ -323,14 +326,36 @@ function simAlertLine(tag, cls, l) {
   return ln;
 }
 const SIM_ALERT_COUNT = Object.freeze([['stop', 'at an exit'], ['over', 'over size'], ['near', 'near an exit'], ['target', 'at target'], ['outside', 'outside the rules']]);
+/* The worst the real money stands at: a limit passed or a position at its exit, something near one, or all inside. */
+const simRealWorst = real => (!real.checked.length ? 'holds'
+  : real.account.lines.some(l => l.state === 'over') || real.account.counts.stop > 0 ? 'stop' : real.account.counts.over + real.account.counts.near > 0 ? 'near' : 'holds');
+/* The switch: which side is on, how many rows each side holds on this tab, and, on the real side's count, whether a
+   real position needs him, so the simulated side never hides that (a worded title says it too, never colour alone). */
+function simSwitchPaint(tabs, real, simCount) {
+  const sw = tabs.querySelector('.sim-switch');
+  if (!sw) return;
+  sw.dataset.on = simKind;
+  sw.querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === simKind)));
+  const read = simAccounts().length > 0, worst = simRealWorst(real);
+  const n = { real: simTab === 'open' && read ? real.checked.length : null, sim: simCount };
+  for (const k of SIM_KINDS) {
+    const b = sw.querySelector('[data-kind="' + k + '"]'), c = b && b.querySelector('.sim-swn');
+    if (!c) continue;
+    c.textContent = n[k] == null ? '' : String(n[k]);
+    c.hidden = n[k] == null;
+    if (k !== 'real') continue;
+    const loud = n.real > 0 && worst !== 'holds';
+    if (loud) c.dataset.state = worst; else delete c.dataset.state;
+    b.title = 'Real money: the positions read from IBKR' + (loud ? (worst === 'stop' ? ': one is at an exit or a limit is passed' : ': one is near an exit or over size') : '');
+  }
+}
 /* The account against its limits, above the list: one line a limit, loud where one is passed. */
 function simAlertsPaint(box, real) {
   box.textContent = '';
-  const show = simKind !== 'sim' && real.checked.length > 0;
+  const show = simKind === 'real' && real.checked.length > 0;
   box.hidden = !show;
   if (!show) return;
-  const worst = real.account.lines.some(l => l.state === 'over') || real.account.counts.stop > 0 ? 'stop' : real.account.counts.over + real.account.counts.near > 0 ? 'near' : 'holds';
-  box.dataset.alert = worst;
+  box.dataset.alert = simRealWorst(real);
   const asOf = DESK.mode === 'demo' ? '' : real.accounts.map(a => a.asOf).filter(Boolean).sort().pop() || '';
   const head = el('p', 'sim-alh', 'Real money against your limits');
   const old = real.checked.filter(c => simPosStale(c)).length, fresh = real.checked.some(c => c.now.live && !simPosStale(c));
@@ -341,6 +366,14 @@ function simAlertsPaint(box, real) {
   const n = SIM_ALERT_COUNT.filter(([k]) => real.account.counts[k] > 0).map(([k, w]) => real.account.counts[k] + ' ' + w);
   box.appendChild(simAlertLine('p', 'sim-al', { k: 'tally', state: real.account.counts.stop ? 'stop' : real.account.counts.over ? 'over' : real.account.counts.near ? 'near' : 'holds',
     text: n.length ? 'Positions: ' + n.join(' · ') : 'Positions: every one inside its limits' }));
+}
+/* Why the real side lists nothing: a closed trade is not in the import; the accounts were read and hold no position
+   (said with the import's date, so "nothing here" is a reading and not a blank); or the accounts were not read. */
+function simRealEmpty(real) {
+  if (simTab !== 'open') return 'IBKR\'s import carries open positions only: a closed real trade is not listed.';
+  if (!real.accounts.length) return 'No IBKR positions read. They come with the accounts once the desk is unlocked.';
+  const asOf = DESK.mode === 'demo' ? '' : real.accounts.map(a => a.asOf).filter(Boolean).sort().pop() || '';
+  return 'No open positions at IBKR' + (asOf ? ' in the import of ' + fmtShortDate(asOf) : '') + ': the accounts hold no stock, fund or option.';
 }
 /* One real position: what it is worth now, what it has made, and where it stands against its limits. Not a button:
    it opens nothing, the whole reading is on the row. */
@@ -426,25 +459,20 @@ function renderSim() {
   sum.append(totName, totD, totP);
   /* the list */
   tabs.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === simTab)));
-  tabs.querySelectorAll('[data-kind]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === simKind)));
   const real = simRealState();
+  simKind = simKindPick || (real.checked.length ? 'real' : 'sim');
+  const all = simTrades.filter(t => (simTab === 'open' ? !t.closedAt : !!t.closedAt))
+    .sort((a, b) => (simTab === 'open' ? (a.openedAt < b.openedAt ? 1 : -1) : (a.closedAt < b.closedAt ? 1 : -1)));
+  simSwitchPaint(tabs, real, simLoaded || DESK.mode === 'demo' ? all.length : null);
   if (alerts) simAlertsPaint(alerts, real);
   const keep = list.scrollTop;
   list.textContent = '';
-  const rows = simKind === 'real' ? [] : simTrades.filter(t => (simTab === 'open' ? !t.closedAt : !!t.closedAt))
-    .sort((a, b) => (simTab === 'open' ? (a.openedAt < b.openedAt ? 1 : -1) : (a.closedAt < b.closedAt ? 1 : -1)));
-  /* the real positions: open ones only (IBKR's import carries no closed trade), the ones to act on first */
-  const pos = simKind === 'sim' || simTab !== 'open' ? [] : real.checked;
-  const both = simKind === 'all' && pos.length > 0;
-  if (pos.length) {
-    if (both) list.appendChild(el('h3', 'sim-sec', 'Real money · IBKR · ' + pos.length));
-    for (const c of pos) list.appendChild(simPosRow(c));
-  } else if (simKind === 'real') {
-    list.appendChild(el('p', 'sim-empty', simTab !== 'open' ? 'IBKR\'s import carries open positions only: a closed real trade is not listed.'
-      : 'No IBKR positions read. They come with the accounts once the desk is unlocked.'));
-  }
+  const rows = simKind === 'real' ? [] : all;
+  /* the real positions: open ones only (IBKR's import carries no closed trade) */
+  const pos = simKind === 'real' && simTab === 'open' ? real.checked : [];
+  if (pos.length) for (const c of pos) list.appendChild(simPosRow(c));
+  else if (simKind === 'real') list.appendChild(el('p', 'sim-empty', simRealEmpty(real)));
   if (simKind !== 'real') {
-    if (both) list.appendChild(el('h3', 'sim-sec', 'Simulated · ' + rows.length));
     if (!simLoaded && DESK.mode !== 'demo') list.appendChild(el('p', 'sim-empty', simErr || 'Loading the trades…'));
     else if (!rows.length) list.appendChild(el('p', 'sim-empty', simTab === 'open' ? 'No open trades. Press + Trade, or "Simulate trade" in a stock\'s write-up on the Strategies Chart.' : 'No closed trades yet.'));
     for (const t of rows) list.appendChild(simRow(t, nums.get(t.id)));
@@ -762,11 +790,13 @@ function wireSim() {
   if (add) add.addEventListener('click', () => openSimTrade(null, add));
   const tabs = document.getElementById('simTabs');
   if (tabs) tabs.addEventListener('click', ev => {
-    const b = ev.target.closest('[data-tab]'), k = ev.target.closest('[data-kind]');
+    const b = ev.target.closest('[data-tab]'), k = ev.target.closest('[data-kind]'), flip = ev.target.closest('[data-flip]');
     if (b) { simTab = b.dataset.tab; renderSim(); }
-    if (k && SIM_KINDS.includes(k.dataset.kind) && k.dataset.kind !== simKind) {
-      simKind = k.dataset.kind;
-      try { localStorage.setItem(SIM_KIND_KEY, simKind); } catch (_) { /* kept for this page only */ }
+    /* a side's own name picks that side; the track between them throws the switch over */
+    const to = k && SIM_KINDS.includes(k.dataset.kind) ? k.dataset.kind : flip ? (simKind === 'real' ? 'sim' : 'real') : null;
+    if (to && to !== simKind) {
+      simKindPick = to;
+      try { localStorage.setItem(SIM_KIND_KEY, to); } catch (_) { /* kept for this page only */ }
       renderSim();
     }
   });

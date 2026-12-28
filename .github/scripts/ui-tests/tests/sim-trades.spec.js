@@ -18,6 +18,8 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
   test.setTimeout(150_000);
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
+  // this scenario is the simulated side's: the switch stands there, as after the owner's own pick (S89 covers the switch)
+  await page.addInitScript(() => { try { localStorage.setItem('sim_kind_v1', 'sim'); } catch {} });
   await gotoDemo(page, '#simList .sim-row', 20000);
   const wide = (page.viewportSize() || { width: 0 }).width >= 1120;
   const box = id => page.locator(id).boundingBox();
@@ -665,22 +667,32 @@ const S89_POS = [
   { sym: 'ZZQD  270115P00050000', qty: 1, mkt: 300, dayPct: 0, unrl: 20 },           // a put
   { sym: 'ZZQE', qty: 10, mkt: 1000, dayPct: 0.1, unrl: 100 },                       // inside everything
 ];
-test('S89: real positions sit beside the simulated trades, each marked REAL or SIM, boxed and flagged when past a limit, and re-read on the panel\'s poll', async ({ page, renderWitness }) => {
+test('S89: one switch shows the real positions or the simulated trades, each marked REAL or SIM; a real position is boxed and flagged when past a limit, and re-read on the panel\'s poll', async ({ page, renderWitness }) => {
   renderWitness();
   test.setTimeout(150_000);
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
-  await gotoDemo(page, '#simList .sim-row', 20000);
-  await expect(page.locator('#simTitle'), 'the panel holds both kinds now').toHaveText('Trades');
+  // a choice an older page stored ("all", the three buttons before the switch) is no pick of his
+  await page.addInitScript(() => { try { localStorage.setItem('sim_kind_v1', 'all'); } catch {} });
+  await gotoDemo(page, '#simList .sim-pos', 20000);
+  await expect(page.locator('#simTitle'), 'the panel holds both kinds').toHaveText('Trades');
 
-  // the demo's own accounts: every position listed once, REAL on each, SIM on each simulated trade
+  // ONE switch (owner 2026-12-28): Real on its left, Sim on its right, the knob on the side shown. With no pick of his
+  // it stands on the real side while the accounts hold a position; each side says how many rows it holds.
+  const sw = page.locator('#simTabs .sim-switch'), kind = k => sw.locator(`[data-kind="${k}"]`);
   const demo = await page.evaluate(() => ({ real: simRealRows(DESK.data.accounts).length, sim: simTrades.filter(t => !t.closedAt).length }));
   expect(demo.real, 'the demo accounts hold positions').toBeGreaterThan(3);
+  await expect(sw).toHaveAttribute('data-on', 'real');
+  await expect(sw.locator('button')).toHaveText(['Real ' + demo.real, 'Sim ' + demo.sim]);
+  await expect(kind('real')).toHaveAttribute('aria-pressed', 'true');
+  await expect(kind('sim')).toHaveAttribute('aria-pressed', 'false');
+  const knobX = () => sw.locator('.sim-swt').evaluate(e => new DOMMatrix(getComputedStyle(e, '::after').transform).m41);
+  expect(await knobX(), 'the knob is at the left for the real side').toBe(0);
+  expect(await sw.evaluate(e => { const [a, t, b] = [...e.children].map(c => c.getBoundingClientRect()); return a.right <= t.left + 1 && t.right <= b.left + 1; }), 'Real, the track, Sim, left to right').toBe(true);
+  // every demo position once, REAL on each; the simulated trades are the other side's
   await expect(page.locator('#simList .sim-pos')).toHaveCount(demo.real);
   await expect(page.locator('#simList .sim-pos .sim-kind')).toHaveText(Array(demo.real).fill('REAL'));
-  await expect(page.locator('#simList .sim-row')).toHaveCount(demo.sim);
-  await expect(page.locator('#simList .sim-row .sim-kind')).toHaveText(Array(demo.sim).fill('SIM'));
-  await expect(page.locator('#simList .sim-sec')).toHaveText(['Real money · IBKR · ' + demo.real, 'Simulated · ' + demo.sim]);
+  await expect(page.locator('#simList .sim-row')).toHaveCount(0);
   await expect(page.locator('#simSum .sim-rl'), 'the total says it is the simulation\'s').toHaveText(/^Sim · /);
   await expect(page.locator('#simAlerts')).toBeVisible();
   await expect(page.locator('#simAlerts .sim-alh')).toHaveText('Real money against your limits · demo accounts');
@@ -721,7 +733,7 @@ test('S89: real positions sit beside the simulated trades, each marked REAL or S
     expect(await pos(sym).locator('.sim-mv').evaluate(e => e.scrollWidth <= e.clientWidth + 1), sym + ': its value is whole').toBe(true);
   }
   expect(await page.locator('#simPanel').evaluate(e => e.scrollWidth <= e.clientWidth + 1), 'the panel does not scroll sideways').toBe(true);
-  expect(await page.locator('#simTabs').evaluate(e => [...e.querySelectorAll('button')].every(b => b.getBoundingClientRect().right <= e.getBoundingClientRect().right + 1)), 'the five buttons fit one row').toBe(true);
+  expect(await page.locator('#simTabs').evaluate(e => [...e.querySelectorAll('button')].every(b => b.getBoundingClientRect().right <= e.getBoundingClientRect().right + 1)), 'the tabs and the switch fit one row').toBe(true);
   // a real row opens nothing
   await pos('ZZQE').click();
   await expect(page.locator('#simDetailBackdrop')).toBeHidden();
@@ -739,23 +751,46 @@ test('S89: real positions sit beside the simulated trades, each marked REAL or S
   await expect(pos('ZZQF').first()).toContainText('4% of the account · Account one');
   await page.evaluate((p) => { DESK.data.accounts = [{ key: '1', label: 'Account one', nav: 200000, positions: p }]; renderSim(); }, S89_POS);
 
-  // one kind at a time; the choice is kept in this browser
-  const kind = k => page.locator(`#simTabs [data-kind="${k}"]`);
-  await kind('real').click();
-  await expect(kind('real')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#simList .sim-row')).toHaveCount(0);
+  // the switch: the right side is the simulation alone, and his pick is kept in this browser
+  expect(await page.evaluate(() => localStorage.getItem('sim_kind_v1')), 'nothing is stored before he picks').toBe('all');
+  await kind('sim').click();
+  await expect(sw).toHaveAttribute('data-on', 'sim');
+  await expect(kind('sim')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(knobX, 'the knob is at the right for the simulated side').toBe(14);
+  await expect(page.locator('#simList .sim-pos')).toHaveCount(0);
+  await expect(page.locator('#simList .sim-row')).toHaveCount(demo.sim);
+  await expect(page.locator('#simList .sim-row .sim-kind')).toHaveText(Array(demo.sim).fill('SIM'));
+  await expect(page.locator('#simAlerts'), 'the simulation alone: no real-money block').toBeHidden();
+  expect(await page.evaluate(() => localStorage.getItem('sim_kind_v1'))).toBe('sim');
+  // ... and the simulated side never hides that a real position needs him: the real side's count is flagged, in words too
+  await expect(kind('real').locator('.sim-swn')).toHaveText('8');
+  await expect(kind('real').locator('.sim-swn')).toHaveAttribute('data-state', 'stop');
+  await expect(kind('real')).toHaveAttribute('title', 'Real money: the positions read from IBKR: one is at an exit or a limit is passed');
+  expect(await kind('real').locator('.sim-swn').evaluate(e => getComputedStyle(e).backgroundColor)).toBe('rgb(255, 107, 107)');
+  // the track between the names throws the switch over, each way
+  await sw.locator('.sim-swt').click();
+  await expect(sw).toHaveAttribute('data-on', 'real');
   await expect(page.locator('#simList .sim-pos')).toHaveCount(8);
-  await expect(page.locator('#simList .sim-sec'), 'one kind needs no heading').toHaveCount(0);
+  await expect(page.locator('#simList .sim-row')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('sim_kind_v1'))).toBe('real');
   await page.locator('#simTabs [data-tab="closed"]').click();
   await expect(page.locator('#simList .sim-empty')).toHaveText('IBKR\'s import carries open positions only: a closed real trade is not listed.');
+  await expect(kind('real').locator('.sim-swn'), 'no count of real rows on the closed tab').toBeHidden();
   await page.locator('#simTabs [data-tab="open"]').click();
-  await kind('sim').click();
-  await expect(page.locator('#simList .sim-pos')).toHaveCount(0);
+  // made-up accounts read and holding no position: the real side says so rather than showing a blank, and with no
+  // pick the switch stands on the simulated side
+  await page.evaluate(() => { DESK.data.accounts = [{ key: '1', label: 'Account one', nav: 200000, positions: [] }]; renderSim(); });
+  await expect(page.locator('#simList .sim-empty')).toHaveText('No open positions at IBKR: the accounts hold no stock, fund or option.');
+  await expect(kind('real').locator('.sim-swn')).toHaveText('0');
+  await expect(kind('real').locator('.sim-swn')).not.toHaveAttribute('data-state');
+  await expect(page.locator('#simAlerts')).toBeHidden();
+  await page.evaluate(() => { localStorage.removeItem('sim_kind_v1'); simKindPick = null; renderSim(); });
+  await expect(sw, 'no pick and no real position: the simulated side').toHaveAttribute('data-on', 'sim');
   await expect(page.locator('#simList .sim-row')).toHaveCount(demo.sim);
-  await expect(page.locator('#simAlerts'), 'the simulation alone: no real-money block').toBeHidden();
-  await kind('all').click();
-  await expect(page.locator('#simList .sim-pos')).toHaveCount(8);
+  await page.evaluate((p) => { DESK.data.accounts = [{ key: '1', label: 'Account one', nav: 200000, positions: p }]; renderSim(); }, S89_POS);
+  await expect(sw, 'no pick and a real position: the real side').toHaveAttribute('data-on', 'real');
+  await sw.locator('.sim-swt').click();
+  await expect(sw).toHaveAttribute('data-on', 'sim');
   await expect(page.locator('#simTabs [data-kind][aria-pressed="true"]')).toHaveCount(1);
 
   // a simulated BUY of a stock is read against the same stop: 8% under its entry it is boxed and says so
@@ -774,7 +809,8 @@ test('S89: real positions sit beside the simulated trades, each marked REAL or S
   await page.locator('#simDetailClose').click();
   expect(errs, 'no page errors on the demo').toEqual([]);
 
-  // ── live: the real boot of an unlocked desk, every door stubbed in the browser ──
+  // ── live: the real boot of an unlocked desk, every door stubbed in the browser (no pick stored: the real side) ──
+  await page.evaluate(() => localStorage.removeItem('sim_kind_v1'));
   const live = await page.context().newPage();
   const lerrs = [];
   live.on('pageerror', e => lerrs.push(String(e)));
@@ -825,6 +861,20 @@ test('S89: real positions sit beside the simulated trades, each marked REAL or S
   await expect(lpos('ZZQB').locator('.sim-mv')).toHaveText('480.00');
   await expect(lpos('ZZQB')).toContainText('as imported');
   await expect(lpos('ZZQB')).toHaveAttribute('title', /No price could be read \(no price\): this is the value in IBKR's last import\./);
+  // the accounts read and holding no position: with no pick the simulated side shows, the
+  // real side counts 0, and switched to it says so with the import's date
+  const held = await live.evaluate(() => { const was = DESK.data.accounts; DESK.data.accounts = was.map(a => ({ ...a, positions: [] })); renderSim(); return was.length; });
+  expect(held).toBe(1);
+  const lsw = live.locator('#simTabs .sim-switch');
+  await expect(lsw).toHaveAttribute('data-on', 'sim');
+  await expect(lsw.locator('button')).toHaveText(['Real 0', 'Sim 0']);
+  await lsw.locator('[data-kind="real"]').click();
+  await expect(live.locator('#simList .sim-empty')).toHaveText('No open positions at IBKR in the import of Nov 13: the accounts hold no stock, fund or option.');
+  await expect(live.locator('#simAlerts')).toBeHidden();
+  // the accounts not read at all: no count, and the row says they come with the accounts
+  await live.evaluate(() => { DESK.data.accounts = []; renderSim(); });
+  await expect(lsw.locator('[data-kind="real"] .sim-swn')).toBeHidden();
+  await expect(live.locator('#simList .sim-empty')).toHaveText('No IBKR positions read. They come with the accounts once the desk is unlocked.');
   // locked: nothing of the real money stays on the page
   await live.evaluate(() => { DESK.authed = false; renderSim(); });
   await expect(live.locator('#simList .sim-pos')).toHaveCount(0);

@@ -1483,9 +1483,24 @@
   .sim-sum > .sim-rl { text-align: left; font-family: var(--font-sans); text-transform: uppercase; letter-spacing: .04em; font-size: var(--font-2xs); }
   .sim-sum > .sim-big { font-size: var(--font-base); font-weight: 600; }
   .sim-up { color: var(--sim-gain); } .sim-down { color: var(--sim-loss); }
-  .sim-tabs { display: flex; justify-content: space-between; gap: var(--space-2); }
+  .sim-tabs { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-2); }
   .sim-tabs .ly-btn { padding-left: 8px; padding-right: 8px; }
   .sim-tabs > div { display: flex; gap: var(--space-1); }
+  /* real money or simulated: ONE switch (owner 2026-12-28), the knob left for the real side and right for the
+     simulated one. Each side's name is a button; the track between them throws the switch over. */
+  .sim-tabs > .sim-switch { align-items: center; gap: 0; }
+  .sim-swb { min-height: 28px; padding: 4px 3px; border: 0; border-radius: var(--radius-md); background: none; color: var(--ly-ink-2); font: 500 var(--font-xs)/1.2 var(--font-sans); cursor: pointer; white-space: nowrap; }
+  .sim-swb[aria-pressed="true"] { color: var(--ly-accent); font-weight: 600; }
+  .sim-swb:hover { color: var(--ly-ink); }
+  .sim-swb:focus-visible { outline: 2px solid var(--ly-accent); outline-offset: 1px; }
+  .sim-swn { margin-left: 1px; padding: 0 3px; border-radius: var(--radius-sm); font: 600 var(--font-2xs)/1.5 var(--font-mono); color: inherit; }
+  .sim-swn[hidden] { display: none; }
+  .sim-swn[data-state] { background: var(--ly-warn-ink); color: var(--ly-canvas); }   /* a real position near an exit: a worded title says it too */
+  .sim-swn[data-state="stop"] { background: var(--sim-alert); }                       /* one at its exit, or a limit passed */
+  .sim-swt { position: relative; flex: none; align-self: stretch; width: 34px; min-height: 28px; cursor: pointer; }
+  .sim-swt::before { content: ""; position: absolute; left: 2px; right: 2px; top: 50%; height: 16px; margin-top: -8px; border: 1px solid var(--ly-ink-2); border-radius: 8px; background: var(--ly-panel-2); }
+  .sim-swt::after { content: ""; position: absolute; left: 5px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: var(--ly-accent); transition: transform .15s ease; }
+  .sim-switch[data-on="sim"] .sim-swt::after { transform: translateX(14px); }
   .sim-tabs[hidden] { display: none; }
   .sim-tabs .ly-btn[aria-pressed="true"], .sim-seg .ly-btn[aria-pressed="true"] { border-color: var(--ly-accent); color: var(--ly-accent); }
   .sim-list { flex: 1 1 0; min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--space-3)); padding: 0 var(--space-3) var(--space-3); border-top: 1px solid var(--ly-border); }
@@ -1503,7 +1518,6 @@
   .sim-pos .sim-r { text-align: right; }
   .sim-pos .sim-sym { font: 600 var(--font-sm)/1.2 var(--font-sans); }
   .sim-pos .sim-mv { font: 600 var(--font-xs)/1.2 var(--font-mono); align-self: end; }
-  .sim-sec { margin: 0; padding: var(--space-2) 2px 2px; font: 600 var(--font-2xs)/1.3 var(--font-sans); letter-spacing: .05em; text-transform: uppercase; color: var(--ly-ink-2); }
   /* real money or simulated, said in a word on every row: REAL filled, SIM outlined */
   .sim-kind { display: inline-block; margin-left: 6px; padding: 1px 4px; border: 1px solid var(--ly-ink-2); border-radius: var(--radius-sm); color: var(--ly-ink-2); font: 600 9px/1.2 var(--font-sans); letter-spacing: .05em; vertical-align: 2px; }
   .sim-kind--real { border-color: var(--ly-ink); background: var(--ly-ink); color: var(--ly-canvas); }
@@ -1569,7 +1583,7 @@
   @media (hover: none) and (pointer: coarse) {
     .sim-row { min-height: 48px; }
     .sim-field input, .sim-field select { min-height: 44px; font-size: 16px; }
-    .sim-tabs .ly-btn, .sim-seg .ly-btn, .sim-pick .ly-btn, .sim-add { min-height: 44px; }
+    .sim-tabs .ly-btn, .sim-seg .ly-btn, .sim-pick .ly-btn, .sim-add, .sim-swb, .sim-swt { min-height: 44px; }
   }
 
 /* ── The desk lock (owner 2026-11-15: "a small button, on or off, red or green") ─────────────────────────────────
