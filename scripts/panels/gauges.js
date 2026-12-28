@@ -320,7 +320,8 @@ function ggTakeWatch(out) {
   else ggWatchFail = !out ? 'error' : w && typeof w.state === 'string' ? w.state : 'old';   /* no `watch` in the answer: the function on the server predates it */
   if (!ggData) return;
   renderGauges();
-  if (ggOpen === 'news' && ggDetailFill('news')) ggDetailRebind();
+  /* every dial was drawn again, so whichever list is open gets its way back to the new button; the news list also shows the new events */
+  if (ggOpen && (ggOpen !== 'news' || ggDetailFill('news'))) ggDetailRebind();
 }
 /* Ask the server (live only, and only once the watch's switch is on). A hidden tab waits until it is looked at. */
 async function ggLoadWatch() {

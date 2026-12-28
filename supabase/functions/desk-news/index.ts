@@ -602,7 +602,7 @@ function addDays(day: string, n: number): string {
 }
 const isRealDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v;
 
-/* The headlines the model is shown: per feed the newest 15 of the last 48 hours, one row per title across all feeds,
+/* The headlines the model is shown: per feed the newest 15 of the last 48 hours (whatever order the feed sends them in), one row per title across all feeds,
    newest first, at most 120. An UNDATED row is left out (nothing can be called imminent on a headline of unknown age),
    and so is one dated more than an hour ahead of the clock. `feeds` says what each feed gave: a count, or null when
    the fetch failed. */
@@ -613,7 +613,10 @@ export function watchHeadlines(feeds: WatchFeed[], results: PromiseSettledResult
     const r = results[i];
     if (!r || r.status !== 'fulfilled') return { group: f.group, src: f.src, n: null };
     let n = 0;
-    for (const it of r.value) {
+    /* a feed may send oldest first or in no order: its rows are read newest first, so the 15 kept are its newest (undated rows last; they are left out below) */
+    const stamp = (x: Item) => { const t = x.at ? x.at.getTime() : NaN; return Number.isFinite(t) ? t : 0; };
+    const rows = [...r.value].sort((a, b) => stamp(b) - stamp(a));
+    for (const it of rows) {
       if (n >= WATCH_PER_FEED) break;
       const t = it.at ? it.at.getTime() : NaN;
       if (!(now - t <= WATCH_MAX_AGE_MS) || t - now > 3_600_000) continue;

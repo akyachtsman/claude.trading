@@ -675,6 +675,8 @@ const TESTS = [
     eq(r.feeds, [{ group: 'world', src: 'A', n: 8 }, { group: 'us', src: 'B', n: null }, { group: 'market', src: 'C', n: 1 }], 'a feed that failed says null, never 0');
     const big = run([Array.from({ length: 40 }, (_, i) => it('World ' + i, 1 + i / 100)), [], []]);
     eq([big.items.length, big.feeds[0].n, big.items[0].title, big.items[14].title], [15, 15, 'World 0', 'World 14'], 'a feed gives its first 15');
+    const old = run([[...Array.from({ length: 16 }, (_, i) => it('Old ' + i, 40 - i)), it('Undated breaking', null)].concat([it('Breaking: sanctions announced', 0.2)]), [], []]);
+    eq([old.feeds[0].n, old.items[0].title, old.items.some((x) => x.title === 'Old 0'), old.items.some((x) => x.title === 'Old 1'), old.items[14].title], [15, 'Breaking: sanctions announced', false, false, 'Old 2'], 'a feed sent oldest first still gives its NEWEST 15: the breaking headline at its end is in, its two oldest are out');
     const nine = Array.from({ length: 9 }, (_, f) => ({ group: 'market', src: 'F' + f, url: 'https://f.test/' + f }));
     const all = JSON.parse(JSON.stringify(api.watchHeadlines(nine, nine.map((_, f) => ({ status: 'fulfilled', value: Array.from({ length: 15 }, (_, i) => it(`Feed ${f} row ${i}`, 1 + (f * 15 + i) / 1000)) })), now)));
     eq([all.items.length, all.feeds.reduce((s, x) => s + x.n, 0), all.items[119].title], [120, 135, 'Feed 7 row 14'], '120 headlines at most reach the model, the newest');
@@ -1150,6 +1152,11 @@ const MUTANTS = [
   "watch: a repeated title is shown twice",
   "      if (!key || seen.has(key)) continue;\n      seen.add(key);\n      items.push({ title, at: it.at!,",
   "      if (!key) continue;\n      seen.add(key);\n      items.push({ title, at: it.at!,"
+ ],
+ [
+  "watch: a feed's first 15 are taken as sent, not its newest",
+  "    for (const it of rows) {\n",
+  "    for (const it of r.value) {\n"
  ],
  [
   "watch: a feed gives more than its 15",

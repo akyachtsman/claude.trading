@@ -409,6 +409,15 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(page.locator('#ggDetailTitle')).toHaveText('News watch');
   await page.locator('#ggDetailClose').click();
   await expect(back).toBeHidden();
+  /* a new list also redraws every OTHER dial: a list of another gauge that is open stays open and still returns the focus to its (new) button */
+  await page.locator('#gaugesPanel .gg-tile[data-k="vix"] button.gg-open').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#ggDetailTitle')).toHaveText('VIX');
+  await page.evaluate(() => ggTakeWatch({ ok: true, watch: ggWatchGood }));
+  await expect(page.locator('#ggDetailTitle'), 'the VIX list is still the one open').toHaveText('VIX');
+  await page.keyboard.press('Escape');
+  await expect(back).toBeHidden();
+  expect(await page.evaluate(() => { const e = document.activeElement; return [e.dataset.open, e.isConnected, e === document.querySelector('#gaugesPanel .gg-tile[data-k="vix"] .gg-open')]; }), 'the focus returns to the VIX dial drawn by the update').toEqual(['vix', true, true]);
   /* scheduled events only: halfway, and the line says Events ahead; nothing listed: Quiet, straight up, no line */
   await page.evaluate(() => { ggWatchGood.alerts = ggWatchGood.alerts.filter(a => !a.threat); renderGauges(); });
   expect(await tileOf()).toEqual([N.why[1], '3', 'events ahead', 'World 0 · US 2 · Sector 1', 'ok', '1', '-50', 1, 1]);
