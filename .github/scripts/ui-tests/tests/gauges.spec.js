@@ -481,6 +481,13 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.alerts = ggWatchGood.alerts.slice(0, 1).map(a => ({ ...a, what: 'Demo: strikes' })); renderGauges(); });
   const short = await lineOf();
   expect([short.scroll, short.anim, short.copies, short.lines], 'a reading that fits does not move').toEqual(['0', 'none', [[null, true, 1], ['true', false, 1]], 1]);
+  /* at the edge of fitting nothing is lost: a line a few pixels too narrow for the last event scrolls, and one just
+     wide enough holds it whole (the events start a little in from the line's left edge, and that counts) */
+  const edge = await alertBar.evaluate(b => { const v = b.querySelector('.gg-alert-view'), its = [...b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it')];
+    const text = its[its.length - 1].getBoundingClientRect().right - its[0].getBoundingClientRect().left, lead = its[0].getBoundingClientRect().left - v.getBoundingClientRect().left;
+    const at = px => { v.style.flex = 'none'; v.style.width = px + 'px'; ggAlertFit(); return [b.dataset.scroll, its[its.length - 1].getBoundingClientRect().right <= v.getBoundingClientRect().right + 0.5]; };
+    const out = { lead, short: at(Math.ceil(text) + lead - 3), enough: at(Math.ceil(text) + lead + 3) }; v.style.flex = ''; v.style.width = ''; ggAlertFit(); return out; });
+  expect([edge.lead > 0, edge.short, edge.enough], 'a still line never hides the end of an event').toEqual([true, ['1', false], ['0', true]]);
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); renderGauges(); });
   expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nothing is cut off with the alert line up').toEqual([true, 0, 0, 0]);
   /* the alert line opens the list: the plain parts, then World, United States and Sectors, then the sources */

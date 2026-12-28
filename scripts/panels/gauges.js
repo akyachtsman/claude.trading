@@ -234,8 +234,8 @@ function ggAlertRun(alerts, copy) {
 function ggAlertFit() {
   const bar = document.getElementById('ggAlert'), view = bar && bar.querySelector('.gg-alert-view'), track = view && view.firstElementChild, run = track && track.firstElementChild;
   if (!run) return;
-  const w = run.getBoundingClientRect().width, cs = getComputedStyle(run), gap = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
-  const on = w - gap > view.clientWidth + 1;
+  const w = run.getBoundingClientRect().width, tail = parseFloat(getComputedStyle(run).paddingRight) || 0;
+  const on = w - tail > view.clientWidth + 1;   /* the trailing gap may hang off the line; the leading one is where the first event starts, so it counts */
   bar.dataset.scroll = on ? '1' : '0';
   track.style.setProperty('--gg-tick-s', Math.max(8, w / GG_TICK_PX_S).toFixed(1) + 's');   /* one copy's width at the fixed speed: a longer list takes longer, never runs faster */
 }
