@@ -1709,7 +1709,27 @@
 .gg-alert-btn:hover .gg-alert-more { text-decoration: underline; }
 .gg-alert-btn:focus-visible { outline: 2px solid var(--gg-accent); outline-offset: -2px; }
 .gg-alert-list { display: flex; flex-wrap: wrap; gap: 2px var(--space-4); flex: 1 1 320px; min-width: 0; }
-.gg-alert-it { min-width: 0; overflow-wrap: anywhere; }
+/* the ticker: every event of the reading on one line, moving only when it does not fit (data-scroll, set by ggAlertFit) */
+.gg-alert[data-state="list"] .gg-alert-btn { flex-wrap: nowrap; }
+.gg-alert-btn > .gg-w { flex: none; }
+.gg-alert-view { flex: 1 1 0; min-width: 0; overflow: hidden; }
+.gg-alert-track { display: flex; width: max-content; }
+.gg-alert-run { display: flex; flex: none; gap: 0 var(--space-8); padding: 0 var(--space-6) 0 var(--space-2); white-space: nowrap; }   /* the two paddings add up to the gap, so the loop's seam looks like any other gap */
+.gg-alert-run[aria-hidden] { display: none; }
+.gg-alert[data-scroll="1"] .gg-alert-run[aria-hidden] { display: flex; }
+.gg-alert[data-scroll="1"] .gg-alert-view { -webkit-mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 28px), transparent); }
+.gg-alert[data-scroll="1"] .gg-alert-track { animation: gg-tick var(--gg-tick-s, 60s) linear 2s infinite; }
+.gg-alert-btn:focus-visible .gg-alert-track { animation-play-state: paused; }
+@media (hover: hover) { .gg-alert-btn:hover .gg-alert-track { animation-play-state: paused; } }   /* a real pointer only: on a touch screen :hover sticks after a tap and would leave the ticker stopped */
+@keyframes gg-tick { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {   /* no movement: the whole list wraps onto as many lines as it needs */
+  .gg-alert[data-state="list"] .gg-alert-btn { flex-wrap: wrap; }
+  .gg-alert-view { flex-basis: 320px; }
+  .gg-alert-track { width: auto; }
+  .gg-alert-run { flex: 1 1 auto; flex-wrap: wrap; gap: 2px var(--space-4); padding: 0; white-space: normal; }
+  .gg-alert-it { overflow-wrap: anywhere; }
+}
+.gg-alert-it { min-width: 0; }
 .gg-alert-list--say { color: var(--gg-ink-2); }
 .gg-alert-it b { margin-right: 2px; font-weight: 600; color: var(--gg-ink-2); }
 .gg-alert-it--threat b { color: var(--gg-short-ink); }

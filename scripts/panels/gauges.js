@@ -214,6 +214,31 @@ function ggNewsTile(w) {
 }
 /* The alert line across the top of the panel: whatever the news watch lists, dangers first, so it is read before any
    gauge ("so I can see anything before I pull the trigger on any trade"). One button; it opens the whole list. */
+/* The alert line is a ticker (the owner, 2026-12-28: "I'd like this to be turned into a scroll. Scroll slowly so I can
+   read all of the news. You don't have to say plus, whatever, at the right side."): EVERY event of the reading runs
+   across the line at one slow, constant speed, and loops; nothing is counted off at the right. It moves only when the
+   news does not fit on the line, holds still under the pointer or the keyboard's focus, and with reduced motion it
+   wraps instead. A click anywhere on the line opens the list with each event's headline and source. */
+const GG_TICK_PX_S = 40;        /* pixels a second: a headline takes about ten seconds to pass a point (code.TRADE's, not ruled) */
+let ggAlertSig = '', ggAlertWatch = null;
+function ggAlertRun(alerts, copy) {
+  const run = el('span', 'gg-alert-run');
+  if (copy) run.setAttribute('aria-hidden', 'true');   /* the second copy only closes the loop: readers and tests read the first */
+  for (const a of alerts) {
+    const it = el('span', 'gg-alert-it' + (a.threat ? ' gg-alert-it--threat' : ''));
+    it.append(el('b', '', a.whenWord), ' ' + a.what);
+    run.appendChild(it);
+  }
+  return run;
+}
+function ggAlertFit() {
+  const bar = document.getElementById('ggAlert'), view = bar && bar.querySelector('.gg-alert-view'), track = view && view.firstElementChild, run = track && track.firstElementChild;
+  if (!run) return;
+  const w = run.getBoundingClientRect().width, cs = getComputedStyle(run), gap = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+  const on = w - gap > view.clientWidth + 1;
+  bar.dataset.scroll = on ? '1' : '0';
+  track.style.setProperty('--gg-tick-s', Math.max(8, w / GG_TICK_PX_S).toFixed(1) + 's');   /* one copy's width at the fixed speed: a longer list takes longer, never runs faster */
+}
 function ggPaintAlert(w) {
   const bar = document.getElementById('ggAlert');
   if (!bar) return;
@@ -221,8 +246,9 @@ function ggPaintAlert(w) {
   bar.hidden = !show && !say;
   bar.dataset.level = show ? String(w.level) : '';
   bar.dataset.state = show ? 'list' : say ? say.kind : '';
+  if (!show) { ggAlertSig = ''; delete bar.dataset.scroll; if (ggAlertWatch) ggAlertWatch.disconnect(); }
   if (!show && !say) { bar.replaceChildren(); return; }
-  const btn = el('button', 'gg-alert-btn'), list = el('span', 'gg-alert-list'), top = w.alerts.slice(0, 3), more = w.alerts.length - top.length;
+  const btn = el('button', 'gg-alert-btn');
   btn.type = 'button'; btn.dataset.open = 'news';
   btn.setAttribute('aria-haspopup', 'dialog');
   if (say) {   /* no list to show: the line says why (reading now, failed, too old) and never goes blank, which would read as "no threats" */
@@ -230,14 +256,21 @@ function ggPaintAlert(w) {
     bar.replaceChildren(btn);
     return;
   }
-  btn.append(el('span', 'gg-w ' + (w.level === 2 ? 'gg-w--alarm' : 'gg-w--short'), w.level === 2 ? (w.threats === 1 ? 'Threat' : w.threats + ' threats') : 'Events ahead'));
-  for (const a of top) {
-    const it = el('span', 'gg-alert-it' + (a.threat ? ' gg-alert-it--threat' : ''));
-    it.append(el('b', '', a.whenWord), ' ' + a.what);
-    list.appendChild(it);
-  }
-  btn.append(list, el('span', 'gg-alert-more', (more > 0 ? '+' + more + ' more · ' : '') + 'see the list'));
+  /* the same events as on the line already: leave it running. A redraw of the panel must not send the ticker back to its start. */
+  const sig = JSON.stringify([w.level, w.threats, w.alerts.map(a => [a.whenWord, a.what, !!a.threat])]);
+  if (sig === ggAlertSig && bar.querySelector('.gg-alert-track')) { ggAlertFit(); return; }
+  ggAlertSig = sig;
+  const view = el('span', 'gg-alert-view'), track = el('span', 'gg-alert-track');
+  btn.title = 'Open the list: each event with its headline and source';
+  track.append(ggAlertRun(w.alerts, false), ggAlertRun(w.alerts, true));
+  view.appendChild(track);
+  btn.append(el('span', 'gg-w ' + (w.level === 2 ? 'gg-w--alarm' : 'gg-w--short'), w.level === 2 ? (w.threats === 1 ? 'Threat' : w.threats + ' threats') : 'Events ahead'), view);
   bar.replaceChildren(btn);
+  ggAlertFit();
+  if (typeof ResizeObserver === 'function') {   /* the window's width, or the font arriving, changes whether it fits */
+    if (!ggAlertWatch) ggAlertWatch = new ResizeObserver(ggAlertFit);
+    ggAlertWatch.disconnect(); ggAlertWatch.observe(view); ggAlertWatch.observe(track.firstElementChild);
+  }
 }
 function ggShadowTile() {
   const box = el('div', 'gg-tile gg-tile--shadow');
