@@ -1664,7 +1664,7 @@
    loss colours are P&L only", in this scope alone and never as the only sign (S and B on the dial, the side and the
    weight in words on every gauge, the number and the word under the big one). A gauge that weighs nothing has a grey
    arc. No overscroll-behavior (the page-wide ban, S42); nothing here scrolls. */
-.gg-scope {
+.gg-scope, .gg-dfig {   /* the gauges' own palette: the panel, and the large gauge inside a gauge's dialog */
   --gg-surface-1: #1B1D21; --gg-surface-2: #101114; --gg-surface-3: #0C0D0F;
   --gg-line: #2E3138; --gg-ink: #F1EEE8; --gg-ink-2: #A9AFB8; --gg-accent: #FF8A3D;
   --gg-cream: #F3E9CF; --gg-cream-2: #B9B09A;
@@ -1672,6 +1672,9 @@
   --gg-r1: #F5B5B5; --gg-r2: #EE6A6A; --gg-r3: #D92B2B;   /* short, light to deep */
   --gg-flat: #3A3D44;                                     /* neutral, and every shade of a gauge that weighs 0 */
   --gg-buy-bg: #143524; --gg-buy-ink: #7BE3A6; --gg-short-bg: #3B1717; --gg-short-ink: #FF9A9A; --gg-zero-bg: #23262B; --gg-zero-ink: #A9AFB8;
+  --gg-cap-bg: #3A2A12; --gg-cap-ink: #FFC27A;            /* the event alarm's label: it adds nothing and can only hold the needle */
+}
+.gg-scope {
   background: linear-gradient(180deg, var(--gg-surface-1), var(--gg-surface-2) 60%, var(--gg-surface-3));
   color: var(--gg-ink); border-color: var(--gg-line);
 }
@@ -1695,6 +1698,7 @@
 .gg-chip--buy, .gg-w--buy { background: var(--gg-buy-bg); color: var(--gg-buy-ink); }
 .gg-chip--short, .gg-w--short { background: var(--gg-short-bg); color: var(--gg-short-ink); }
 .gg-chip--flat, .gg-w--zero { background: var(--gg-zero-bg); color: var(--gg-zero-ink); }
+.gg-w--cap { background: var(--gg-cap-bg); color: var(--gg-cap-ink); }
 .gg-w--alarm { background: var(--gg-short-ink); color: var(--gg-face, #0e0f12); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }   /* the event alarm, on */
 .gg-held { margin-top: 4px; font: 600 var(--font-2xs)/1.4 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--gg-short-ink); text-align: center; }
 .gg-alarm b { color: var(--gg-short-ink); }
@@ -1706,6 +1710,7 @@
 .gg-alert-btn:focus-visible { outline: 2px solid var(--gg-accent); outline-offset: -2px; }
 .gg-alert-list { display: flex; flex-wrap: wrap; gap: 2px var(--space-4); flex: 1 1 320px; min-width: 0; }
 .gg-alert-it { min-width: 0; overflow-wrap: anywhere; }
+.gg-alert-list--say { color: var(--gg-ink-2); }
 .gg-alert-it b { margin-right: 2px; font-weight: 600; color: var(--gg-ink-2); }
 .gg-alert-it--threat b { color: var(--gg-short-ink); }
 .gg-alert-more { margin-left: auto; color: var(--gg-accent); white-space: nowrap; }
@@ -1719,7 +1724,7 @@
 /* why the needle leans, above its dial: two lines kept for it, so the dials of a row stand level */
 .gg-why { margin: 0 auto 3px; max-width: 27ch; min-height: 2.5em; font: 400 10.5px/1.25 var(--font-sans); color: var(--gg-ink-2); }
 .gg-tile[data-lean="buy"] .gg-why, .gg-tile[data-lean="short"] .gg-why { color: var(--gg-ink); }
-.gg-dial { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.gg-dial { display: grid; justify-items: center; gap: 3px; }   /* the dial, its reading inside it, over its one label */
 .gg-open { display: block; margin: 0 auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; border-radius: 10px; max-width: 100%; }
 .gg-open:focus-visible { outline: 2px solid var(--gg-accent); outline-offset: 2px; }
 .gg-open .gg-fan { width: 100%; }
@@ -1728,13 +1733,11 @@
 .gg-tile--shadow { cursor: default; }
 .gg-tile:hover .gg-name, .gg-bigw:hover .gg-cap { color: var(--gg-accent); }
 .gg-tile--shadow:hover .gg-name { color: inherit; }
-.gg-tile .gg-open, .gg-tile--shadow .gg-dial > .gg-fan { flex: 0 1 72px; width: 72px; min-width: 60px; margin: 0; }   /* the dial gives way before a reading is cut off */
-.gg-reading { flex: none; text-align: left; }
-.gg-val { font: 600 12.5px/1.3 var(--font-mono); color: var(--gg-ink); white-space: nowrap; }
+.gg-tile .gg-open, .gg-tile--shadow .gg-dial > .gg-fan { width: 108px; max-width: 100%; margin: 0; }
 .gg-unit { margin-top: 2px; font: 400 var(--font-2xs)/1.25 var(--font-sans); color: var(--gg-ink-2); }
 .gg-w { display: inline-block; padding: 0 5px; border-radius: var(--radius-pill); font: 600 9.5px/1.5 var(--font-sans); white-space: nowrap; }
 .gg-w--zero { font-weight: 500; }
-.gg-tile--shadow .gg-val { color: var(--gg-ink-2); }
+.gg-tile--shadow .gg-val { fill: var(--gg-cream-2); }
 /* under the gauges: the sum, the shade's record and what the record says, side by side */
 .gg-side { display: grid; grid-template-columns: minmax(250px, 1fr) auto minmax(0, 1.5fr); align-items: center; gap: 6px 28px; padding: 8px var(--space-4); min-width: 0; }
 .gg-how, .gg-says { display: grid; gap: 4px; min-width: 0; }
@@ -1754,6 +1757,16 @@
 .gg-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; margin: 0; padding: 6px var(--space-4) 8px; border-top: 1px solid var(--gg-line); font: 400 var(--font-2xs)/1.4 var(--font-sans); color: var(--gg-ink-2); }
 /* a gauge's detail: numbered lines, what on the left and the figure on the right */
 .modal-panel.gg-detail { max-width: 760px; }
+/* the clicked gauge, drawn large, on the gauges' own dark face whatever the dialog's theme */
+.gg-dfig { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3) var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--gg-line); border-radius: var(--radius-lg, 10px);
+  background: linear-gradient(180deg, var(--gg-surface-1), var(--gg-surface-2) 60%, var(--gg-surface-3)); color: var(--gg-ink); }
+.gg-dfig .gg-fan { flex: 0 1 400px; width: 400px; min-width: 0; margin: 0; }
+.gg-dfig-side { flex: 1 1 180px; display: grid; justify-items: start; gap: 6px; min-width: 0; }
+.gg-dfig-unit { font: 600 var(--font-xs)/1.3 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--gg-ink-2); }
+.gg-dfig-at { font: 600 var(--font-sm)/1.3 var(--font-mono); color: var(--gg-ink); }
+.gg-dfig-why { margin: 0; font: 400 var(--font-sm)/1.45 var(--font-sans); color: var(--gg-ink); }
+.gg-dfig-counts { margin: 0; font: 400 var(--font-xs)/1.45 var(--font-sans); color: var(--gg-ink-2); }
+.gg-dfig .gg-w { font-size: 11px; padding: 1px 8px; }
 .gg-detail .panel-title { color: var(--ly-ink); flex-shrink: 0; }
 .gg-detail .panel-body { display: flex; flex-direction: column; gap: var(--space-3); font: 400 var(--font-sm)/1.45 var(--font-sans); color: var(--ly-ink); }
 .gg-detail .panel-body > * { flex: 0 0 auto; }
@@ -1797,7 +1810,11 @@ a.gg-dhead { color: var(--ly-accent); text-decoration: underline; }
 .gg-t--zero, .gg-t--s, .gg-t--b { font-weight: 600; }
 .gg-t--s { fill: var(--gg-r2); }
 .gg-t--b { fill: var(--gg-g2); }
-.gg-t--face { fill: var(--gg-cream-2); letter-spacing: .22em; }
+.gg-t--face { fill: var(--gg-cream-2); letter-spacing: .22em; text-transform: uppercase; }
+.gg-win { fill: #08090B; stroke: var(--gg-cream-2); stroke-width: .8; }   /* the reading's window, over the needle's foot */
+.gg-fan--big .gg-win { stroke-width: 1.4; }
+.gg-val { font-family: var(--font-mono); font-weight: 600; }
+.gg-t--mark { font-family: var(--font-mono); }
 .gg-t--over { paint-order: stroke; stroke: var(--gg-surface-2); stroke-width: 4px; stroke-linejoin: round; }   /* over the needle, so it never hides a number */
 .gg-needle { filter: url(#ggShadow); }
 .gg-needle polygon { fill: url(#ggNeedle); }

@@ -63,7 +63,16 @@
    v37 (2026-12-28, the owner: "look to the news and anticipate something that might be happening ... that's imminent";
    "I have a global, national, sector ... before I pull the trigger on any trade"): the NEWS WATCH (LAYERS_NEWS,
    layersNewsWatch, layersNewsDetail): desk-news's list of events under way or dated within 7 days, at his three
-   levels. It warns and holds nothing; no needle of the gauges changed. Off in live until its deploy is approved.
+   levels. It warns and holds nothing; no needle of the gauges changed. Off in live until its deploy is approved
+   (on since 2026-12-28, the owner's "yes").
+   v38 (2026-12-28, the owner: "You must have a uniform label for that particular variable"; "you should mention how
+   much it counts towards the big needle. How much it is, I can tell from the gauge. You can display that inside the
+   gauge"; "When I click, can you also show me the gauge in more detail?"): ONE label on every gauge, how much it
+   counts toward the big needle (layersGaugeCounts), and every detail carries its `dial`, the same gauge drawn large
+   with its own values at the scale's marks. No number, weight, scale or shade changed. Same day, before it shipped
+   (the owner: "The VIX's gauge is leaning towards red, and yet it's 50% buy. Very bad design"; "Why did my threats
+   panel disappear?"): the label names no side and follows the needle (layersGaugeCounts gives { text, tone, why }),
+   and layersNewsWatch gives a `line` for the panel to show whenever it has no list (reading now, failed, too old).
 
    Plain functions, no DOM: scripts/panels/strategies.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -79,7 +88,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v37',                 /* the rules file version these numbers come from */
+  version: 'v38',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -1691,12 +1700,39 @@ function layersGaugeInputs(k, input, breadth, G = LAYERS_GAUGES) {
   }
   return [];
 }
+/* How much a gauge counts toward the big needle RIGHT NOW, in ONE wording for every tile (the owner, 2026-12-27:
+   "Some say weight zero, some say 25%, some say calm. It's all confusing. You must have a uniform label for that
+   particular variable", and "you should mention how much it counts towards the big needle"; then, 2026-12-28, on a
+   label that named its side: "The VIX's gauge is leaning towards red, and yet it's 50% buy. Very bad design").
+   So the label never names a side, and it follows the needle: a gauge that feeds the big needle says "counts N%"
+   (that share of its lean is in the big needle today; N is today's share, re-based when another reading is missing)
+   only while its printed needle leans the way that feeds, in that way's colour; leaning the other way, standing at 0
+   or with no reading it says "counts 0% now", in grey. A gauge that never feeds says "counts 0%". The event alarm
+   adds nothing: it says "counts as a cap" while it holds the big needle and "counts 0% now" otherwise.
+   `why` is the same thing as a sentence, for the gauge's list. */
+const layersGaugeMark = t => String(t).replace(/(\.\d*?)0+(?=%?$)/, '$1').replace(/\.(?=%?$)/, '').replace(/^[+−-](?=0%?$)/, '');
+function layersGaugeCounts(t, part, G = LAYERS_GAUGES) {
+  const hold = (G.events.hold > 0 ? '+' : '') + G.events.hold;
+  if (t && t.cap != null) return t.cap ? { text: 'counts as a cap', tone: 'cap', why: 'It adds nothing itself. Its alarm is on, so it holds the big needle at ' + hold + '.' }
+    : { text: 'counts 0% now', tone: 'zero', why: 'It adds nothing itself. Only while its alarm is on does it hold the big needle at ' + hold + '.' };
+  if (!t || (t.side !== 'buy' && t.side !== 'short') || !(t.weight > 0)) return { text: 'counts 0%', tone: 'zero', why: 'Shown for you to read. It never moves the big needle.' };
+  const way = t.side === 'buy' ? 'buy' : 'short', on = part != null && t.needle != null && (t.side === 'buy' ? t.needle > 0 : t.needle < 0);
+  const share = part ? Math.round(part.share) : t.weight, pts = part ? (Math.round(part.adds * 100) / 100).toFixed(2) : null;
+  if (on) return { text: 'counts ' + share + '%', tone: t.side, why: share + '% of its lean ' + (t.side === 'buy' ? 'goes into the big needle: +' + pts : 'comes off the big needle: −' + pts) + ' points today.' };
+  return { text: 'counts 0% now', tone: 'zero', why: t.needle == null ? 'No reading today, so it is left out. It counts ' + t.weight + '% of its lean while it leans ' + way + '.'
+    : 'It counts only while it leans ' + way + ' (' + share + '% of its lean). It does not lean ' + way + ' today, so it adds nothing.' };
+}
 /* The whole detail of one gauge, or of the big needle (k 'big'), as sections of lines for the panel's dialog:
    { k, v, d?, reading?, sum?, words? }, or { k, note: true } for a sentence that stands alone. Every figure is this
    file's own, so the list can never say something the gauge does not read. The owner, 2026-12-27: "I just need an
    explanation of what it is, what's the science behind it, and what the numbers mean, and which sources did you use
    to obtain which numbers" (and of the measured record, "I don't need any of that stuff"): four parts in plain words
-   and no history. The record stays in LAYERS_GAUGES_RECORD and the rules file. "One month" is 21 trading days. */
+   and no history. The record stays in LAYERS_GAUGES_RECORD and the rules file. "One month" is 21 trading days.
+   A mark on the large dial prints a value without its idle zeros ("−10%", "18", "+2.5%"), so nine fit the face.
+   `dial` is the same gauge for a LARGE drawing at the top of the list (the owner, 2026-12-27: "When I click, can you
+   also show me the gauge in more detail?"): { v: the needle, kind: which side of the arc is painted, marks: [needle,
+   the gauge's own value there] for every step of its scale (null on the big gauge, whose marks are points), text:
+   the reading, word: where it stands, why: its phrase, counts: its one label, face: the name on the face }. */
 function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_RECORD) {
   const g = layersGauges(input, breadth, G, REC), sign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
   const two = v => (Math.round(v * 100) / 100).toFixed(2), nameOf = key => G.list.find(d => d.k === key).name;
@@ -1726,7 +1762,8 @@ function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GA
     sections.push({ h: 'Where each number comes from', src: true, rows: [...[...Object.keys(G.buy), ...Object.keys(G.short)].flatMap(key => LAYERS_GAUGE_SRC[key].map(([what, from]) => ({ k: nameOf(key) + ': ' + (/^[A-Z][a-z]/.test(what) ? what.charAt(0).toLowerCase() + what.slice(1) : what), v: from }))),
       ...LAYERS_GAUGE_SRC.events.slice(1).map(([what, from]) => ({ k: 'Event alarm: ' + what.charAt(0).toLowerCase() + what.slice(1), v: from })),
       { k: 'Each small needle, the two sides and the big needle', v: 'Worked out by this dashboard, as the lines above show' }] });
-    return { k, name: 'Buy or short', asOf: g.asOf, sections };
+    return { k, name: 'Buy or short', asOf: g.asOf, sections,
+      dial: { v: g.big, kind: 'both', marks: null, text: has ? sign(g.big) : '—', word: has ? g.word : 'No reading', why: has ? 'Buy side ' + g.buy + ' minus short side ' + g.short + (g.held ? ', held by the event alarm.' : '.') : null, counts: null, face: 'S&P 500' } };
   }
   if (k === 'events') {
     const ev = g.events, E = G.events, sc = E.scale, f2 = v => v.toFixed(2);
@@ -1735,7 +1772,9 @@ function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GA
     else if (ev.ratio <= sc[0][0] || ev.ratio >= sc[sc.length - 1][0]) where = { k: 'Today\'s ' + ev.text + ' is at or past the end of the dial (' + f2(ev.ratio <= sc[0][0] ? sc[0][0] : sc[sc.length - 1][0]) + ')', v: 'needle at ' + sign(ev.needle) };
     else { const i = sc.findIndex(p => ev.ratio <= p[0]); where = { k: 'Today\'s ' + ev.text + ' falls between ' + f2(sc[i - 1][0]) + ' (marked ' + sign(sc[i - 1][1]) + ' on the dial) and ' + f2(sc[i][0]) + ' (marked ' + sign(sc[i][1]) + ')', v: 'needle at ' + sign(ev.needle) }; }
     const hold = g.held ? 'holding: ' + sign(g.sum) + ' shown as ' + sign(g.big) : ev.level === 2 ? 'on, nothing to hold' : ev.level == null ? '—' : 'not holding today';
-    return { k, name: 'Event alarm', asOf: g.asOf, sections: [
+    return { k, name: 'Event alarm', asOf: g.asOf,
+      dial: { v: ev.needle, kind: 'short', marks: sc.map(p => [p[1], f2(p[0])]), text: ev.text, word: ev.word || 'No reading', why: ev.why || null, counts: g.cap, face: 'VIX / 3-month VIX' },
+      sections: [
       { h: 'What it is', rows: [note(A.what)] },
       { h: 'The idea behind it', rows: [note(A.idea)] },
       { h: 'What the numbers mean', rows: [note(A.read),
@@ -1760,7 +1799,9 @@ function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GA
   const end = n => txt(sc.find(p => p[1] === n)[0]);
   const part = t.side ? g.parts[t.side].find(p => p.k === k) : null;
   const lean = t.needle == null ? null : t.needle > G.zones[4] ? 'buy' : t.needle < G.zones[3] ? 'short' : 'flat';
-  return { k, name: d.name, asOf: g.asOf, sections: [
+  return { k, name: d.name, asOf: g.asOf,
+    dial: { v: t.needle, kind: 'both', marks: sc.map(p => [p[1], layersGaugeMark(txt(p[0]))]), text: t.text, word: lean == null ? 'No reading' : lean === 'buy' ? 'Leans buy' : lean === 'short' ? 'Leans short' : 'No lean', why: t.why || null, counts: t.counts, face: d.unit },
+    sections: [
     { h: 'What it is', rows: [note(A.what)] },
     { h: 'The idea behind it', rows: [note(A.idea)] },
     { h: 'What the numbers mean', rows: [note(A.read), ...layersGaugeInputs(k, input, breadth, G), { k: 'In plain words', v: t.why || 'No reading today.', words: true }] },
@@ -1821,8 +1862,9 @@ const LAYERS_NEWS = Object.freeze({
   off: 'World, US and sector news: not connected.',
   fail: Object.freeze({ limit: 'Today\'s news reading limit is used up.', feeds: 'No headline could be read just now.',
     off: 'The news watch is off on the server.', unconfigured: 'The news watch is off on the server.', origin: 'Answers only the dashboard\'s own address.',
-    old: 'The news watch is not on the server yet.' }),
+    old: 'The news watch is not on the server yet.', loading: 'Reading the news now.' }),   /* `loading`: the page has asked and holds no list yet */
   failAny: 'The last reading of the news failed.',
+  notClear: 'This is not an all-clear.',   /* the line above the gauges never goes blank for want of a reading: blank reads as "no threats" */
 });
 const LY_PT_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
 const LY_PT_HM = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -1859,7 +1901,11 @@ function layersNewsWatch(good, fail, nowMs, N = LAYERS_NEWS) {
   const known = new Set(N.levels.map(l => l[0])), counts = Object.fromEntries(N.levels.map(l => [l[0], 0]));
   const failWords = fail ? (N.fail[fail] || N.failAny) : null;
   const atMs = good ? Date.parse(good.at) : NaN, ok = !!good && good.state === 'ok' && Array.isArray(good.alerts) && Number.isFinite(atMs);
-  if (!ok) return { on: false, state: fail || 'off', level: null, word: null, needle: null, text: fail ? '—' : 'off', why: failWords || N.off, counts, threats: 0, alerts: [], feeds: [], read: null, at: null, ageMin: null, stale: false, today: null, days: null, note: failWords };
+  /* `line`: what the line above the gauges says when there is no list to show (null = nothing to say: the watch is
+     off, or the list is fresh and the line shows its events, or none). The owner, 2026-12-28, on a line that went
+     blank for the 7 seconds of a fresh reading: "Why did my threats panel disappear?" */
+  if (!ok) return { on: false, state: fail || 'off', level: null, word: null, needle: null, text: fail ? '—' : 'off', why: failWords || N.off, counts, threats: 0, alerts: [], feeds: [], read: null, at: null, ageMin: null, stale: false, today: null, days: null, note: failWords,
+    line: !fail ? null : fail === 'loading' ? { kind: 'wait', text: failWords } : { kind: 'none', text: failWords + ' ' + N.notClear } };
   const today = LY_ISO.test(String(good.today)) ? good.today : LY_PT_DAY.format(new Date(atMs));
   const alerts = [];
   for (const a of good.alerts) {
@@ -1876,7 +1922,8 @@ function layersNewsWatch(good, fail, nowMs, N = LAYERS_NEWS) {
   const feeds = (Array.isArray(good.feeds) ? good.feeds : []).filter(f => f && typeof f.src === 'string').slice(0, 12).map(f => ({ group: str(f.group, 12), src: str(f.src, 40), n: Number.isInteger(f.n) && f.n >= 0 ? f.n : null }));
   return { on: true, state: stale ? 'stale' : 'ok', level, word: stale ? null : N.words[level], needle: stale ? null : N.needle[level], text: String(alerts.length),
     why: stale ? 'Last read ' + lyAgo(ageMin) + ': too old to count.' : N.why[level], counts, threats, alerts, feeds,
-    read: Number.isInteger(good.read) ? good.read : null, at, ageMin, stale, today, days: Number.isInteger(good.days) ? good.days : 7, note: failWords };
+    read: Number.isInteger(good.read) ? good.read : null, at, ageMin, stale, today, days: Number.isInteger(good.days) ? good.days : 7, note: failWords,
+    line: stale ? { kind: 'none', text: 'The news was last read ' + lyAgo(ageMin) + ': too old to count. ' + N.notClear } : null };
 }
 /* The watch's click-through, in the gauges' own shape ({ name, sections: [{ h, rows }] }): what it is, the idea, what
    the numbers mean, the events by level (each with its real headline, `link`), and where each thing comes from. */
@@ -1904,7 +1951,8 @@ function layersNewsDetail(w, N = LAYERS_NEWS) {
   for (const f of w.feeds) src.push({ k: f.src + (f.group ? ' (' + (f.group === 'us' ? 'US' : f.group) + ' news)' : ''), v: f.n == null ? 'could not be read' : plural(f.n, 'headline', 'headlines') });
   src.push({ k: 'Each headline, its source and its time', v: 'The news feed\'s own; the link opens the story' }, { k: 'Which events are listed, and the one line that names each', v: 'An AI model (Claude) reading those headlines. It can miss an event or misjudge one, so open the headline before acting on it' });
   sections.push({ h: 'Where each thing comes from', src: true, rows: src });
-  return { k: 'news', name: 'News watch', asOf: null, sections };
+  return { k: 'news', name: 'News watch', asOf: null, sections,
+    dial: { v: w.needle, kind: w.level == null ? 'none' : 'short', marks: N.needle.map((n, i) => [n, N.words[i].split(' ')[0]]), text: w.text, word: w.level == null ? 'No reading' : w.word, why: w.why || null, counts: { text: 'counts 0%', tone: 'zero', why: 'It warns only. It never moves the big needle.' }, face: 'Events listed' } };
 }
 /* The demo's watch: made-up events on a made-up wire (no links), dated from the demo's own day. */
 function layersDemoWatch(nowMs) {
@@ -1945,6 +1993,7 @@ function layersGauges(input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_REC
     return { v: w ? s / w : null, missing, parts };
   };
   const b = sideOf(G.buy, 1), s = sideOf(G.short, -1);
+  for (const t of list) t.counts = layersGaugeCounts(t, t.side ? (t.side === 'buy' ? b : s).parts.find(p => p.k === t.k) || null : null, G);
   const have = b.v != null && s.v != null && !s.missing.length;
   /* the shade is read on the whole number the panel prints, so a needle shown at an edge stands on the edge's own rule */
   const sum = have ? Math.round(Math.max(-100, Math.min(100, b.v - s.v))) : null, ev = layersEventAlarm(input, G);
@@ -1956,6 +2005,7 @@ function layersGauges(input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_REC
     big: e, zone, word: have ? G.words[zone] : null, sum, sumWord: have ? G.words[sumZone] : null, held, events: ev,
     missing: names([...b.missing, ...s.missing]),
     parts: { buy: b.parts, short: s.parts, buyV: b.v, shortV: s.v },   /* the sides as summed, before rounding */
+    cap: layersGaugeCounts({ cap: held }, null, G),   /* the event alarm's label (layersGaugeCounts) */
     stale: Object.keys(old).map(k => ({ k, name: G.list.find(d => d.k === k).name, d: old[k] })),
     record: have ? REC.zones[sumZone] : null, note: have ? REC.notes[sumZone] : null, recordZone: sumZone, all: REC.all, measured: REC.measured, from: REC.from, to: REC.to };
 }

@@ -59,7 +59,6 @@
     { "group": "market", "src": "Google News", "url": "https://news.google.com/rss/search?q=site%3Acnbc.com%20markets%20OR%20stocks%20OR%20earnings%20when%3A1d&hl=en-US&gl=US&ceid=US:en" },
     { "group": "market", "src": "Google News", "url": "https://news.google.com/rss/search?q=%22reports%20earnings%22%20OR%20%22earnings%20this%20week%22%20OR%20FDA%20OR%20recall%20OR%20antitrust%20when%3A2d&hl=en-US&gl=US&ceid=US:en" },
     { "group": "market", "src": "MarketWatch", "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories" },
-    { "group": "market", "src": "MarketWatch", "url": "https://feeds.content.dowjones.io/public/rss/mw_marketpulse" },
     { "group": "market", "src": "WSJ Markets", "url": "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain" }
   ],
   "perTicker": { "enabled": true, "maxPerSymbol": 3 },
