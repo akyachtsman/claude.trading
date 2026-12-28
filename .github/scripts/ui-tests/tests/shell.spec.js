@@ -889,3 +889,41 @@ test('S87: the panel strip mirrors every lamp and jumps to its panel; live panel
   await live.close();
   expect(errs, 'no page errors').toEqual([]);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S91 — the desk lamp before the open (LOCAL: the live canary S14 went red on
+// 2026-12-28 08:44Z on a healthy feed). desk-market's as-of is the newest core
+// tile's date and the VIX prints from 3:15 ET, so before the open the feed can
+// carry TODAY's date over the last session's closing quotes. The lamp measured
+// those against a close still hours ahead and said STALE. Through the real boot
+// of an unlocked desk, every door stubbed in the browser, at that instant.
+// ─────────────────────────────────────────────────────────────────────────────
+test('S91: before the open, a feed that already carries today\'s date reads EOD on the desk lamp, never STALE', async ({ page, renderWitness }) => {
+  renderWitness();
+  const errs = [];
+  page.on('pageerror', e => { if (!benignPageError(String(e))) errs.push(String(e)); });
+  await page.clock.install({ time: new Date('2026-12-28T08:45:00Z') });   // Monday 03:45 in New York; Dec 25 a holiday, Dec 24 an early close
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+  const tile = (name, last, asOf, quoteTs) => ({ name, last, chg: 0.1, spark: [1, 2, 3], asOf, quoteTs });
+  const close = Date.UTC(2026, 11, 24, 18, 0, 0) / 1000, vix = Date.UTC(2026, 11, 28, 8, 32, 46) / 1000;
+  const feed = { quoteAt: '2026-12-24T18:00:00.000Z' };
+  await page.route(`${LIVE_BACKEND}/**`, r => r.fulfill({ status: 503, contentType: 'application/json', headers: cors, body: '{}' }));
+  await page.route(/cnbc\.com/, r => r.abort());
+  await liveUnlockedStub(page);
+  await page.route(/\/functions\/v1\/desk-market$/, r => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({
+    ok: true, asOf: '2026-12-28', quoteAt: feed.quoteAt, extAt: null, generatedAt: '2026-12-28T08:45:00.000Z',
+    tiles: [tile('S&P 500', '6,000.00', '2026-12-24', close + 60), tile('Nasdaq Composite', '20,000.00', '2026-12-24', close + 90), tile('Dow Jones', '45,000.00', '2026-12-24', close + 30),
+      tile('IWM (R2K proxy)', '220.00', '2026-12-24', close), tile('VIX', '15.00', '2026-12-28', vix)] }) }));
+  await page.goto('./');
+  await expect(page.locator('#main')).toBeVisible({ timeout: 15000 });
+  const lamp = page.locator('#mastheadState .lamp').first();
+  await expect(lamp, 'the last close is on screen and the feed answers: EOD').toHaveText('EOD', { timeout: 15000 });
+  // the Markets panel reads the same stamp: its lamp agrees, and the stamp names the close it is (10:00 Pacific, Dec 24)
+  await expect(page.locator('#mktStamp'), 'the stamp names the close it is').toHaveText('Last updated 10:00, Dec 24, at close');
+  // a quote from BEFORE that close is still not the close: the canary's STALE keeps its teeth
+  feed.quoteAt = '2026-12-24T17:30:00.000Z';
+  await page.locator('#refreshNowBtn').click();
+  await expect(lamp, 'a mid-session price under a shut market').toHaveText('STALE', { timeout: 15000 });
+  await expect(page.locator('#mktStamp')).toContainText('refresh overdue');
+  expect(errs, 'no page errors').toEqual([]);
+});

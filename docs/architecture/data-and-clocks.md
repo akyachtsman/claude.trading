@@ -14,7 +14,11 @@
   feeds (news) keep the fetch clock (≈ now). The price lamp itself reads **EOD**
   (not LIVE) once the market is shut — LIVE shows ONLY while the session is open
   and quotes are streaming (owner ruling 2026-07-22); STALE still flags a genuinely
-  stalled open-hours poller, and non-price feeds keep LIVE/STALE by fetch. (A
+  stalled open-hours poller, and non-price feeds keep LIVE/STALE by fetch. **Before the open the close it measures
+  against is the last one that has happened** (`prevSessionDay`): desk-market's as-of is the newest core tile's date and the VIX
+  prints from 3:15 ET, so the feed can carry today's date over the last session's closing quotes; measured against today's
+  close, still hours ahead, a healthy feed read STALE every trading morning until 9:30 ET (the live canary S14, 2026-12-28).
+  The stamp then names that last close; after today's bell today's close counts again (S91). (A
   future extended-hours quote feed would widen the LIVE window.) Every backend
   call (RPC and edge function alike) goes through `deskPost()` — POST plus the
   anon-key headers, returning fetch's own promise, so keep it NON-async or every

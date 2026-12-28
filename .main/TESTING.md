@@ -142,3 +142,4 @@ Full record: `docs/testing/sandboxed-local-runs.md`.
 | S88 | An Economy chart opens big: crosshair, zoom, its own span; closing leaves the panel as it was |
 | S89 | Real positions and simulated trades on one Real / Sim switch: REAL or SIM, boxed and flagged past a limit, re-read on the poll |
 | S90 | Gauges: one big buy-or-short gauge over a small gauge for every reading |
+| S91 | The desk lamp before the open: a feed already carrying today's date reads EOD on the last close, never STALE |

@@ -375,6 +375,31 @@ test('liveLampFor after the bell: EOD only for a print at or after the close; a 
   assert.equal(d.liveLampFor('2026-10-15T10:28:00Z', null, false).text, 'LIVE');
 });
 
+test('liveLampFor before the open when the feed already carries TODAY\'s date: the close measured against is the last one that has happened', () => {
+  // seen live 2026-12-28 08:44Z (S14 red on all four browsers): the VIX prints from 3:15 ET, so desk-market's as-of was
+  // already Dec 28 while the oldest core quote was the Dec 24 early close; Dec 25 a holiday, then the weekend
+  const d = loadData({ now: at('2026-12-28T08:45:00Z') }); // 03:45 ET Monday, session shut
+  const pre = d.liveLampFor('2026-12-28T08:44:30Z', '2026-12-28', true, '2026-12-24T18:00:00.000Z');
+  assert.equal(pre.text, 'EOD', 'the last close is on screen: not stale');
+  assert.equal(pre.stamp, 'Last updated 10:00, Dec 24, at close');
+  assert.equal(pre.asOf, '2026-12-24', 'the stamp names the session whose close it is');
+  const ext = d.liveLampFor('2026-12-28T08:44:30Z', '2026-12-28', true, '2026-12-24T18:00:00.000Z', '2026-12-24T21:59:55.000Z');
+  assert.equal(ext.text, 'EOD');
+  assert.equal(ext.stamp, 'Last updated 13:59, Dec 24 — after hrs', 'as it read all weekend');
+  assert.equal(d.liveLampFor('2026-12-28T08:44:30Z', '2026-12-28', true, '2026-12-24T17:30:00.000Z').text, 'STALE',
+    'a price from before that close is still not the close');
+  assert.equal(d.liveLampFor('2026-12-28T08:44:30Z', '2026-12-28', true).text, 'EOD', 'a feed with no quote clock');
+  // an ordinary morning: yesterday's close under today's date
+  d.clock.now = at('2026-10-15T09:00:00Z'); // 05:00 ET Thursday
+  const thu = d.liveLampFor('2026-10-15T08:59:00Z', '2026-10-15', true, '2026-10-14T20:00:30Z', '2026-10-15T08:58:00Z');
+  assert.equal(thu.text, 'EOD');
+  assert.equal(thu.stamp, 'Last updated 13:00, Oct 14, at close', 'a pre-market print is not "after hrs"');
+  // once today's session has closed, today's close is the one that counts again
+  d.clock.now = at('2026-10-15T20:05:00Z'); // 16:05 ET
+  assert.equal(d.liveLampFor('2026-10-15T20:04:00Z', '2026-10-15', true, '2026-10-14T20:00:30Z').text, 'STALE');
+  assert.equal(d.liveLampFor('2026-10-15T20:04:00Z', '2026-10-15', true, '2026-10-15T20:00:10Z').text, 'EOD');
+});
+
 // ── stochastic and RSI ──────────────────────────────────────────────────────
 function bars(n, seed = 7) {
   let s = seed >>> 0, v = 100;
