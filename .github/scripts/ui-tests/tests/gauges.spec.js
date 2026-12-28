@@ -12,7 +12,7 @@ import { test, expect, gotoDemo } from './lib/desk.js';
 // those color tiles on all the gauges"), and the chip says what it counts for;
 // the record of the big needle's shade is printed; the panel strip links to it; nothing scrolls sideways and every dial
 // fits its tile. Live it rides on the Strategies Chart's feed (S83).
-test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge for every reading', async ({ page, renderWitness, isMobile }) => {
+test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge for every reading', async ({ page, renderWitness }) => {
   renderWitness();
   test.setTimeout(60_000);
   const errs = [];
@@ -442,52 +442,9 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   /* the line is a ticker (the owner, 2026-12-28: "I'd like this to be turned into a scroll. Scroll slowly so I can read
      all of the news. You don't have to say plus, whatever, at the right side."): EVERY event of the reading is on it,
      in the list's order, and nothing is counted off at the right */
-  const lineOf = () => alertBar.evaluate(b => { const t = b.querySelector('.gg-alert-track'), v = b.querySelector('.gg-alert-view'), cs = getComputedStyle(t), runs = [...t.children];
-    return { scroll: b.dataset.scroll, anim: cs.animationName, state: cs.animationPlayState, secs: parseFloat(cs.animationDuration), x: t.getBoundingClientRect().left - v.getBoundingClientRect().left,
-      runW: runs[0].getBoundingClientRect().width, viewW: v.clientWidth, lines: (bs => Math.round((b.querySelector('.gg-alert-btn').getBoundingClientRect().height - parseFloat(bs.paddingTop) - parseFloat(bs.paddingBottom)) / parseFloat(bs.lineHeight)))(getComputedStyle(b.querySelector('.gg-alert-btn'))),
-      copies: runs.map(r => [r.getAttribute('aria-hidden'), getComputedStyle(r).display !== 'none', r.querySelectorAll('.gg-alert-it').length]) }; });
   expect(await alertBar.evaluate(b => [b.dataset.level, b.querySelector('.gg-w').textContent, [...b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it')].map(i => i.textContent), b.querySelectorAll('.gg-alert-more').length, b.textContent.includes('more'),
     b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it--threat').length, ggWatchGood.alerts.length, b.compareDocumentPosition(document.querySelector('#gaugesPanel .gg-main')) & Node.DOCUMENT_POSITION_FOLLOWING ? 'above the gauges' : 'below']))
     .toEqual(['2', 'Threat', [expect.stringMatching(/^Under way now Demo: strikes reported near a major oil shipping lane$/), expect.stringMatching(/ Demo: central bank rate decision due$/), expect.stringMatching(/ Demo: ruling due on a drug-pricing rule$/), expect.stringMatching(/ Demo: /)], 0, false, 1, 4, 'above the gauges']);
-  /* it moves only when the news does not fit on the line. A long reading: one line, moving left at the one slow speed
-     (40 px a second, whatever the list's length), a second copy closing the loop; it holds still under the pointer; a
-     redraw of the panel does not send it back to its start; and reduced motion wraps every event instead. */
-  await page.mouse.move(0, 0);
-  await page.evaluate(() => { const a = ggWatchGood.alerts; ggWatchGood.alerts = [...a, ...a, ...a].map((x, i) => ({ ...x, what: x.what + ' (' + (i + 1) + ')' })); renderGauges(); });
-  const run = await lineOf();
-  expect([run.scroll, run.anim, run.state, run.lines, run.copies], 'a long reading scrolls on one line').toEqual(['1', 'gg-tick', 'running', 1, [[null, true, 12], ['true', true, 12]]]);
-  expect(run.runW, 'it does not fit').toBeGreaterThan(run.viewW);
-  expect(Math.abs(run.runW / run.secs - 40), 'one slow speed: ' + (run.runW / run.secs).toFixed(1) + ' px a second').toBeLessThan(1);
-  await expect.poll(async () => (await lineOf()).x, { timeout: 8000, message: 'it moves left' }).toBeLessThan(run.x - 20);
-  const before = (await lineOf()).x;
-  await page.evaluate(() => renderGauges());
-  expect((await lineOf()).x, 'a redraw leaves the ticker where it was').toBeLessThanOrEqual(before + 1);
-  if (!isMobile) {   /* a pointer over the line holds it still, to read or to click */
-    await alertBar.locator('button.gg-alert-btn').hover();
-    expect((await lineOf()).state).toBe('paused');
-    const held = (await lineOf()).x;
-    await page.waitForTimeout(400);
-    expect(Math.abs((await lineOf()).x - held), 'held still under the pointer').toBeLessThan(0.5);
-    await page.mouse.move(0, 0);
-  }
-  expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'the ticker spills nowhere').toEqual([true, 0, 0, 0]);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await expect.poll(async () => (await lineOf()).scroll, { message: 'reduced motion: no ticker' }).toBe('0');
-  const still = await lineOf();
-  expect([still.anim, still.copies, still.lines > 1], 'reduced motion: every event wraps onto the line, nothing moves').toEqual(['none', [[null, true, 12], ['true', false, 12]], true]);
-  expect(await alertBar.evaluate(b => { const v = b.getBoundingClientRect(); return [...b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it')].filter(i => { const r = i.getBoundingClientRect(); return r.left < v.left - 0.5 || r.right > v.right + 0.5; }).length; }), 'no event is cut off when it wraps').toBe(0);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  /* a short reading that fits stays still: one event, no second copy */
-  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.alerts = ggWatchGood.alerts.slice(0, 1).map(a => ({ ...a, what: 'Demo: strikes' })); renderGauges(); });
-  const short = await lineOf();
-  expect([short.scroll, short.anim, short.copies, short.lines], 'a reading that fits does not move').toEqual(['0', 'none', [[null, true, 1], ['true', false, 1]], 1]);
-  /* at the edge of fitting nothing is lost: a line a few pixels too narrow for the last event scrolls, and one just
-     wide enough holds it whole (the events start a little in from the line's left edge, and that counts) */
-  const edge = await alertBar.evaluate(b => { const v = b.querySelector('.gg-alert-view'), its = [...b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it')];
-    const text = its[its.length - 1].getBoundingClientRect().right - its[0].getBoundingClientRect().left, lead = its[0].getBoundingClientRect().left - v.getBoundingClientRect().left;
-    const at = px => { v.style.flex = 'none'; v.style.width = px + 'px'; ggAlertFit(); return [b.dataset.scroll, its[its.length - 1].getBoundingClientRect().right <= v.getBoundingClientRect().right + 0.5]; };
-    const out = { lead, short: at(Math.ceil(text) + lead - 3), enough: at(Math.ceil(text) + lead + 3) }; v.style.flex = ''; v.style.width = ''; ggAlertFit(); return out; });
-  expect([edge.lead > 0, edge.short, edge.enough], 'a still line never hides the end of an event').toEqual([true, ['1', false], ['0', true]]);
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); renderGauges(); });
   expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nothing is cut off with the alert line up').toEqual([true, 0, 0, 0]);
   /* the alert line opens the list: the plain parts, then World, United States and Sectors, then the sources */
@@ -655,5 +612,69 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect(kept.junk).toEqual([[false, 'wait'], 'loading']);
   shut = true;
   await on.close();
+  expect(errs, 'no page errors').toEqual([]);
+});
+
+// S92 — the news line is a ticker (the owner, 2026-12-28, with a picture of the line showing three of five threats and
+// "+2 more · see the list": "I'd like this to be turned into a scroll. Scroll slowly so I can read all of the news. You
+// don't have to say plus, whatever, at the right side."). S90 holds that every event is on the line and that it opens
+// the list; this holds how it moves.
+test('S92: the news line scrolls slowly through every event, and only when they do not fit', async ({ page, renderWitness, isMobile }) => {
+  renderWitness();
+  const errs = [];
+  page.on('pageerror', e => errs.push(String(e)));
+  await gotoDemo(page, '#ggBig svg', 20000);
+  /* a "ResizeObserver loop" is a page error in WebKit only; Chromium reports it as a window error event, so listen for that too */
+  await page.evaluate(() => { window.__ggLoop = []; window.addEventListener('error', e => { window.__ggLoop.push(String(e.message)); }); });
+  const alertBar = page.locator('#ggAlert');
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; ggSetInput(buildDemoLayersInput(new Date()), 50); });
+  await expect(alertBar).toBeVisible();
+  const spillOf = () => page.evaluate(() => { const p = document.getElementById('gaugesPanel').getBoundingClientRect(), v = document.querySelector('#ggAlert .gg-alert-view').getBoundingClientRect();
+    return [document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, v.left >= p.left - 0.5 && v.right <= p.right + 0.5]; });
+  const lineOf = () => alertBar.evaluate(b => { const t = b.querySelector('.gg-alert-track'), v = b.querySelector('.gg-alert-view'), cs = getComputedStyle(t), runs = [...t.children];
+    return { scroll: b.dataset.scroll, anim: cs.animationName, state: cs.animationPlayState, secs: parseFloat(cs.animationDuration), x: t.getBoundingClientRect().left - v.getBoundingClientRect().left,
+      runW: runs[0].getBoundingClientRect().width, viewW: v.clientWidth, lines: (bs => Math.round((b.querySelector('.gg-alert-btn').getBoundingClientRect().height - parseFloat(bs.paddingTop) - parseFloat(bs.paddingBottom)) / parseFloat(bs.lineHeight)))(getComputedStyle(b.querySelector('.gg-alert-btn'))),
+      copies: runs.map(r => [r.getAttribute('aria-hidden'), getComputedStyle(r).display !== 'none', r.querySelectorAll('.gg-alert-it').length]) }; });
+  /* it moves only when the news does not fit on the line. A long reading: one line, moving left at the one slow speed
+     (40 px a second, whatever the list's length), a second copy closing the loop; it holds still under the pointer; a
+     redraw of the panel does not send it back to its start; and reduced motion wraps every event instead. */
+  await page.mouse.move(0, 0);
+  await page.evaluate(() => { const a = ggWatchGood.alerts; ggWatchGood.alerts = [...a, ...a, ...a].map((x, i) => ({ ...x, what: x.what + ' (' + (i + 1) + ')' })); renderGauges(); });
+  const run = await lineOf();
+  expect([run.scroll, run.anim, run.state, run.lines, run.copies], 'a long reading scrolls on one line').toEqual(['1', 'gg-tick', 'running', 1, [[null, true, 12], ['true', true, 12]]]);
+  expect(run.runW, 'it does not fit').toBeGreaterThan(run.viewW);
+  expect(Math.abs(run.runW / run.secs - 40), 'one slow speed: ' + (run.runW / run.secs).toFixed(1) + ' px a second').toBeLessThan(1);
+  await expect.poll(async () => (await lineOf()).x, { timeout: 8000, message: 'it moves left' }).toBeLessThan(run.x - 20);
+  const before = (await lineOf()).x;
+  await page.evaluate(() => renderGauges());
+  expect((await lineOf()).x, 'a redraw leaves the ticker where it was').toBeLessThanOrEqual(before + 1);
+  if (!isMobile) {   /* a pointer over the line holds it still, to read or to click */
+    await alertBar.locator('button.gg-alert-btn').hover();
+    expect((await lineOf()).state).toBe('paused');
+    const held = (await lineOf()).x;
+    await page.waitForTimeout(400);
+    expect(Math.abs((await lineOf()).x - held), 'held still under the pointer').toBeLessThan(0.5);
+    await page.mouse.move(0, 0);
+  }
+  expect(await spillOf(), 'the ticker spills nowhere: no side scroll, the line inside the panel').toEqual([true, true]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(async () => (await lineOf()).scroll, { message: 'reduced motion: no ticker' }).toBe('0');
+  const still = await lineOf();
+  expect([still.anim, still.copies, still.lines > 1], 'reduced motion: every event wraps onto the line, nothing moves').toEqual(['none', [[null, true, 12], ['true', false, 12]], true]);
+  expect(await alertBar.evaluate(b => { const v = b.getBoundingClientRect(); return [...b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it')].filter(i => { const r = i.getBoundingClientRect(); return r.left < v.left - 0.5 || r.right > v.right + 0.5; }).length; }), 'no event is cut off when it wraps').toBe(0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  /* a short reading that fits stays still: one event, no second copy */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.alerts = ggWatchGood.alerts.slice(0, 1).map(a => ({ ...a, what: 'Demo: strikes' })); renderGauges(); });
+  const short = await lineOf();
+  expect([short.scroll, short.anim, short.copies, short.lines], 'a reading that fits does not move').toEqual(['0', 'none', [[null, true, 1], ['true', false, 1]], 1]);
+  /* at the edge of fitting nothing is lost: a line a few pixels too narrow for the last event scrolls, and one just
+     wide enough holds it whole (the events start a little in from the line's left edge, and that counts) */
+  const edge = await alertBar.evaluate(b => { const v = b.querySelector('.gg-alert-view'), its = [...b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it')];
+    const text = its[its.length - 1].getBoundingClientRect().right - its[0].getBoundingClientRect().left, lead = its[0].getBoundingClientRect().left - v.getBoundingClientRect().left;
+    const at = px => { v.style.flex = 'none'; v.style.width = px + 'px'; ggAlertFit(); return [b.dataset.scroll, its[its.length - 1].getBoundingClientRect().right <= v.getBoundingClientRect().right + 0.5]; };
+    const out = { lead, short: at(Math.ceil(text) + lead - 3), enough: at(Math.ceil(text) + lead + 3) }; v.style.flex = ''; v.style.width = ''; ggAlertFit(); return out; });
+  expect([edge.lead > 0, edge.short, edge.enough], 'a still line never hides the end of an event').toEqual([true, ['1', false], ['0', true]]);
+  await page.waitForTimeout(100);   /* a frame or two, for anything the observer still had to say */
+  expect(await page.evaluate(() => window.__ggLoop), 'no observer loop on any of these changes').toEqual([]);
   expect(errs, 'no page errors').toEqual([]);
 });

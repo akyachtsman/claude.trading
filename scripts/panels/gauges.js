@@ -236,8 +236,9 @@ function ggAlertFit() {
   if (!run) return;
   const w = run.getBoundingClientRect().width, tail = parseFloat(getComputedStyle(run).paddingRight) || 0;
   const on = w - tail > view.clientWidth + 1;   /* the trailing gap may hang off the line; the leading one is where the first event starts, so it counts */
-  bar.dataset.scroll = on ? '1' : '0';
-  track.style.setProperty('--gg-tick-s', Math.max(8, w / GG_TICK_PX_S).toFixed(1) + 's');   /* one copy's width at the fixed speed: a longer list takes longer, never runs faster */
+  const flag = on ? '1' : '0', secs = Math.max(8, w / GG_TICK_PX_S).toFixed(1) + 's';
+  if (bar.dataset.scroll !== flag) bar.dataset.scroll = flag;
+  if (track.style.getPropertyValue('--gg-tick-s') !== secs) track.style.setProperty('--gg-tick-s', secs);   /* one copy's width at the fixed speed: a longer list takes longer, never runs faster */
 }
 function ggPaintAlert(w) {
   const bar = document.getElementById('ggAlert');
@@ -268,7 +269,9 @@ function ggPaintAlert(w) {
   bar.replaceChildren(btn);
   ggAlertFit();
   if (typeof ResizeObserver === 'function') {   /* the window's width, or the font arriving, changes whether it fits */
-    if (!ggAlertWatch) ggAlertWatch = new ResizeObserver(ggAlertFit);
+    /* on the next frame, never inside the observer's own delivery: what ggAlertFit sets can change a size it watches
+       (reduced motion wraps the events), and the browser reports that as a "ResizeObserver loop" page error */
+    if (!ggAlertWatch) ggAlertWatch = new ResizeObserver(() => requestAnimationFrame(ggAlertFit));
     ggAlertWatch.disconnect(); ggAlertWatch.observe(view); ggAlertWatch.observe(track.firstElementChild);
   }
 }

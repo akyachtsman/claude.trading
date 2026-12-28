@@ -1727,6 +1727,7 @@
   .gg-alert-view { flex-basis: 320px; }
   .gg-alert-track { width: auto; }
   .gg-alert-run { flex: 1 1 auto; flex-wrap: wrap; gap: 2px var(--space-4); padding: 0; white-space: normal; }
+  .gg-alert[data-scroll] .gg-alert-run[aria-hidden] { display: none; }   /* the loop's second copy has no use when nothing moves, whatever data-scroll says for a moment */
   .gg-alert-it { overflow-wrap: anywhere; }
 }
 .gg-alert-it { min-width: 0; }
