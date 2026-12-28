@@ -98,7 +98,12 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   `note` lines, the readings with dates, the dial and its share, `LAYERS_GAUGE_SRC` a source per number; no measured record,
   which stays in `LAYERS_GAUGES_RECORD` and the rules file) through `openModal`; a click anywhere on a tile or on the big gauge
   presses its button, and a new close redraws an open list. Every small gauge with a reading is painted with both colour
-  bands (his ask, the same evening); the options tile keeps its grey arc.
+  bands (his ask, the same evening); the options tile keeps its grey arc. **The event alarm** (rules v36, his "the fear is
+  actually real ... Can you incorporate that as a major gauge?"): `layersEventAlarm` reads the VIX over ^VIX3M of the same day;
+  the daily feed lacks ^VIX3M, so `ggLoadEvents` asks `quote-proxy` once per scored close (live only: `ggSetInput(input,
+  breadth, true)`) and `ggWithEvents` attaches it as `market.vix3m`; the demo input has its own. `ggEventTile` leads row 2
+  in the group World events beside `ggNewsTile` (the news watch, not connected). While it says Alarm, `layersGauges` holds
+  `big` at `LAYERS_GAUGES.events.hold` and returns `sum` and `held`; the panel prints `#ggHeld` and a `.gg-alarm` line.
 - **Evidence cards on hover (owner 2026-12-08: the readings behind a rating "as a hover over to support the rating in each of the
   pertinent display boxes" → "proceed")** — the ONE card `#layersTip` (now in its own `.ly-scope` wrapper after `.ly-row`, outside the
   Strategies Chart's section, which stays hidden in live until its feed answers) serves the Strategies Chart (tiles, cells, ledger boxes,

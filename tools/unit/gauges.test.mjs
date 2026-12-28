@@ -1,5 +1,5 @@
 /* Unit tests for the gauges (scripts/layers.js: LAYERS_GAUGES, LAYERS_GAUGES_RECORD, layersGaugeNeedle,
-   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v35).
+   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v36).
    Run: `node --test tools/unit/`.
 
    The rules are specs/layers-heat-map/LAYERS_HEAT_MAP.md, section 4, "The gauges"; every expected number here is
@@ -22,7 +22,7 @@ const inputOf = ({ vix, fg, was = 100, now = 100, fgAt = '2026-12-24' }) => {
 
 test('the gauge tables: nine gauges in three groups, every scale from one end to the other through 0, buy shares of 100, frozen', () => {
   const d = load(), G = d.LAYERS_GAUGES;
-  assert.equal(d.LAYERS_RULES.version, 'v35');
+  assert.equal(d.LAYERS_RULES.version, 'v36');
   assert.equal(G.status, 'proposed', 'the weights are a proposal until the owner rules on them');
   assert.ok(Object.isFrozen(G) && Object.isFrozen(G.list) && Object.isFrozen(G.buy) && Object.isFrozen(G.zones));
   assert.deepEqual(J_(G.list.map(x => x.k)), ['vix', 'breadth', 'fearGreed', 'stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals']);
@@ -200,8 +200,8 @@ test('a gauge\'s detail in plain words: what it is, the idea behind it, what the
   const input = d.buildDemoLayersInput(new d.Date()), breadth = d.layersScore(input).breadth, g = d.layersGauges(input, breadth);
   const num = t => Number(String(t).replace('−', '-').replace(/[^0-9.+-]/g, ''));
   const keys = G.list.map(x => x.k).sort();
-  assert.deepEqual(J_(Object.keys(SRC).sort()), J_(keys), 'sources for every gauge');
-  assert.deepEqual(J_(Object.keys(ABOUT).sort()), J_([...keys, 'big'].sort()), 'an explanation for every gauge and for the big needle');
+  assert.deepEqual(J_(Object.keys(SRC).sort()), J_([...keys, 'events'].sort()), 'sources for every gauge and for the event alarm');
+  assert.deepEqual(J_(Object.keys(ABOUT).sort()), J_([...keys, 'big', 'events'].sort()), 'an explanation for every gauge, the big needle and the event alarm');
   assert.deepEqual(J_(Object.keys(REC.each).sort()), J_(keys), 'the record of every gauge is still kept, though the list no longer shows it');
   for (const a of Object.values(ABOUT)) for (const f of ['what', 'idea', 'read']) assert.ok(typeof a[f] === 'string' && a[f].length > 30 && a[f].length <= 330 && /[.]$/.test(a[f]), f + ': ' + a[f]);
   /* the owner, 2026-12-27: "This is too technical" and, of the measured record, "I don't need any of that stuff" */
@@ -256,7 +256,7 @@ test('a gauge\'s detail in plain words: what it is, the idea behind it, what the
   assert.equal(num(bd.sections[5].rows[0].v), both.big);
   assert.equal(num(B[5].rows[0].v), g.big); assert.equal(B[5].rows[1].v, g.word);
   assert.match(B[6].rows[0].k, /Stochastic.*Cyclicals/);
-  assert.deepEqual(J_(B[7].rows.map(r => r.k.replace(/:.*/, ''))), ['VIX', 'Breadth', 'Breadth', 'Fear & Greed', '50-day vs 200-day', '50-day vs 200-day', 'Each small needle, the two sides and the big needle']);
+  assert.deepEqual(J_(B[7].rows.map(r => r.k.replace(/:.*/, ''))), ['VIX', 'Breadth', 'Breadth', 'Fear & Greed', '50-day vs 200-day', '50-day vs 200-day', 'Event alarm', 'Event alarm', 'Each small needle, the two sides and the big needle']);
   assert.deepEqual(J_(g.parts.buy.map(p => Math.round(p.share))), [50, 25, 25]);
   /* a missing reading re-bases the others' shares, and its line says it is left out */
   const noVix = structuredClone(J_(input)); delete noVix.market.vix;
@@ -280,6 +280,97 @@ test('a gauge\'s detail in plain words: what it is, the idea behind it, what the
   assert.deepEqual(J_(none.map(s => s.h)), ['What it is', 'The idea behind it', 'What the numbers mean', 'The buy side: fear in the market', 'The short side: the trend', 'Shown for you to read, not counted', 'Where each number comes from']);
   assert.equal(d.layersGaugeDetail('nope', input, breadth), null);
   assert.equal(typeof d.layersGaugeEachWords, 'undefined', 'the record in words is gone with the history lines');
+});
+
+/* The event alarm (owner 2026-12-27: "even though the fear will lead you to buy a stock, the fear is actually real, and
+   the potential for the stock to go down further is real ... Can you incorporate that as a major gauge?"). */
+const withFar = (input, far, at = '2026-12-24') => { const i = J_(input); i.market.vix.t = ['2026-12-23', '2026-12-24']; if (far != null) i.market.vix3m = { t: ['2026-12-23', at], c: [far + 1, far] }; return i; };
+test('the event alarm: the VIX over its 3-month version of the same day, Watch past 0.95 and Alarm past 1.00 on the figure as printed', () => {
+  const d = load(), E = d.LAYERS_GAUGES.events;
+  assert.deepEqual(J_([E.scale, E.watch, E.alarm, E.hold, E.words]), [[[0.9, 0], [0.95, -20], [1, -47], [1.1, -73], [1.2, -100]], 0.95, 1, 47, ['Calm', 'Watch', 'Alarm']]);
+  assert.ok(Object.isFrozen(E) && Object.isFrozen(E.scale) && E.why.length === 3 && E.why.every(w => w.length <= 44));
+  const at = (vix, far) => d.layersEventAlarm(withFar(inputOf({ vix, fg: 50 }), far));
+  assert.deepEqual(J_(at(14.82, 18.71)), { at: '2026-12-24', vix: 14.82, vix3m: 18.71, ratio: 0.79, text: '0.79', needle: 0, level: 0, word: 'Calm', why: E.why[0] });
+  /* the edges belong to the calmer side: 0.95 is still Calm, 1.00 still Watch */
+  assert.deepEqual(J_([at(19, 20), at(19.2, 20), at(20, 20), at(20.2, 20)].map(x => [x.text, x.word, x.needle])), [['0.95', 'Calm', -20], ['0.96', 'Watch', -25], ['1.00', 'Watch', -47], ['1.01', 'Alarm', -50]]);
+  /* ...and they are read on the figure as printed: 1.004 prints 1.00 and is not an alarm */
+  assert.deepEqual(J_([at(20.08, 20), at(20.12, 20)].map(x => [x.text, x.level])), [['1.00', 1], ['1.01', 2]]);
+  assert.deepEqual(J_([at(24, 20), at(30, 20), at(12, 20)].map(x => x.needle)), [-100, -100, 0], 'the dial stops at its ends and never leans buy');
+  /* no 3-month close for the scored day is no reading, never another day's */
+  const none = { at: '2026-12-24', vix: 20, vix3m: null, ratio: null, text: '—', needle: null, level: null, word: null, why: null };
+  assert.deepEqual(J_(d.layersEventAlarm(withFar(inputOf({ vix: 20, fg: 50 }), null))), none);
+  assert.deepEqual(J_(d.layersEventAlarm(withFar(inputOf({ vix: 20, fg: 50 }), 15, '2026-12-22'))), none, 'a 3-month series that ends on another day');
+  assert.deepEqual(J_(d.layersEventAlarm({})), { ...none, at: null, vix: null });
+  /* ...and the VIX too must be the scored close's own: a VIX series that ends a day early is no reading, whatever that day said
+     (45 over 36 on the 23rd would be an Alarm), and so is an input with no dates on its VIX */
+  const early = withFar(inputOf({ vix: 45, fg: 50 }), 36); early.market.vix.t = ['2026-12-22', '2026-12-23']; early.market.vix3m.t = ['2026-12-22', '2026-12-23'];
+  assert.deepEqual(J_(d.layersEventAlarm(early)), { ...none, vix: null }, 'both series end the day before the scored close');
+  const late = withFar(inputOf({ vix: 45, fg: 50 }), 36); late.market.vix.t = ['2026-12-23', '2026-12-26']; late.market.vix3m.t = ['2026-12-23', '2026-12-26'];
+  assert.deepEqual(J_(d.layersEventAlarm(late)), { ...none, vix: null }, 'nor a day after it');
+  assert.deepEqual(J_(d.layersEventAlarm({ ...inputOf({ vix: 45, fg: 50 }), market: { ...inputOf({ vix: 45, fg: 50 }).market, vix3m: { t: ['2026-12-24'], c: [36] } } })), { ...none, vix: null, vix3m: 36 }, 'a VIX with no dates cannot be placed on the scored close');
+  const badDay = withFar(inputOf({ vix: 45, fg: 50 }), 36); badDay.asOf = 'today';
+  assert.deepEqual(J_(d.layersEventAlarm(badDay)), { ...none, at: null, vix: null });
+  /* the demo input carries its own, an ordinary day */
+  const demo = d.layersEventAlarm(d.buildDemoLayersInput(new d.Date()));
+  assert.deepEqual([demo.text, demo.word], ['0.89', 'Calm']);
+});
+test('while the event alarm is on, the big needle is held at the top of Lean buy; the sum, its shade\'s record and the lines say so', () => {
+  const d = load(), G = d.LAYERS_GAUGES, REC = d.LAYERS_GAUGES_RECORD;
+  /* panic: VIX 45 (needle +100), breadth 5 (+100), Fear & Greed 5 (+100): the sum is +100 */
+  const panic = inputOf({ vix: 45, fg: 5 }), on = d.layersGauges(withFar(panic, 36), 5), off = d.layersGauges(withFar(panic, 50), 5), noFar = d.layersGauges(withFar(panic, null), 5);
+  assert.deepEqual([on.events.word, on.sum, on.sumWord, on.big, on.word, on.zone, on.held], ['Alarm', 100, 'Strong buy', 47, 'Lean buy', 4, true]);
+  /* yesterday's alarm holds nothing today: the same panic with both series ending the day before the scored close */
+  const stale = withFar(panic, 36); stale.market.vix.t = ['2026-12-22', '2026-12-23']; stale.market.vix3m.t = ['2026-12-22', '2026-12-23'];
+  const old = d.layersGauges(stale, 5);
+  assert.deepEqual([old.events.level, old.big, old.held], [null, 100, false], 'an alarm read on another close holds nothing');
+  assert.deepEqual(J_([on.record, on.note, on.recordZone]), J_([REC.zones[6], REC.notes[6], 6]), 'the record is the sum\'s own shade: those are the days measured');
+  assert.deepEqual([off.events.word, off.sum, off.big, off.word, off.held], ['Calm', 100, 100, 'Strong buy', false]);
+  assert.deepEqual([noFar.events.level, noFar.big, noFar.held], [null, 100, false], 'no reading holds nothing');
+  const watch = d.layersGauges(withFar(panic, 46), 5);
+  assert.deepEqual([watch.events.text, watch.events.word, watch.big, watch.held], ['0.98', 'Watch', 100, false], 'a Watch warns and holds nothing');
+  assert.deepEqual(J_([on.buy, on.parts.buyV, on.list.map(x => x.needle)]), J_([off.buy, off.parts.buyV, off.list.map(x => x.needle)]), 'the hold changes the big needle only');
+  /* the hold starts PAST its mark: a sum standing on it is not held (VIX 30 alone gives 36.5, shown +37) */
+  const mild = withFar(inputOf({ vix: 30, fg: 50 }), 25), at = hold => d.layersGauges(mild, 55, { ...G, events: { ...G.events, hold } });
+  assert.deepEqual([at(47).events.word, at(47).sum, at(47).big, at(47).held], ['Alarm', 37, 37, false]);
+  assert.deepEqual([at(37).big, at(37).held, at(36).big, at(36).held], [37, false, 36, true]);
+  /* the alarm never holds the short side */
+  const down = d.layersGauges(withFar(inputOf({ vix: 20, fg: 50, was: 100, now: 92 }), 15), 55);
+  assert.ok(down.events.level === 2 && down.big < 0 && down.big === down.sum && !down.held);
+  /* the record behind the hold: on and off add up to every day measured, buy days to their own count */
+  const R = REC.events;
+  assert.deepEqual([R.from, R.on.days + R.off.days, R.buyOn.days + R.buyOff.days], ['2006-07-17', 5122, 340]);
+  assert.ok(R.on.fell10 > R.off.fell10 && R.buyOn.fell10 > R.buyOff.fell10 && R.buyOn.worst < R.buyOff.worst);
+  /* the big gauge's lines: the sum as summed, then the hold, then the shade the needle is shown in */
+  const big = d.layersGaugeDetail('big', withFar(panic, 36), 5).sections, need = big.find(s => s.h === 'The big needle').rows;
+  assert.deepEqual(J_(need.map(r => [r.k, r.v])), [['Buy side 100.00 minus short side 0.00, rounded to a whole point', '+100'],
+    ['The event alarm is on (the VIX is 1.25 times its 3-month version), so the needle is held at the top of Lean buy', '+47'], ['That falls in the shade above +20, up to +47', 'Lean buy']]);
+  assert.deepEqual(J_(big[2].rows.slice(1).map(r => [r.k, r.v])), [['The big needle today', '+47: Lean buy'], ['Held by the event alarm: fear alone would read +100, Strong buy', 'held']]);
+  assert.equal(d.layersGaugeDetail('big', withFar(panic, 50), 5).sections.find(s => s.h === 'The big needle').rows.length, 2, 'no hold line on a calm day');
+  assert.deepEqual(J_(big.at(-1).rows.slice(-3).map(r => r.k)), ['Event alarm: the 3-month VIX close', 'Event alarm: the VIX over its 3-month version', 'Each small needle, the two sides and the big needle']);
+});
+test('the event alarm\'s detail: the same four plain parts, its two closes with their date, and what it does to the big needle', () => {
+  const d = load(), G = d.LAYERS_GAUGES, A = d.LAYERS_GAUGE_ABOUT.events, panic = inputOf({ vix: 45, fg: 5 });
+  const of = (inp, br) => d.layersGaugeDetail('events', inp, br), S = of(withFar(panic, 36), 5).sections;
+  assert.deepEqual(J_(S.map(s => s.h)), ['What it is', 'The idea behind it', 'What the numbers mean', 'On the dial', 'The news watch', 'Where each number comes from']);
+  assert.deepEqual(J_([S[0].rows, S[1].rows, S[2].rows[0]]), [[{ k: A.what, note: true }], [{ k: A.idea, note: true }], { k: A.read, note: true }]);
+  assert.deepEqual(J_(S[2].rows.slice(1)), [{ k: 'VIX close', d: '2026-12-24', v: '45.00' }, { k: '3-month VIX close', d: '2026-12-24', v: '36.00' },
+    { k: 'The VIX divided by its 3-month version', d: '2026-12-24', v: '1.25', reading: true }, { k: 'In plain words', v: G.events.why[2], words: true }]);
+  assert.deepEqual(J_(S[3].rows.map(r => [r.k, r.v])), [['Straight up is 0.90 or lower (calm), far left (!) is 1.20 or higher. It never leans buy', '0 to −100'],
+    ['Today\'s 1.25 is at or past the end of the dial (1.20)', 'needle at −100'], ['Up to 0.95 is Calm, above it Watch, and above 1.00 the Alarm is on', 'Alarm'],
+    ['While it says Alarm, the big needle is held at +47, the top of Lean buy, however much fear adds', 'holding: +100 shown as +47']]);
+  assert.ok(S[4].rows.length === 1 && S[4].rows[0].note && /not connected yet/.test(S[4].rows[0].k), 'the news watch says it is not connected');
+  assert.deepEqual(J_(S[5].rows.map(r => r.k)), ['The VIX close', 'The 3-month VIX close', 'The VIX over its 3-month version', 'The needle and its lean']);
+  /* in between two marks, calm, and an alarm with nothing to hold */
+  const calm = of(withFar(inputOf({ vix: 19.4, fg: 50 }), 20), 55).sections[3].rows;
+  assert.deepEqual(J_(calm.slice(1).map(r => [r.k, r.v])), [['Today\'s 0.97 falls between 0.95 (marked −20 on the dial) and 1.00 (marked −47)', 'needle at −31'], ['Up to 0.95 is Calm, above it Watch, and above 1.00 the Alarm is on', 'Watch'],
+    ['While it says Alarm, the big needle is held at +47, the top of Lean buy, however much fear adds', 'not holding today']]);
+  assert.equal(of(withFar(inputOf({ vix: 30, fg: 50 }), 25), 55).sections[3].rows[3].v, 'on, nothing to hold');
+  /* no 3-month close: the explanations stand and every figure says so */
+  const none = of(withFar(panic, null), 5).sections;
+  assert.deepEqual(J_(none[2].rows.slice(1).map(r => [r.k, r.d == null, r.v])), [['VIX close', false, '45.00'], ['3-month VIX close: none for this close', true, '—'], ['The VIX divided by its 3-month version', true, '—'], ['In plain words', true, 'No reading today.']]);
+  assert.deepEqual(J_(none[3].rows.slice(1).map(r => r.v)), ['—', '—', '—']);
+  /* no history in it either */
+  for (const s of S) for (const r of s.rows) assert.doesNotMatch(r.k + ' ' + (r.v || ''), /\bspells?\b|\bsessions?\b|any day|rose \d+%|since \d{4}|\d{4} to \d{4}/, r.k);
 });
 
 test('money flow is price WITH volume: the close within the day\'s range, weighted by that day\'s volume', () => {

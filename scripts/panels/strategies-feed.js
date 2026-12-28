@@ -337,7 +337,7 @@ async function lyLivePoll() {
     /* the Trading signals panel reads the same payload, once per new session (off the paint: ~600 tickers × a year) */
     if (fresh && input) { const inp = input; setTimeout(() => { sgSetInput(inp); sgPaintLamp(); }, 0); }
     /* the Gauges panel reads it too: thirteen readings and one sum, so it is drawn with the chart */
-    if (fresh && input) ggSetInput(input, lyData.breadth);
+    if (fresh && input) ggSetInput(input, lyData.breadth, true);
   }
   lyLiveSchedule(behind ? LY_POLL_BEHIND_MS : LY_POLL_CURRENT_MS);
 }
