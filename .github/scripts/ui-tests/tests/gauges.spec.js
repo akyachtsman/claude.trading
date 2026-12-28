@@ -441,7 +441,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect(await tileOf()).toEqual([N.fail.old, '—', 'no reading', 'world, US and sectors', 'old', '', '', 0, 1]);
   await page.evaluate(() => ggTakeWatch(null));
   expect(await tileOf().then(t => [t[0], t[1], t[4]])).toEqual(['The last reading of the news failed.', '—', 'error']);
-  /* not connected (the live page until the owner's deploy): named, no needle, no line, and it opens nothing */
+  /* not connected (the live page with the switch off, or before any answer): named, no needle, no line, and it opens nothing */
   await page.evaluate(() => { ggWatchGood = null; ggWatchFail = null; renderGauges(); });
   expect(await tileOf()).toEqual([N.off, 'off', 'not counted', 'no feed yet', 'off', '', '', 0, 0]);
   await expect(alertBar).toBeHidden();
@@ -451,10 +451,10 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect(await page.evaluate(() => ggData.big)).toBe(N.big);
   const asked = [];
   page.on('request', q => { if (/desk-news/.test(q.url())) asked.push(q.url()); });
-  await page.evaluate(() => { ggStartWatch(); return ggLoadWatch(); });
-  expect([N.live, asked.length], 'the watch\'s switch is off until the deploy is approved: the page never asks').toEqual([false, 0]);
+  await page.evaluate(() => ggSetInput(buildDemoLayersInput(new Date()), 50));
+  expect([N.live, asked.length], 'the watch\'s switch is on (since the deploy of 2026-12-28), and the demo still never asks').toEqual([true, 0]);
 
-  /* 11. With the switch on (config.js rewritten: the page as it will be after the deploy) the page asks once at the
+  /* 11. With the switch on (as config.js ships it since the deploy of 2026-12-28) the page asks once at the
      start, and each answer sets ONE timer for the next request, counted from the reading's own time. A fixed half-hour
      timer would land seconds before the server's kept reading runs out, so the list would be an hour old before it
      is replaced. The server is a stand-in here and the timer is caught, never waited for. */
@@ -464,8 +464,8 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await on.route(/\/scripts\/config\.js/, async r => {
     try {
       const res = await r.fetch(), shipped = await res.text();
-      expect(shipped, 'the watch\'s switch is in config.js, off as shipped').toContain('const DESK_WATCH_LIVE = false;');
-      await r.fulfill({ response: res, body: shipped.replace('const DESK_WATCH_LIVE = false;', 'const DESK_WATCH_LIVE = true;') });
+      expect(shipped, 'the watch\'s switch is in config.js, on as shipped').toContain('const DESK_WATCH_LIVE = true;');
+      await r.fulfill({ response: res, body: shipped });
     } catch (e) { if (!shut) throw e; }
   });
   await gotoDemo(on, '#ggBig svg', 20000);

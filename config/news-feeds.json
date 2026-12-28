@@ -26,7 +26,12 @@
     "watch (optional): the feeds the Gauges panel's news watch reads, as",
     "{ group: world | us | market, src, url (https) }, 12 at most. Leave it",
     "out to use desk-news's built-in list; an empty or malformed list also",
-    "falls back to it. The watch's click-through shows each feed's count."
+    "falls back to it. The watch's click-through shows each feed's count.",
+    "Set 2026-12-28, after the first live reading: every search.cnbc.com",
+    "feed answered the server nothing (the built-in list's five, and the",
+    "four in general above), while Google News searches and MarketWatch",
+    "answered. So the watch reads searches by subject, CNBC by way of a",
+    "Google News search of its site, and Dow Jones's own feeds."
   ],
   "general": [
     { "src": "CNBC", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114" },
@@ -36,6 +41,19 @@
     { "src": "MarketWatch", "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories" },
     { "src": "FRED", "url": "https://fredblog.stlouisfed.org/feed/" },
     { "src": "St. Louis Fed", "url": "https://www.stlouisfed.org/rss/page%20resources/publications/blog-entries" }
+  ],
+  "watch": [
+    { "group": "world", "src": "Google News", "url": "https://news.google.com/rss/search?q=war%20OR%20sanctions%20OR%20ceasefire%20OR%20missile%20OR%20invasion%20when%3A2d&hl=en-US&gl=US&ceid=US:en" },
+    { "group": "world", "src": "Google News", "url": "https://news.google.com/rss/search?q=OPEC%20OR%20coup%20OR%20%22sovereign%20default%22%20OR%20%22central%20bank%22%20OR%20outbreak%20OR%20earthquake%20when%3A2d&hl=en-US&gl=US&ceid=US:en" },
+    { "group": "world", "src": "WSJ World", "url": "https://feeds.content.dowjones.io/public/rss/RSSWorldNews" },
+    { "group": "us", "src": "Google News", "url": "https://news.google.com/rss/search?q=%22Federal%20Reserve%22%20OR%20Congress%20OR%20tariffs%20OR%20shutdown%20OR%20%22Supreme%20Court%22%20when%3A2d&hl=en-US&gl=US&ceid=US:en" },
+    { "group": "us", "src": "Google News", "url": "https://news.google.com/rss/search?q=CPI%20OR%20%22jobs%20report%22%20OR%20GDP%20OR%20%22debt%20ceiling%22%20OR%20%22export%20controls%22%20OR%20strike%20when%3A2d&hl=en-US&gl=US&ceid=US:en" },
+    { "group": "us", "src": "Google News", "url": "https://news.google.com/rss/search?q=site%3Acnbc.com%20politics%20OR%20economy%20when%3A2d&hl=en-US&gl=US&ceid=US:en" },
+    { "group": "market", "src": "Google News", "url": "https://news.google.com/rss/search?q=site%3Acnbc.com%20markets%20OR%20stocks%20OR%20earnings%20when%3A1d&hl=en-US&gl=US&ceid=US:en" },
+    { "group": "market", "src": "Google News", "url": "https://news.google.com/rss/search?q=%22reports%20earnings%22%20OR%20%22earnings%20this%20week%22%20OR%20FDA%20OR%20recall%20OR%20antitrust%20when%3A2d&hl=en-US&gl=US&ceid=US:en" },
+    { "group": "market", "src": "MarketWatch", "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories" },
+    { "group": "market", "src": "MarketWatch", "url": "https://feeds.content.dowjones.io/public/rss/mw_marketpulse" },
+    { "group": "market", "src": "WSJ Markets", "url": "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain" }
   ],
   "perTicker": { "enabled": true, "maxPerSymbol": 3 },
   "maxItems": 30
