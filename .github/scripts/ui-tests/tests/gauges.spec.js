@@ -74,7 +74,8 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
       bands: [...svg.querySelectorAll('.gg-band')].map(b => b.getAttribute('class').replace('gg-band ', '')), ticks: svg.querySelectorAll('.gg-tick').length };
   }));
   expect(tiles.length).toBe(10);
-  const chip = g => (g.side === 'buy' ? 'buy ' + g.weight + '%' : g.side === 'short' ? 'short ' + g.weight + '%' : 'weight 0');
+  /* ONE label on every gauge: how much it counts toward the big needle (the owner, 2026-12-27) */
+  const chip = g => (g.side === 'buy' || g.side === 'short' ? 'counts ' + g.weight + '% of ' + g.side : 'counts 0%');
   const GREY = ['gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn'];
   for (const [i, g] of want.list.entries()) {
     const t = tiles[i];
@@ -85,7 +86,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     /* why it leans: the rule's own phrase for the side the needle stands on, above the dial, and in the dial's name */
     expect([t.why, t.unit], g.k + ': its phrase and its symbol').toEqual([g.why, g.unit]);
     expect(t.lean, g.k).toBe(g.needle > 20 ? 'buy' : g.needle < -20 ? 'short' : 'flat');
-    expect(t.order, g.k + ': the name, the reason, the dial with its reading, the symbol').toBe('gg-name gg-why gg-dial gg-unit');
+    expect(t.order, g.k + ': the name, the reason, the dial with its reading inside it and its label under it, the symbol').toBe('gg-name gg-why gg-dial gg-unit');
     expect(t.label).toContain(g.why);
     expect(t.title, g.k + ': the scale is in the tooltip').toMatch(/: S at .+, 0 at .+, B at .+\.$/);
     expect(t.ticks, 'a small dial has a tick every 10 points').toBe(21);
@@ -94,7 +95,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect(want.list.filter(g => g.side === 'buy').map(g => [g.k, g.weight]), 'the proposed buy side').toEqual([['vix', 50], ['breadth', 25], ['fearGreed', 25]]);
   expect(want.list.filter(g => g.side === 'short').map(g => [g.k, g.weight]), 'the proposed short side').toEqual([['cross', 100]]);
   expect([tiles[9].k, tiles[9].name, tiles[9].val, tiles[9].chip, tiles[9].turn, tiles[9].bands], 'the options tile: named, no needle, no weight')
-    .toEqual(['options', 'Calls vs puts', 'shadow', 'weight 0', null, GREY]);
+    .toEqual(['options', 'Calls vs puts', 'shadow', 'counts 0%', null, GREY]);
 
   // 4. Green and red are the dial's own colours on every gauge, one that weighs nothing included; only the options tile is grey.
   //    The legend shows the three chips and says what each means.
@@ -105,9 +106,20 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect(paint.g).toBe('rgb(18, 161, 80)');
   expect(paint.r).toBe('rgb(217, 43, 43)');
   expect([paint.zeroR, paint.zeroG, paint.shadow]).toEqual([paint.r, paint.g, paint.n]);
-  expect(await page.locator('#gaugesPanel .gg-legend > span:not(.gg-note)').allTextContents()).toEqual(['buy 50% its share of the buy side', 'short 100% its share of the short side', 'weight 0 shown, not counted']);
-  expect(await page.locator('#gaugesPanel .gg-legend .gg-w').evaluateAll(w => w.map(x => x.className))).toEqual(['gg-w gg-w--buy', 'gg-w gg-w--short', 'gg-w gg-w--zero']);
-  await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('The big needle is the buy side minus the short side.');
+  expect(await page.locator('#gaugesPanel .gg-legend > span:not(.gg-note)').allTextContents()).toEqual(['counts 50% of buy its share of the buy side', 'counts 100% of short its share of the short side', 'counts 0% shown for you to read; it does not move the big needle', 'counts as a cap while its alarm is on, the big needle is held at Lean buy']);
+  expect(await page.locator('#gaugesPanel .gg-legend .gg-w').evaluateAll(w => w.map(x => x.className))).toEqual(['gg-w gg-w--buy', 'gg-w gg-w--short', 'gg-w gg-w--zero', 'gg-w gg-w--cap']);
+  await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText("Every gauge's label says how much it counts toward the big needle, which is the buy side minus the short side.");
+  /* every tile carries exactly one label, and each is one of the legend's four wordings */
+  const labels = await page.locator('#ggRows .gg-tile').evaluateAll(ts => ts.map(t => [...t.querySelectorAll('.gg-w')].map(w => w.textContent)));
+  expect(labels.every(l => l.length === 1 && /^counts (\d+% of (buy|short)|0%|as a cap)$/.test(l[0])), 'one uniform label a tile: ' + JSON.stringify(labels)).toBe(true);
+  /* the reading stands inside the dial, in its window, over the needle's foot and inside the face */
+  const inside = await page.locator('#ggRows .gg-tile').evaluateAll(ts => ts.map(t => { const svg = t.querySelector('svg.gg-fan'), v = svg.querySelector('text.gg-val'), w = svg.querySelector('.gg-win');
+    if (!v || !w) return t.dataset.k + ': no reading in the dial';
+    const a = svg.getBoundingClientRect(), b = v.getBoundingClientRect(), c = w.getBoundingClientRect();
+    return b.left >= c.left - 0.5 && b.right <= c.right + 0.5 && c.left >= a.left && c.right <= a.right && c.top >= a.top && c.bottom <= a.bottom && b.width > 0 && !t.querySelector('.gg-reading') ? null : t.dataset.k + ': the reading leaves its window or the dial'; }).filter(Boolean));
+  expect(inside, 'the reading is inside every dial').toEqual([]);
+  const dialW = await page.locator('#ggRows .gg-tile svg.gg-fan').evaluateAll(f => f.map(x => Math.round(x.getBoundingClientRect().width)));
+  expect(Math.min(...dialW), 'the small dials are a tad bigger than the 72px they had: ' + dialW).toBeGreaterThanOrEqual(96);
 
   expect(want.list.find(g => g.k === 'stoch').unit, 'the Stochastic names its symbol').toBe('SPY, 13-week %K');
   expect(new Set(want.list.map(g => g.why)).size, 'nine phrases of their own').toBe(9);
@@ -144,8 +156,10 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect({ page: fit.page, out: fit.out, wide: fit.wide, cut: fit.cut }, 'nothing spills and nothing is cut off').toEqual({ page: true, out: 0, wide: 0, cut: 0 });
   expect(fit.lines, 'a phrase is brief: two lines at most above its dial').toBeLessThanOrEqual(2);
   /* The owner, 2026-12-27: "the gauge panel is way too big. Let's shrink it." It was 852px tall on a desktop, 2,541 on a
-     tablet and 2,504 on a phone; these ceilings keep it from growing back (measured 443, 793 and 1,523). */
-  const ceiling = fit.vw > 1180 ? 540 : fit.vw > 640 ? 920 : 1750;
+     tablet and 2,504 on a phone; these ceilings keep it from growing back. Raised once, on his word (2026-12-27: "you
+     can make the gauges a tad bit bigger"): a dial went from 72px to 108px with its reading inside it and its label
+     under it (measured 530, 965 and 1,758; before that 456, 820 and 1,467 under ceilings of 540, 920 and 1,750). */
+  const ceiling = fit.vw > 1180 ? 580 : fit.vw > 640 ? 1030 : 1860;
   expect(fit.h, 'the panel stays compact at ' + fit.vw + 'px wide').toBeLessThanOrEqual(ceiling);
   /* and the alert line above it stays a line: three events at most, one row on a desktop (measured 32, 74 and 133) */
   expect(fit.alert, 'the alert line stays brief at ' + fit.vw + 'px wide').toBeLessThanOrEqual(fit.vw > 1180 ? 64 : fit.vw > 640 ? 120 : 190);
@@ -310,6 +324,42 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   /* the options tile has no reading to list: a click on it opens nothing */
   await page.locator('.gg-tile--shadow[data-k="options"]').click();
   await expect(back).toBeHidden();
+  /* 8b. Every list opens on the gauge itself, drawn large (the owner, 2026-12-27: "When I click, can you also show me the
+     gauge in more detail?"): the same needle, the gauge's own values at every step of its scale, its reading in the
+     window, and beside it where it stands, its phrase and its one label. No two texts on the face touch. */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggSetInput(buildDemoLayersInput(new Date()), 50); });
+  const figWant = await page.evaluate(() => { const input = buildDemoLayersInput(new Date()), br = 50;
+    return ['big', ...LAYERS_GAUGES.list.map(g => g.k), 'events', 'news'].map(k => { const d = k === 'news' ? layersNewsDetail(ggWatchModel()) : layersGaugeDetail(k, input, br); return [k, d.dial]; }); });
+  expect(figWant.map(f => f[0])).toEqual(['big', 'vix', 'breadth', 'fearGreed', 'stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals', 'events', 'news']);
+  for (const [k, dl] of figWant) {
+    await page.evaluate(k => openGaugeDetail(k), k);
+    await expect(back).toBeVisible();
+    const fig = await page.evaluate(() => { const f = document.querySelector('#ggDetailBody > .gg-dfig'), svg = f && f.querySelector('svg.gg-fan'); if (!svg) return null;
+      const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }, hit = (a, b) => a[0] < b[2] - 0.5 && b[0] < a[2] - 0.5 && a[1] < b[3] - 0.5 && b[1] < a[3] - 0.5;
+      const marks = [...svg.querySelectorAll('.gg-t--mark')], win = svg.querySelector('.gg-win'), ends = [...svg.querySelectorAll('.gg-t--s, .gg-t--b')], needle = svg.querySelector('.gg-needle');
+      const on = [...marks, ...ends, ...(win ? [win] : [])].map(e => [e.textContent || 'window', box(e)]), touch = [];
+      for (let i = 0; i < on.length; i++) for (let j = i + 1; j < on.length; j++) if (hit(on[i][1], on[j][1])) touch.push(on[i][0] + ' / ' + on[j][0]);
+      const s = box(svg), p = box(document.getElementById('ggDetailPanel')), ids = [...document.querySelectorAll('[id]')].map(e => e.id);
+      return { first: f === document.getElementById('ggDetailBody').firstElementChild, k: f.dataset.k, needle: f.dataset.needle, marks: marks.map(m => m.textContent), read: svg.querySelector('text.gg-val').textContent, touch,
+        turn: needle ? needle.getAttribute('transform') : null, ticks: svg.querySelectorAll('.gg-tick').length, role: svg.getAttribute('role'), label: svg.getAttribute('aria-label'),
+        word: f.querySelector('.gg-dfig-side .gg-chip').textContent, why: (f.querySelector('.gg-dfig-why') || {}).textContent || null, counts: (f.querySelector('.gg-dfig-side .gg-w') || {}).textContent || null,
+        width: Math.round(s[2] - s[0]), inside: s[0] >= p[0] && s[2] <= p[2] + 0.5, dup: ids.filter((x, i) => ids.indexOf(x) !== i),
+        winIn: !win || (box(win)[0] >= s[0] && box(win)[2] <= s[2] && box(svg.querySelector('text.gg-val'))[0] >= box(win)[0] - 0.5 && box(svg.querySelector('text.gg-val'))[2] <= box(win)[2] + 0.5) }; });
+    expect(fig, k + ': the list opens on the gauge').not.toBeNull();
+    expect([fig.first, fig.k, fig.needle, fig.read, fig.word, fig.why, fig.counts], k).toEqual([true, k, dl.v == null ? '' : String(dl.v), dl.text, dl.word, dl.why, dl.counts]);
+    expect(fig.marks, k + ': the scale carries its own values, from S to B').toEqual((dl.marks || []).slice().sort((a, b) => a[0] - b[0]).map(m => m[1]));
+    expect(fig.touch, k + ': no two texts on the face touch').toEqual([]);
+    expect([fig.inside, fig.winIn, fig.dup, fig.role], k + ': inside the list, the reading inside its window, no id used twice').toEqual([true, true, [], 'img']);
+    expect(fig.width, k + ': drawn large').toBeGreaterThanOrEqual(Math.min(400, page.viewportSize().width - 110));
+    expect(fig.ticks, 'a tick every 5 points').toBe(41);
+    expect(fig.label, k).toContain(dl.text);
+    if (dl.v != null) expect(angle(fig.turn), k + ': the same needle').toBeCloseTo(dl.v / 2, 1);
+    await page.keyboard.press('Escape');
+    await expect(back).toBeHidden();
+  }
+  const cap = figWant.find(f => f[0] === 'events')[1], vixDial = figWant.find(f => f[0] === 'vix')[1];
+  expect([cap.counts, vixDial.counts, figWant.find(f => f[0] === 'news')[1].counts, figWant[0][1].counts]).toEqual(['counts as a cap', 'counts 50% of buy', 'counts 0%', null]);
+  expect(vixDial.marks.map(m => m[1]), 'idle zeros are dropped on the face').toEqual(['10', '12', '14', '16', '18', '20', '25', '30', '40']);
   await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('Click a gauge for its readings and sources, line by line.');
 
   // 9. The event alarm (the owner, 2026-12-27: "the fear is actually real ... Can you incorporate that as a major gauge?"):
@@ -320,10 +370,10 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect([calm.ev.text, calm.ev.word, calm.held]).toEqual(['0.89', 'Calm', false]);
   expect(await evTile.evaluate(t => [t.querySelector('.gg-name').textContent, t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelector('.gg-unit').textContent, t.dataset.level, t.dataset.needle,
     [...t.querySelectorAll('.gg-band')].map(b => b.getAttribute('class').replace('gg-band ', '')).join(), [...t.querySelectorAll('svg text')].map(x => x.textContent).join('|')]))
-    .toEqual(['Event alarm', calm.why[0], '0.89', 'calm', 'VIX vs its 3-month', '0', '0', 'gg-z0,gg-z1,gg-z2,gg-zn,gg-zn,gg-zn,gg-zn', '!']);
+    .toEqual(['Event alarm', calm.why[0], '0.89', 'counts as a cap', 'VIX vs its 3-month', '0', '0', 'gg-z0,gg-z1,gg-z2,gg-zn,gg-zn,gg-zn,gg-zn', '!|0.89']);
   await expect(page.locator('#ggHeld')).toHaveCount(0);
   await expect(page.locator('#ggSide .gg-alarm')).toHaveCount(0);
-  await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('While the event alarm is on, it is held at Lean buy.');
+  await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('The news watch warns only and moves no needle.');
   /* a panic with the alarm on: fear alone would read Strong buy; the needle stands at +47 and says who holds it */
   const panic = (vix, far, fg, br) => page.evaluate(([vix, far, fg, br]) => { const input = buildDemoLayersInput(new Date()), m = input.market;
     m.vix.c[m.vix.c.length - 1] = vix; if (far == null) delete m.vix3m; else m.vix3m.c[m.vix3m.c.length - 1] = far;
@@ -336,12 +386,12 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(page.locator('#ggHeld')).toHaveText('Held by the event alarm');
   expect(angle(await page.locator('#ggBig .gg-needle').getAttribute('transform')), 'the big needle is drawn where it is held').toBeCloseTo(23.5, 1);
   expect(await evTile.evaluate(t => [t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelector('.gg-w').className, t.dataset.level, t.dataset.needle]))
-    .toEqual([hot.why[2], '1.25', 'holding buy', 'gg-w gg-w--alarm', '2', '-100']);
+    .toEqual([hot.why[2], '1.25', 'counts as a cap', 'gg-w gg-w--cap gg-w--alarm', '2', '-100']);
   await expect(page.locator('#ggSide .gg-sum')).toContainText('held at +47 by the event alarm');
   await expect(page.locator('#ggSide .gg-alarm')).toHaveText('Held at Lean buy. Fear alone would read +' + hot.sum + ' (' + hot.sumWord + '), but the event alarm is on: the VIX is 1.25 times its 3-month version, so the market is pricing trouble now. On buy days like this since 2006 the S&P 500 fell 10% or more within a month '
     + hot.rec.buyOn.fell10 + '% of the time, against ' + hot.rec.buyOff.fell10 + '% with the alarm off.');
   expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nothing is cut off while it holds').toEqual([true, 0, 0, 0]);
-  expect(await fitOf().then(f => f.h), 'still compact while it holds').toBeLessThanOrEqual(await page.evaluate(() => innerWidth >= 1180 ? 560 : innerWidth >= 640 ? 960 : 1750));
+  expect(await fitOf().then(f => f.h), 'still compact while it holds').toBeLessThanOrEqual(await page.evaluate(() => innerWidth >= 1180 ? 630 : innerWidth >= 640 ? 1150 : 2040));   /* measured 581, 1,078 and 1,922 with the bigger dials */
   /* its own list: the same plain parts, the two closes, and what it is doing to the big needle */
   await evTile.locator('button.gg-open').click();
   await expect(page.locator('#ggDetailTitle')).toHaveText('Event alarm');
@@ -359,14 +409,14 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   const mild = await panic(30, 25, 50, 55);
   expect([mild.held, mild.big === mild.sum, mild.text]).toEqual([false, true, '1.20']);
   await expect(page.locator('#ggHeld')).toHaveCount(0);
-  await expect(evTile.locator('.gg-w')).toHaveText('alarm');
+  await expect(evTile.locator('.gg-w'), 'the label never changes with the reading: it says how much the gauge counts').toHaveText('counts as a cap');
   await expect(page.locator('#ggSide .gg-alarm')).toContainText('The event alarm is on. The VIX is 1.20 times its 3-month version');
   await expect(page.locator('#ggSide .gg-alarm')).toContainText(mild.rec.on.fell10 + '% of the time, against ' + mild.rec.off.fell10 + '% with the alarm off.');
   /* no 3-month VIX for the close: no reading, nothing held, and the demo asks the network for nothing */
   const blind = await panic(45, null, 5, 5);
   expect([blind.held, blind.big === blind.sum, blind.text]).toEqual([false, true, '—']);
   expect(await evTile.evaluate(t => [t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelectorAll('.gg-needle').length]))
-    .toEqual(['No 3-month VIX for this close.', '—', 'no reading', 0]);
+    .toEqual(['No 3-month VIX for this close.', '—', 'counts as a cap', 0]);
 
   // 10. The news watch (the owner, 2026-12-27: "look to the news and anticipate something that might be happening ... Not
   //     like something that you think is likely to happen, but that's imminent"; "I have a global, national, sector ...
@@ -377,8 +427,8 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     t.dataset.state, t.dataset.level, t.dataset.needle, t.querySelectorAll('.gg-needle').length, t.querySelectorAll('button.gg-open').length]);
   const N = await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; ggSetInput(buildDemoLayersInput(new Date()), 50); return { why: LAYERS_NEWS.why, off: LAYERS_NEWS.off, fail: LAYERS_NEWS.fail, big: ggData.big, live: DESK_WATCH_LIVE }; });
   await expect(newsTile.locator('.gg-name')).toHaveText('News watch');
-  expect(await tileOf()).toEqual([N.why[2], '4', 'threat', 'World 1 · US 2 · Sector 1', 'ok', '2', '-100', 1, 1]);
-  expect(await newsTile.evaluate(t => [...t.querySelectorAll('svg text')].map(x => x.textContent).join('|')), 'a one-sided dial: it never leans buy').toBe('!');
+  expect(await tileOf()).toEqual([N.why[2], '4', 'counts 0%', 'World 1 · US 2 · Sector 1', 'ok', '2', '-100', 1, 1]);
+  expect(await newsTile.evaluate(t => [...t.querySelectorAll('svg text')].map(x => x.textContent).join('|')), 'a one-sided dial: it never leans buy').toBe('!|4');
   await expect(alertBar).toBeVisible();
   expect(await alertBar.evaluate(b => [b.dataset.level, b.querySelector('.gg-w').textContent, [...b.querySelectorAll('.gg-alert-it')].map(i => i.textContent), b.querySelector('.gg-alert-more').textContent, b.querySelectorAll('.gg-alert-it--threat').length,
     b.compareDocumentPosition(document.querySelector('#gaugesPanel .gg-main')) & Node.DOCUMENT_POSITION_FOLLOWING ? 'above the gauges' : 'below']))
@@ -420,30 +470,30 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect(await page.evaluate(() => { const e = document.activeElement; return [e.dataset.open, e.isConnected, e === document.querySelector('#gaugesPanel .gg-tile[data-k="vix"] .gg-open')]; }), 'the focus returns to the VIX dial drawn by the update').toEqual(['vix', true, true]);
   /* scheduled events only: halfway, and the line says Events ahead; nothing listed: Quiet, straight up, no line */
   await page.evaluate(() => { ggWatchGood.alerts = ggWatchGood.alerts.filter(a => !a.threat); renderGauges(); });
-  expect(await tileOf()).toEqual([N.why[1], '3', 'events ahead', 'World 0 · US 2 · Sector 1', 'ok', '1', '-50', 1, 1]);
+  expect(await tileOf()).toEqual([N.why[1], '3', 'counts 0%', 'World 0 · US 2 · Sector 1', 'ok', '1', '-50', 1, 1]);
   expect(await alertBar.evaluate(b => [b.hidden, b.dataset.level, b.querySelector('.gg-w').textContent, b.querySelector('.gg-alert-more').textContent])).toEqual([false, '1', 'Events ahead', 'see the list']);
   await page.evaluate(() => { ggWatchGood.alerts = []; renderGauges(); });
-  expect(await tileOf()).toEqual([N.why[0], '0', 'quiet', 'World 0 · US 0 · Sector 0', 'ok', '0', '0', 1, 1]);
+  expect(await tileOf()).toEqual([N.why[0], '0', 'counts 0%', 'World 0 · US 0 · Sector 0', 'ok', '0', '0', 1, 1]);
   await expect(alertBar).toBeHidden();
   /* an old list never reads as today's: past two hours it loses its needle and its line, and keeps its list */
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now() - 3 * 3600000); renderGauges(); });
-  expect(await tileOf().then(t => t.slice(1))).toEqual(['4', 'stale', 'World 1 · US 2 · Sector 1', 'stale', '', '', 0, 1]);
+  expect(await tileOf().then(t => t.slice(1))).toEqual(['4', 'counts 0%', 'World 1 · US 2 · Sector 1', 'stale', '', '', 0, 1]);
   await expect(newsTile.locator('.gg-why')).toHaveText('Last read 3 h ago: too old to count.');
   await expect(alertBar).toBeHidden();
   /* the server's other answers: a reading that failed keeps the last list and says why in it; the function before the
      watch (no `watch` in its answer) and a failed call leave a dash and the reason, never a made-up reading */
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggTakeWatch({ ok: true, watch: { state: 'limit', at: new Date().toISOString() } }); });
-  expect(await tileOf().then(t => [t[1], t[2], t[4]])).toEqual(['4', 'threat', 'ok']);
+  expect(await tileOf().then(t => [t[1], t[2], t[4]])).toEqual(['4', 'counts 0%', 'ok']);
   await newsTile.locator('button.gg-open').click();
   await expect(page.locator('#ggDetailBody .gg-dsec').nth(2)).toContainText(N.fail.limit + ' The list below is the last one read, at ');
   await page.keyboard.press('Escape');
   await page.evaluate(() => { ggWatchGood = null; ggTakeWatch({ ok: true, groups: [] }); });
-  expect(await tileOf()).toEqual([N.fail.old, '—', 'no reading', 'world, US and sectors', 'old', '', '', 0, 1]);
+  expect(await tileOf()).toEqual([N.fail.old, '—', 'counts 0%', 'world, US and sectors', 'old', '', '', 0, 1]);
   await page.evaluate(() => ggTakeWatch(null));
   expect(await tileOf().then(t => [t[0], t[1], t[4]])).toEqual(['The last reading of the news failed.', '—', 'error']);
   /* not connected (the live page with the switch off, or before any answer): named, no needle, no line, and it opens nothing */
   await page.evaluate(() => { ggWatchGood = null; ggWatchFail = null; renderGauges(); });
-  expect(await tileOf()).toEqual([N.off, 'off', 'not counted', 'no feed yet', 'off', '', '', 0, 0]);
+  expect(await tileOf()).toEqual([N.off, 'off', 'counts 0%', 'no feed yet', 'off', '', '', 0, 0]);
   await expect(alertBar).toBeHidden();
   await newsTile.click();
   await expect(back).toBeHidden();

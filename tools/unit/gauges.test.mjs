@@ -1,5 +1,5 @@
 /* Unit tests for the gauges (scripts/layers.js: LAYERS_GAUGES, LAYERS_GAUGES_RECORD, layersGaugeNeedle,
-   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v37).
+   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v38).
    Run: `node --test tools/unit/`.
 
    The rules are specs/layers-heat-map/LAYERS_HEAT_MAP.md, section 4, "The gauges"; every expected number here is
@@ -22,7 +22,7 @@ const inputOf = ({ vix, fg, was = 100, now = 100, fgAt = '2026-12-24' }) => {
 
 test('the gauge tables: nine gauges in three groups, every scale from one end to the other through 0, buy shares of 100, frozen', () => {
   const d = load(), G = d.LAYERS_GAUGES;
-  assert.equal(d.LAYERS_RULES.version, 'v37');
+  assert.equal(d.LAYERS_RULES.version, 'v38');
   assert.equal(G.status, 'proposed', 'the weights are a proposal until the owner rules on them');
   assert.ok(Object.isFrozen(G) && Object.isFrozen(G.list) && Object.isFrozen(G.buy) && Object.isFrozen(G.zones));
   assert.deepEqual(J_(G.list.map(x => x.k)), ['vix', 'breadth', 'fearGreed', 'stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals']);
@@ -512,4 +512,56 @@ test('the demo\'s news list is made up and says so: no links, every line marked 
   for (const a of w.alerts) { assert.equal(a.url, null); assert.match(a.what, /^Demo: /); assert.match(a.h, /^Demo headline: /); assert.match(a.src, /^Demo /); }
   /* in the server's own order: dangers first, then the soonest */
   assert.deepEqual(w.alerts.map(a => [a.level, a.whenWord]), [['world', 'Under way now'], ['us', 'Tue, Dec 29'], ['sector', 'Wed, Dec 30'], ['us', 'Thu, Dec 31']]);
+});
+
+/* ── v38: one label, and the gauge drawn large in its list ── */
+test('ONE label says how much a gauge counts toward the big needle, in the same words for every gauge', () => {
+  const d = load(), G = d.LAYERS_GAUGES, f = d.layersGaugeCounts;
+  assert.deepEqual([f('buy', 50), f('buy', 25), f('short', 100), f(null, 0), f('buy', 0), f(undefined, undefined), f('cap', 0), f('cap')],
+    ['counts 50% of buy', 'counts 25% of buy', 'counts 100% of short', 'counts 0%', 'counts 0%', 'counts 0%', 'counts as a cap', 'counts as a cap']);
+  /* every gauge of the rules gets one of four wordings, and the shares it names are the rules' own */
+  const g = d.layersGauges(inputOf({ vix: 30, fg: 20, was: 100, now: 90 }), 30);
+  const labels = Object.fromEntries(g.list.map(t => [t.k, f(t.side, t.weight)]));
+  assert.deepEqual(labels, { vix: 'counts 50% of buy', breadth: 'counts 25% of buy', fearGreed: 'counts 25% of buy', stoch: 'counts 0%', spx200: 'counts 0%',
+    cross: 'counts 100% of short', year: 'counts 0%', junk: 'counts 0%', cyclicals: 'counts 0%' });
+  assert.equal(Object.keys(G.buy).reduce((s, k) => s + G.buy[k], 0), 100);
+  assert.equal(G.short.cross, 100);
+  /* the label names the base share, also on a day a reading is missing and the rest are re-based */
+  const noVix = d.layersGauges(inputOf({ fg: 20 }), 30);
+  assert.equal(f(noVix.list.find(t => t.k === 'breadth').side, noVix.list.find(t => t.k === 'breadth').weight), 'counts 25% of buy');
+});
+
+test('a mark on the large dial drops its idle zeros and nothing else', () => {
+  const m = load().layersGaugeMark;
+  assert.deepEqual(['10.0', '18.0', '−10.00%', '+2.50%', '+0.00%', '0.00%', '−40.0', '0.0', '95%', '100', '+7.25%', '1.20', '−0.50%'].map(m),
+    ['10', '18', '−10%', '+2.5%', '0%', '0%', '−40', '0', '95%', '100', '+7.25%', '1.2', '−0.5%']);
+});
+
+test('every list carries its gauge for a large drawing: the needle, the scale\'s own values, the reading, the label', () => {
+  const d = load(), G = d.LAYERS_GAUGES, input = inputOf({ vix: 30, fg: 20, was: 100, now: 90 });
+  const g = d.layersGauges(input, 30);
+  for (const t of g.list) {
+    const dl = d.layersGaugeDetail(t.k, input, 30).dial, def = G.list.find(x => x.k === t.k);
+    assert.deepEqual([dl.v, dl.kind, dl.text, dl.why, dl.counts, dl.face], [t.needle, 'both', t.text, t.why, d.layersGaugeCounts(t.side, t.weight), def.unit], t.k);
+    /* one mark for each step of the scale, at that step's own needle */
+    assert.deepEqual(J_(dl.marks.map(m => m[0])), J_(def.scale.map(p => p[1])), t.k);
+    assert.equal(dl.marks.length, 9, t.k);
+    assert.ok(dl.marks.every(m => typeof m[1] === 'string' && m[1].length && m[1].length <= 6), t.k + ': ' + dl.marks.map(m => m[1]));
+    assert.equal(dl.word, t.needle == null ? 'No reading' : t.needle > 20 ? 'Leans buy' : t.needle < -20 ? 'Leans short' : 'No lean', t.k);
+  }
+  assert.deepEqual(J_(d.layersGaugeDetail('vix', input, 30).dial.marks), [[-100, '10'], [-73, '12'], [-47, '14'], [-20, '16'], [0, '18'], [20, '20'], [47, '25'], [73, '30'], [100, '40']]);
+  /* the big gauge keeps its points and has no label of its own; a gauge with no reading has no needle */
+  const big = d.layersGaugeDetail('big', input, 30).dial;
+  assert.deepEqual([big.v, big.kind, big.marks, big.counts, big.word, big.face], [g.big, 'both', null, null, g.word, 'S&P 500']);
+  assert.match(big.text, /^[+−]?\d+$/);
+  const none = d.layersGaugeDetail('vix', inputOf({ fg: 20 }), 30).dial;
+  assert.deepEqual([none.v, none.text, none.word, none.why], [null, '—', 'No reading', null]);
+  /* the event alarm: one-sided, marks at the rules' own ratios, and it counts as a cap */
+  const alarm = d.layersGaugeDetail('events', input, 30).dial;
+  assert.deepEqual([alarm.kind, alarm.counts, J_(alarm.marks)], ['short', 'counts as a cap', J_(G.events.scale.map(p => [p[1], p[0].toFixed(2)]))]);
+  /* the news watch: three positions named in a word each, counted at nothing */
+  const w = d.layersNewsDetail(d.layersNewsWatch(listOf([ev('world', 'now', true, 'Strikes'), ev('us', '2026-12-29', false, 'Rate decision')]), null, NOW)).dial;
+  assert.deepEqual([w.v, w.kind, w.counts, w.text, w.word, J_(w.marks)], [-100, 'short', 'counts 0%', '2', 'Threat', [[0, 'Quiet'], [-50, 'Events'], [-100, 'Threat']]]);
+  const off = d.layersNewsDetail(d.layersNewsWatch(null, null, Date.now())).dial;
+  assert.deepEqual([off.v, off.kind, off.word, off.counts], [null, 'none', 'No reading', 'counts 0%']);
 });
