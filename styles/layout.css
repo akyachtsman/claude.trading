@@ -1724,10 +1724,6 @@
 .gg-rec-k { display: block; font: 400 9.5px/1.4 var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--gg-ink-2); }
 .gg-rec-v { font: 600 var(--font-sm)/1.35 var(--font-mono); color: var(--gg-ink); }
 .gg-legend { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; margin: 0; padding: 6px var(--space-4) 8px; border-top: 1px solid var(--gg-line); font: 400 var(--font-2xs)/1.4 var(--font-sans); color: var(--gg-ink-2); }
-.gg-key { display: inline-block; width: 22px; height: 6px; margin-right: 6px; border-radius: var(--radius-pill); vertical-align: middle; }
-.gg-key--buy { background: linear-gradient(90deg, var(--gg-g1), var(--gg-g2), var(--gg-g3)); }
-.gg-key--short { background: linear-gradient(90deg, var(--gg-r3), var(--gg-r2), var(--gg-r1)); }
-.gg-key--zero { background: var(--gg-flat); }
 /* a gauge's detail: numbered lines, what on the left and the figure on the right */
 .modal-panel.gg-detail { max-width: 760px; }
 .gg-detail .panel-title { color: var(--ly-ink); flex-shrink: 0; }
@@ -1743,6 +1739,7 @@
 .gg-dli--key .gg-dk { color: var(--ly-ink); font-weight: 600; }
 .gg-dli--key .gg-dv { color: var(--ly-accent); }
 .gg-dli--words .gg-dk { width: 38%; }
+.gg-dli--note .gg-dk { display: block; width: auto; color: var(--ly-ink); }   /* a sentence on its own: what the gauge is, the idea behind it */
 .gg-dli--words .gg-dv { width: 62%; font: 400 var(--font-sm)/1.45 var(--font-sans); }
 @media (max-width: 560px) {
   .gg-dk, .gg-dv, .gg-dli--words .gg-dk, .gg-dli--words .gg-dv { display: block; width: auto; text-align: left; }
@@ -1753,7 +1750,7 @@
 .gg-gloss { fill: url(#ggGloss); pointer-events: none; }
 .gg-band { fill: none; }
 .gg-z0 { stroke: var(--gg-r3); } .gg-z1 { stroke: var(--gg-r2); } .gg-z2 { stroke: var(--gg-r1); }
-.gg-zn { stroke: var(--gg-flat); }   /* neutral, and every shade of a gauge that weighs 0 */
+.gg-zn { stroke: var(--gg-flat); }   /* the neutral shade, and every shade of the options tile (no needle yet) */
 .gg-z4 { stroke: var(--gg-g1); } .gg-z5 { stroke: var(--gg-g2); } .gg-z6 { stroke: var(--gg-g3); }
 .gg-tick { stroke: var(--gg-cream); }
 .gg-tick--minor { stroke: var(--gg-cream-2); }

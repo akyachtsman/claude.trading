@@ -93,8 +93,12 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   name, `.gg-why` (the gauge's own phrase for the side its needle stands on, `layersGaugeWhy`), `.gg-dial` (dial, reading,
   weight) and `.gg-unit` (the symbol). Each dial is a `button.gg-open` (rules v33, owner 2026-12-27: "when I click on the gauge,
   I need details ... Line by line list"): `openGaugeDetail` fills `#ggDetailBackdrop` from `layersGaugeDetail` (pure, in
-  `scripts/layers.js`: readings with dates, the needle's sum, its share, `LAYERS_GAUGES_RECORD.each`, `LAYERS_GAUGE_SRC`) through
-  `openModal`; a click anywhere on a tile or on the big gauge presses its button, and a new close redraws an open list.
+  `scripts/layers.js`; rules v35, in plain words at his "I just need an explanation of what it is, what's the science behind
+  it, and what the numbers mean, and which sources did you use to obtain which numbers": `LAYERS_GAUGE_ABOUT`'s sentences as
+  `note` lines, the readings with dates, the dial and its share, `LAYERS_GAUGE_SRC` a source per number; no measured record,
+  which stays in `LAYERS_GAUGES_RECORD` and the rules file) through `openModal`; a click anywhere on a tile or on the big gauge
+  presses its button, and a new close redraws an open list. Every small gauge with a reading is painted with both colour
+  bands (his ask, the same evening); the options tile keeps its grey arc.
 - **Evidence cards on hover (owner 2026-12-08: the readings behind a rating "as a hover over to support the rating in each of the
   pertinent display boxes" → "proceed")** — the ONE card `#layersTip` (now in its own `.ly-scope` wrapper after `.ly-row`, outside the
   Strategies Chart's section, which stays hidden in live until its feed answers) serves the Strategies Chart (tiles, cells, ledger boxes,

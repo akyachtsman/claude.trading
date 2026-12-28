@@ -8,7 +8,8 @@ import { test, expect, gotoDemo } from './lib/desk.js';
 // all the other gages on top"). On the demo: the panel sits right above the Strategies Chart row with a Demo lamp; the big
 // gauge's number, word and needle are layersGauges() over the demo input (the sums themselves are tools/unit/gauges.test.mjs);
 // nine small gauges in three groups plus the options tile in shadow, each with its needle, its reading and its side and
-// weight in words; green is drawn only on a gauge that counts toward buy and red only on the one that counts toward short;
+// weight in words; every gauge with a reading wears both bands, red left and green right (the owner, 2026-12-27: "include
+// those color tiles on all the gauges"), and the chip says what it counts for;
 // the record of the big needle's shade is printed; the panel strip links to it; nothing scrolls sideways and every dial
 // fits its tile. Live it rides on the Strategies Chart's feed (S83).
 test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge for every reading', async ({ page, renderWitness }) => {
@@ -87,22 +88,25 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     expect(t.label).toContain(g.why);
     expect(t.title, g.k + ': the scale is in the tooltip').toMatch(/: S at .+, 0 at .+, B at .+\.$/);
     expect(t.ticks, 'a small dial has a tick every 10 points').toBe(21);
-    expect(t.bands, g.k + ': green only where it counts toward buy, red only toward short').toEqual(
-      g.side === 'buy' ? ['gg-zn', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-z4', 'gg-z5', 'gg-z6'] : g.side === 'short' ? ['gg-z0', 'gg-z1', 'gg-z2', 'gg-zn', 'gg-zn', 'gg-zn', 'gg-zn'] : GREY);
+    expect(t.bands, g.k + ': red on the left and green on the right, whatever it weighs (the owner, 2026-12-27)').toEqual(['gg-z0', 'gg-z1', 'gg-z2', 'gg-zn', 'gg-z4', 'gg-z5', 'gg-z6']);
   }
   expect(want.list.filter(g => g.side === 'buy').map(g => [g.k, g.weight]), 'the proposed buy side').toEqual([['vix', 50], ['breadth', 25], ['fearGreed', 25]]);
   expect(want.list.filter(g => g.side === 'short').map(g => [g.k, g.weight]), 'the proposed short side').toEqual([['cross', 100]]);
   expect([tiles[9].k, tiles[9].name, tiles[9].val, tiles[9].chip, tiles[9].turn, tiles[9].bands], 'the options tile: named, no needle, no weight')
     .toEqual(['options', 'Calls vs puts', 'shadow', 'weight 0', null, GREY]);
 
-  // 4. Green and red are the dial's own colours, and the arc of a gauge that weighs nothing is grey.
+  // 4. Green and red are the dial's own colours on every gauge, one that weighs nothing included; only the options tile is grey.
+  //    The legend shows the three chips and says what each means.
   const paint = await page.evaluate(() => {
     const s = sel => getComputedStyle(document.querySelector(sel)).stroke;
-    return { g: s('#ggBig .gg-z6'), r: s('#ggBig .gg-z0'), n: s('#ggBig .gg-zn'), zero: s('.gg-tile[data-k="junk"] .gg-band') };
+    return { g: s('#ggBig .gg-z6'), r: s('#ggBig .gg-z0'), n: s('#ggBig .gg-zn'), zeroR: s('.gg-tile[data-k="junk"] .gg-z0'), zeroG: s('.gg-tile[data-k="junk"] .gg-z6'), shadow: s('.gg-tile--shadow .gg-band') };
   });
   expect(paint.g).toBe('rgb(18, 161, 80)');
   expect(paint.r).toBe('rgb(217, 43, 43)');
-  expect(paint.zero).toBe(paint.n);
+  expect([paint.zeroR, paint.zeroG, paint.shadow]).toEqual([paint.r, paint.g, paint.n]);
+  expect(await page.locator('#gaugesPanel .gg-legend > span:not(.gg-note)').allTextContents()).toEqual(['buy 50% its share of the buy side', 'short 100% its share of the short side', 'weight 0 shown, not counted']);
+  expect(await page.locator('#gaugesPanel .gg-legend .gg-w').evaluateAll(w => w.map(x => x.className))).toEqual(['gg-w gg-w--buy', 'gg-w gg-w--short', 'gg-w gg-w--zero']);
+  await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('The big needle is the buy side minus the short side.');
 
   expect(want.list.find(g => g.k === 'stoch').unit, 'the Stochastic names its symbol').toBe('SPY, 13-week %K');
   expect(new Set(want.list.map(g => g.why)).size, 'nine phrases of their own').toBe(9);
@@ -193,7 +197,9 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
 
   // 8. A click on a gauge opens its detail, line by line (the owner, 2026-12-27: "when I click on the gauge, I need
   //    details of where all the indicators and the sources you're getting to actually come up with your conclusion.
-  //    Line by line list."): the readings with their dates, the needle's sum, its weight, its own record, its source.
+  //    Line by line list."), in plain words and without the measured record (the owner, the same evening: "This is too
+  //    technical", then "I just need an explanation of what it is, what's the science behind it, and what the numbers
+  //    mean, and which sources did you use to obtain which numbers").
   const back = page.locator('#ggDetailBackdrop'), lines = page.locator('#ggDetailBody .gg-dli');
   await expect(back).toBeHidden();
   const cyc = page.locator('.gg-tile[data-k="cyclicals"]');
@@ -201,20 +207,36 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await cyc.locator('button.gg-open').click();
   await expect(back).toBeVisible();
   await expect(page.locator('#ggDetailTitle')).toHaveText('Cyclicals');
-  await expect(page.locator('#ggDetailSub')).toContainText('how this gauge is read · close of ');
-  const wantCyc = await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); return layersGaugeDetail('cyclicals', input, layersScore(input).breadth); });
-  expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(wantCyc.sections.map(x => x.h));
-  expect(await lines.locator('.gg-dv').allTextContents(), 'every figure is the rule\'s own').toEqual(wantCyc.sections.flatMap(x => x.rows.map(r => r.v)));
-  expect(await lines.count()).toBe(19);
-  /* numbered straight through, 1 to 19, across the sections */
-  expect(await page.locator('#ggDetailBody .gg-dl').evaluateAll(l => l.map(o => o.start))).toEqual([1, 8, 11, 12, 19]);
-  /* the reading's last line is the tile's own figure, with the date of the close; each fund shows its close, its volume and its money flow */
-  await expect(lines.nth(6).locator('.gg-dv')).toHaveText(await cyc.locator('.gg-val').textContent());
-  await expect(lines.nth(0).locator('.gg-dk')).toHaveText(/^XLY close, [A-Z][a-z]{2} \d{1,2}, \d{4}$/);
-  await expect(lines.nth(1).locator('.gg-dk')).toHaveText('XLY shares traded over the last 21 sessions');
-  await expect(lines.nth(1).locator('.gg-dv')).toHaveText(/^\d+\.\d million$/);
-  await expect(lines.nth(2).locator('.gg-dk')).toContainText('XLY money flow: each close within its day\'s range, weighted by that day\'s volume');
-  await expect(lines.nth(18).locator('.gg-dv')).toHaveText('Yahoo Finance, XLY and XLP, daily high, low, close and volume');
+  await expect(page.locator('#ggDetailSub')).toContainText('what this gauge is and how to read it · close of ');
+  const wantCyc = await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); return { det: layersGaugeDetail('cyclicals', input, layersScore(input).breadth), about: LAYERS_GAUGE_ABOUT.cyclicals }; });
+  expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(['What it is', 'The idea behind it', 'What the numbers mean', 'On the dial', 'Where each number comes from']);
+  expect(await lines.locator('.gg-dk').allTextContents().then(t => t.length), 'every line of the rule is drawn').toBe(wantCyc.det.sections.flatMap(x => x.rows).length);
+  expect(await lines.locator('.gg-dv').allTextContents(), 'every figure is the rule\'s own').toEqual(wantCyc.det.sections.flatMap(x => x.rows.filter(r => !r.note).map(r => r.v)));
+  expect(await lines.count()).toBe(18);
+  /* numbered straight through, 1 to 18, across the sections */
+  expect(await page.locator('#ggDetailBody .gg-dl').evaluateAll(l => l.map(o => o.start))).toEqual([1, 2, 3, 12, 16]);
+  /* the three explanations are sentences on their own, with no figure beside them */
+  expect(await page.locator('#ggDetailBody .gg-dli--note').allTextContents()).toEqual([wantCyc.about.what, wantCyc.about.idea, wantCyc.about.read]);
+  await expect(page.locator('#ggDetailBody .gg-dli--note .gg-dv')).toHaveCount(0);
+  /* then the day's figures with their dates, the last of them the tile's own, and what it means today in the tile's own phrase */
+  await expect(lines.nth(3).locator('.gg-dk')).toHaveText(/^XLY close, [A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+  await expect(lines.nth(4).locator('.gg-dk')).toHaveText('XLY shares traded over the last month (21 trading days)');
+  await expect(lines.nth(4).locator('.gg-dv')).toHaveText(/^\d+\.\d million$/);
+  await expect(lines.nth(5).locator('.gg-dk')).toHaveText('XLY money flow over that month (−100 to +100)');
+  await expect(lines.nth(9).locator('.gg-dv')).toHaveText(await cyc.locator('.gg-val').textContent());
+  await expect(lines.nth(10).locator('.gg-dk')).toHaveText('In plain words');
+  await expect(lines.nth(10).locator('.gg-dv')).toHaveText(await cyc.locator('.gg-why').textContent());
+  /* the dial: its ends, where today falls, the lean, and what it adds to the big needle */
+  await expect(lines.nth(11).locator('.gg-dk')).toHaveText('Far left (S) is −40.0, straight up is 0.0, far right (B) is +40.0');
+  await expect(lines.nth(12).locator('.gg-dv')).toHaveText(/^needle at [+−]?\d+$/);
+  await expect(lines.nth(14).locator('.gg-dk')).toHaveText('It is shown for you to read and is not counted in the big needle');
+  await expect(lines.nth(14).locator('.gg-dv')).toHaveText('adds nothing');
+  /* each number with its source */
+  expect(await page.locator('#ggDetailBody .gg-dsec').nth(4).locator('.gg-dli').evaluateAll(l => l.map(li => [li.querySelector('.gg-dk').textContent, li.querySelector('.gg-dv').textContent]))).toEqual([
+    ['XLY and XLP daily high, low, close and volume', 'Yahoo Finance'], ['Each fund\'s money flow and the gap between them', 'Worked out by this dashboard from those prices and volumes'], ['The needle and its lean', 'This dashboard\'s own scale, shown above']]);
+  /* no history and none of the measurement's own terms */
+  const NO_HISTORY = /\bspells?\b|\bsessions?\b|[Nn]eedle past|any day|ordinary day|\bhalves\b|rose \d+%|since 2010|\d{4} to \d{4}|After days/;
+  expect(await page.locator('#ggDetailBody').textContent(), 'no track record in the list').not.toMatch(NO_HISTORY);
   /* the list fits the screen and scrolls inside itself */
   expect(await page.evaluate(() => { const p = document.getElementById('ggDetailPanel').getBoundingClientRect();
     return [document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, p.left >= 0, p.right <= innerWidth + 0.5, p.bottom <= innerHeight + 0.5,
@@ -230,20 +252,29 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(back).toBeHidden();
   await page.locator('.gg-tile[data-k="vix"] .gg-name').click();
   await expect(page.locator('#ggDetailTitle')).toHaveText('VIX');
-  await expect(lines.first().locator('.gg-dk')).toContainText('VIX close, ');
+  await expect(lines.first()).toHaveClass(/gg-dli--note/);
+  await expect(lines.first().locator('.gg-dk')).toContainText('The VIX is the market\'s "fear index"');
+  await expect(lines.nth(3).locator('.gg-dk')).toContainText('VIX close, ');
+  expect(await page.locator('#ggDetailBody').textContent()).not.toMatch(NO_HISTORY);
   await page.keyboard.press('Escape');
   /* the big gauge: its lines add up to the number on its face */
   await page.locator('#ggBig button.gg-open').click();
   await expect(page.locator('#ggDetailTitle')).toHaveText('Buy or short');
   const bigWant = await page.evaluate(() => ({ buy: (Math.round(ggData.parts.buyV * 100) / 100).toFixed(2), short: (Math.round(ggData.parts.shortV * 100) / 100).toFixed(2), read: document.getElementById('ggRead').firstChild.textContent, word: ggData.word }));
-  await expect(page.locator('#ggDetailBody .gg-dli--key .gg-dk').nth(2)).toHaveText('Buy side ' + bigWant.buy + ' minus short side ' + bigWant.short + ', rounded to a whole point');
-  await expect(page.locator('#ggDetailBody .gg-dli--key .gg-dv').nth(2)).toHaveText(bigWant.read);
-  expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(['The buy side', 'The short side', 'The big needle', 'Days in this shade, 1993 to 2026', 'Shown, not counted (weight 0)', 'Sources']);
-  const adds = await page.locator('#ggDetailBody .gg-dsec').first().locator('.gg-dv').allTextContents();
-  expect(Math.abs(adds.filter(t => /^adds /.test(t)).reduce((n, t) => n + Number(t.slice(5)), 0) - Number(bigWant.buy)), 'the buy lines add up').toBeLessThanOrEqual(0.02);
+  await expect(page.locator('#ggDetailSub')).toContainText('what the big needle is and how it is summed · close of ');
+  await expect(page.locator('#ggDetailBody .gg-dli--key .gg-dk').nth(3)).toHaveText('Buy side ' + bigWant.buy + ' minus short side ' + bigWant.short + ', rounded to a whole point');
+  await expect(page.locator('#ggDetailBody .gg-dli--key .gg-dv').nth(3)).toHaveText(bigWant.read);
+  expect(await page.locator('#ggDetailBody .gg-dli--note').allTextContents(), 'it opens with what it is, the idea and how to read it').toEqual(await page.evaluate(() => [LAYERS_GAUGE_ABOUT.big.what, LAYERS_GAUGE_ABOUT.big.idea, LAYERS_GAUGE_ABOUT.big.read]));
+  await expect(lines.nth(3).locator('.gg-dk')).toHaveText('The big needle today');
+  await expect(lines.nth(3).locator('.gg-dv'), 'the needle and its word').toHaveText(bigWant.read + ': ' + bigWant.word);
+  expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(['What it is', 'The idea behind it', 'What the numbers mean', 'The buy side: fear in the market', 'The short side: the trend', 'The big needle', 'Shown for you to read, not counted', 'Where each number comes from']);
+  expect(await page.locator('#ggDetailBody').textContent(), 'no track record in the big list either').not.toMatch(NO_HISTORY);
+  const adds = await page.locator('#ggDetailBody .gg-dsec').nth(3).locator('.gg-dv').allTextContents();
+  expect(adds.filter(t => /^adds /.test(t)).length, 'three buy gauges').toBe(3);
+  expect(Math.abs(adds.filter(t => /^adds \d/.test(t)).reduce((n, t) => n + Number(t.slice(5)), 0) - Number(bigWant.buy)), 'the buy lines add up').toBeLessThanOrEqual(0.02);
   /* a new close arriving with the list open redraws it */
   await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); delete input.market.vix; ggSetInput(input, 50); });
-  await expect(lines.first().locator('.gg-dk')).toHaveText('VIX: no reading today, left out');
+  await expect(lines.nth(4).locator('.gg-dk')).toHaveText('VIX: no reading today, left out');
   /* ...and the way back is the NEW dial (the redraw replaced every button): Escape returns the focus to it */
   expect(await page.evaluate(() => document.getElementById('ggDetailBackdrop').contains(document.activeElement)), 'the focus stays in the list').toBe(true);
   await page.keyboard.press('Escape');
