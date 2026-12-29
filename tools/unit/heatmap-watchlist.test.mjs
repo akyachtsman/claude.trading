@@ -323,19 +323,28 @@ test('desk-heatmap: the small-cap map is built from Yahoo\'s screener alone, nev
   assert.deepEqual([tiles[0].pct, tiles[0].extPct, tiles[0].extLast, tiles[0].ind], [1, 11.1, 11, 'Chips']);
   assert.equal(net.calls.filter((c) => c.url.includes('nasdaq')).length, 0);
   const pages = net.calls.filter((c) => c.url.includes('/screener?'));
-  assert.equal(pages.length, 15);
+  assert.equal(pages.length, 18);
   assert.ok(pages.every((c) => c.init.method === 'POST' && c.init.headers.cookie === 'A3=x' && c.url.includes('crumb=cr%2Fumb')));
 });
 
+test('desk-heatmap: no company is lost at a page seam when Yahoo\'s order moves between pages', async () => {
+  // every second page is read from an order that has moved up 16 places
+  const net = screenerStub((offset) => (offset / 200) % 2 ? json({ finance: { result: [{ quotes: Array.from({ length: 250 }, (_, i) =>
+    scr(`T${offset + i + 16}`, { longName: `Co ${offset + i + 16}`, marketCap: 1e6 - offset - i - 16 })) }] } }) : null);
+  const h = heat({ fetch: net.fetch });
+  const syms = plain(await h.refreshR2k()).sectors.flatMap((s) => s.tiles.map((t) => t.sym === 'MOG.A' ? 'T1001' : t.sym));
+  assert.deepEqual(syms, Array.from({ length: 2000 }, (_, i) => `T${1000 + i}`));
+});
+
 test('desk-heatmap: a screener page that fails once is asked again; one that keeps failing fails the read and leaves the last map', async () => {
-  let h = heat({ fetch: screenerStub((off, n) => (off === 500 && n === 1 ? json({}, 503) : null)).fetch });
+  let h = heat({ fetch: screenerStub((off, n) => (off === 600 && n === 1 ? json({}, 503) : null)).fetch });
   assert.equal((await h.refreshR2k()).count, 2000);
   const rows = (n) => json({ finance: { result: [{ quotes: Array.from({ length: n }, (_, i) => scr(`P${i}`)) }] } });
   for (const bad of [() => json({}, 429), () => rows(0), () => rows(249)]) {
-    h = heat({ fetch: screenerStub((off) => (off === 500 ? bad() : null)).fetch });
+    h = heat({ fetch: screenerStub((off) => (off === 600 ? bad() : null)).fetch });
     const kept = { at: 1, body: { kept: true }, roster: [] };
     h.payloadCache.set('r2k', kept);
-    await assert.rejects(h.refreshR2k(), /Yahoo screener: 14 of 15 pages/);
+    await assert.rejects(h.refreshR2k(), /Yahoo screener: 17 of 18 pages/);
     assert.equal(h.payloadCache.get('r2k'), kept, 'a hole in the ranking never becomes a map');
   }
 });

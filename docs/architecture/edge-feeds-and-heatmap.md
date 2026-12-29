@@ -64,11 +64,12 @@ The anon-callable feed functions (`desk-market`, `desk-news`, `desk-heatmap`, `d
   map stays readable.
   **r2k is built from Yahoo's screener alone (2026-12-29).** Nasdaq's stock list, its
   source until then, refuses requests from programs, and nothing stood behind it, so the
-  map had no data. `yahooScreener` reads 15 pages of 250, biggest cap first (US region,
-  exchanges NMS NYQ NGM NCM ASE), in the 4 bounded lanes under one 15s deadline; roster,
+  map had no data. `yahooScreener` reads 18 pages of 250, biggest cap first (US region,
+  exchanges NMS NYQ NGM NCM ASE), each starting 200 after the last: Yahoo's order moves a few
+  places between pages, and pages laid end to end lost about 30 companies a read; in the 4 bounded lanes under one 15s deadline; roster,
   cap, sector, industry, day-% and after-hours come in the same rows, so nothing is
   overlaid. **Every page or none**: a missing or short page would move every company below
-  it up 250 ranks, so a page is asked twice and then the read fails and the last good map
+  it up 200 ranks, so a page is asked twice and then the read fails and the last good map
   stays. `screenerCompanies` keeps ONE row per company (share classes carry one `longName`;
   the most traded stands; a row with no `longName` is its own company) and drops
   preferreds, warrants, units and rights. The function ranks by cap itself: Yahoo's order
