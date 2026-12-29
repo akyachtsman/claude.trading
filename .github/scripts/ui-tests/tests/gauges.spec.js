@@ -811,8 +811,8 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   await expect(alertBar).toBeVisible();
   const lineOf = () => alertBar.evaluate(b => { const run = b.querySelector('.gg-alert-run:not([aria-hidden])'), kids = run ? [...run.children] : [], bs = b.querySelector('.gg-alert-btn') && getComputedStyle(b.querySelector('.gg-alert-btn'));
     return { hidden: b.hidden, level: b.dataset.level, state: b.dataset.state, chip: (b.querySelector('.gg-w') || {}).textContent, order: kids.map(k => k.className.split(' ')[0].replace('gg-alert-', '')).join(' '),
-      hl: kids.filter(k => k.classList.contains('gg-alert-hl')).map(k => [k.querySelector('b').textContent, k.textContent]), sep: kids.filter(k => k.classList.contains('gg-alert-sep')).map(k => [k.textContent, getComputedStyle(k).textTransform]),
-      threatInk: kids.filter(k => k.classList.contains('gg-alert-hl')).some(k => k.classList.contains('gg-alert-it') || k.classList.contains('gg-alert-it--threat') || getComputedStyle(k.querySelector('b')).color === getComputedStyle(run.querySelector('.gg-alert-it--threat b') || document.body).color),
+      hl: kids.filter(k => k.classList.contains('gg-alert-hl')).map(k => [(k.querySelector('b') || { textContent: null }).textContent, k.textContent]), sep: kids.filter(k => k.classList.contains('gg-alert-sep')).map(k => [k.textContent, getComputedStyle(k).textTransform]),
+      threatInk: kids.filter(k => k.classList.contains('gg-alert-hl')).some(k => k.classList.contains('gg-alert-it') || k.classList.contains('gg-alert-it--threat') || (k.querySelector('b') && run.querySelector('.gg-alert-it--threat b') && getComputedStyle(k.querySelector('b')).color === getComputedStyle(run.querySelector('.gg-alert-it--threat b')).color)),
       copies: [...b.querySelectorAll('.gg-alert-run')].map(r => r.querySelectorAll('.gg-alert-hl').length), scroll: b.dataset.scroll,
       lines: bs ? Math.round((b.querySelector('.gg-alert-btn').getBoundingClientRect().height - parseFloat(bs.paddingTop) - parseFloat(bs.paddingBottom)) / parseFloat(bs.lineHeight)) : 0,
       x: run ? run.getBoundingClientRect().left : 0, page: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 }; });
@@ -837,7 +837,7 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   expect(await alertBar.evaluate(b => getComputedStyle(b.querySelector('.gg-alert-btn')).backgroundColor), 'and the line is not painted at all, where a line with a threat is').toBe('rgba(0, 0, 0, 0)');
   /* new rows in the News panel reach the line; the same rows leave it running where it was */
   await page.evaluate(() => { DESK.data.news = [{ t: '09:00', src: 'Demo wire', h: 'A first demo headline' }, { t: '08:00', src: 'Demo wire', h: '' }, { t: '07:00', h: 'A row with no source' }]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); });
-  expect((await lineOf()).hl, 'a row with no headline is skipped; one with no source is named News').toEqual([['Demo wire', 'Demo wire A first demo headline'], ['News', 'News A row with no source']]);
+  expect((await lineOf()).hl, 'a row with no headline is skipped; one with no source is its headline alone, under the tag every headline has (never "News News")').toEqual([['Demo wire', 'Demo wire A first demo headline'], [null, 'A row with no source']]);
   await page.mouse.move(0, 0);
   const x0 = (await lineOf()).x;
   await expect.poll(async () => (await lineOf()).x, { timeout: 8000, message: 'it is moving: 30px to the left of where it stood' }).toBeLessThan(x0 - 30);
@@ -1014,6 +1014,11 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now() - 3 * 3600000); ggWatchFail = null; renderGauges(); });
   const old = await lineOf();
   expect([old.state, old.hl.length], 'a list too old to count: its own words, no headlines').toEqual(['none', 0]);
+  /* a quiet line under the keyboard, and the News panel's rows go (a topic search): the line goes, and the focus moves
+     to the news watch's own dial, not to the page */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.alerts = []; ggWatchFail = null; DESK.data.newsTopic = ''; renderGauges(); document.querySelector('#ggAlert .gg-alert-btn').focus(); });
+  expect(await page.evaluate(() => { const was = document.activeElement.className; DESK.data.newsTopic = 'tariffs'; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
+    const a = document.activeElement, out = [was, document.getElementById('ggAlert').hidden, a.dataset.open, !!a.closest('.gg-tile[data-k="news"]')]; a.blur(); DESK.data.newsTopic = ''; return out; }), 'the line is gone and the news watch dial has the focus').toEqual(['gg-alert-btn', true, 'news', true]);
   /* a topic search in the News panel: its rows answer the search, so a quiet line shows nothing */
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.alerts = []; DESK.data.newsTopic = 'tariffs'; renderGauges(); });
   await expect(alertBar, 'a topic search: no headlines, so a quiet line is hidden').toBeHidden();

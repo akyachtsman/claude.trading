@@ -282,7 +282,7 @@ function ggHeadlines() {
     if (!n || !n.h) continue;
     const d = n.ts ? new Date(n.ts) : null;
     if (d ? isNaN(d.getTime()) || ptDateKey(d) !== today : DESK.mode !== 'demo') continue;
-    out.push({ src: String(n.src || 'News'), what: String(n.h) });
+    out.push({ src: String(n.src || ''), what: String(n.h) });   /* no source named: the headline alone, under the tag every headline has */
     if (out.length === GG_TICK_NEWS) break;
   }
   return out;
@@ -300,7 +300,7 @@ function ggAlertRun(alerts, copy, news) {
     for (const [i, n] of news.entries()) {
       /* a still line (reduced motion) wraps onto the page, so it shows the first GG_STILL_NEWS headlines only (styles); the News panel has them all */
       const it = el('span', 'gg-alert-hl' + (i >= GG_STILL_NEWS ? ' gg-alert-hl--more' : ''));
-      it.append(el('b', '', n.src), ' ' + n.what);
+      it.append(...(n.src ? [el('b', '', n.src), ' ' + n.what] : [n.what]));
       run.appendChild(it);
     }
   }
@@ -364,7 +364,12 @@ function ggPaintAlert(w, turn) {
   bar.dataset.level = events ? String(w.level) : show ? '0' : '';
   bar.dataset.state = show ? 'list' : say ? say.kind : '';
   if (!show) { ggAlertSig = ggAlertEv = ''; ggAlertLate = false; delete bar.dataset.scroll; if (ggAlertWatch) ggAlertWatch.disconnect(); }
-  if (!show && !say) { bar.replaceChildren(); return; }
+  if (!show && !say) {   /* nothing to show: the line goes, and a keyboard that was on it moves to the news watch's own dial, not to the page */
+    bar.replaceChildren();
+    const dial = held ? document.querySelector('#gaugesPanel .gg-tile[data-k="news"] .gg-open') : null;
+    if (dial) dial.focus({ preventScroll: true });
+    return;
+  }
   const btn = el('button', 'gg-alert-btn');
   btn.type = 'button'; btn.dataset.open = 'news';
   btn.setAttribute('aria-haspopup', 'dialog');
