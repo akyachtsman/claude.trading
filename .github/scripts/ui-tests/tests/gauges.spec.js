@@ -941,6 +941,7 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   expect(live, 'today only; no date counts in the demo alone; six at most; none while a topic search is in force').toEqual({ liveOut: ['now'], demoOut: ['now', 'no date'], cap: 6, topic: 0 });
   /* a headline landing draws ONLY the line (it lands at every refresh of the News panel): no dial is built again, and
      an open list is left as it is, with the keyboard where it was in it */
+  await page.evaluate(() => { ggWatchGood.alerts[0].url = 'https://example.com/a-demo-headline'; renderGauges(); });   /* an event whose headline is a link, as live ones are */
   await page.locator('#gaugesPanel .gg-tile[data-k="news"] .gg-open').click();
   await expect(page.locator('#ggDetailBackdrop')).toBeVisible();
   expect(await page.evaluate(() => { const dial = document.querySelector('#gaugesPanel .gg-tile[data-k="vix"] .gg-open'), body = document.getElementById('ggDetailBody'), inList = body.querySelector('a[href]');
