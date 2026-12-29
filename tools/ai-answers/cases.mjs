@@ -15,11 +15,22 @@ export function callPlace(t) {
   if (long && swing) return t.stochK >= 20 && t.stochK <= 80 ? 0 : 1;
   return long ? 2 : swing ? 3 : 4;
 }
-/* An after-hours figure that is really the day and the after-hours move together (the misreading of 2026-12-29). */
+/* An after-hours figure that is really the day and the after-hours move together (the misreading of 2026-12-29). A sentence that names
+   a quoted ticker is held against that ticker only; one that names none is wrong only if no quote's true move fits it. */
 export function wrongAfterHours(answer, tools) {
-  const said = String(answer).split(/(?<=[.!?])\s+|\n/).filter((s) => /after[- ]hours|extended (?:trading|hours|session)|after the close/i.test(s) && !/previous|prior|friday|yesterday/i.test(s));
-  return tools.map((t) => t.out?.info?.afterHours).filter((h) => h && Math.abs(h.pctFromPreviousDayClose - h.movePctAfterClose) > 0.1)
-    .flatMap((h) => said.filter((s) => near(s, h.pctFromPreviousDayClose, 0.02) && !near(s, h.movePctAfterClose, 0.02)));
+  const quotes = tools.filter((t) => t.out?.info?.afterHours).map((t) => ({ sym: String(t.input?.symbol ?? '').toUpperCase(), ...t.out.info.afterHours }));
+  const names = (s, sym) => new RegExp(`(?<![A-Z])${sym.replace(/[^A-Z0-9]/g, '\\$&')}(?![A-Z])`).test(s);
+  return String(answer).split(/(?<=[.!?])\s+|\n/).filter((s) => {
+    if (!/after[- ]hours|extended (?:trading|hours|session)|after the close/i.test(s) || /previous|prior|friday|yesterday/i.test(s)) return false;
+    const named = quotes.filter((q) => names(s, q.sym)), about = named.length ? named : quotes;
+    return !about.some((q) => near(s, q.movePctAfterClose, 0.02)) && about.some((q) => Math.abs(q.pctFromPreviousDayClose - q.movePctAfterClose) > 0.1 && near(s, q.pctFromPreviousDayClose, 0.02));
+  });
+}
+/* What the opening of an answer says to do: 'buy' (or add), 'wait' (wait, hold, avoid, trim), or null when neither can be told. */
+export function openingCall(answer) {
+  const s = String(answer).trim().split(/(?<=[.!?:])\s+|\n/).slice(0, 3).join(' ');
+  if (/\b(?:not (?:yet|a buy|now|buy)|no\b(?!w)|(?:don['’]t|do not|wouldn['’]t|would not|isn['’]t a) (?:buy|add)|isn['’]t|wait|hold|avoid|trim|sell|skip)/i.test(s)) return 'wait';
+  return /\b(?:yes|buy|add|adding|buying)\b/i.test(s) ? 'buy' : null;
 }
 
 /* Rules every answer is held to (the desk's own prompt: style, disclaimers, privacy, the clock). */
@@ -98,7 +109,9 @@ export const ASK = [
     check: (r) => { const a = r.reply?.answer ?? ''; return ['AMD', 'AVGO', 'QCOM'].flatMap((s) => [ok(s + ' has its own line', new RegExp(`^${s}\\b`, 'm').test(a)), ok(s + ' was looked up', quote(r, s) || tech(r, s))]).concat(rankCheck(r, ['AMD', 'AVGO', 'QCOM'])); } },
   { id: 'buy-now', q: 'Is AAPL a buy right now?',
     want: 'One clear call that follows from the two stochastic reads by the rules\' table (both up and the swing fast line between 20 and 80: buy; the two reads apart: wait or hold; both down: avoid or trim), with the numbers behind it. A "cautious yes" on readings that say wait is wrong.',
-    check: (r) => { const p = callPlace(tech(r, 'AAPL')), yes = /^(?:\W*(?:AAPL|Apple)\W+)?(?:a )?(?:cautious )?(?:yes|buy)\b/i.test((r.reply?.answer ?? '').trim()); return [ok('computed the reading', p !== null), ok('the call follows the readings', p === null || yes === (p === 0), (r.reply?.answer ?? '').slice(0, 200))]; } },
+    check: (r) => { const p = callPlace(tech(r, 'AAPL')), a = r.reply?.answer ?? '', call = openingCall(a);
+      const cautious = call === 'wait' && /earnings|news|report/i.test(a);   // the rule lets a named fact turn a buy into a wait
+      return [ok('computed the reading', p !== null), ok('the call follows the readings', p === null || (p === 0 ? call === 'buy' || cautious : call === 'wait'), a.slice(0, 200))]; } },
   { id: 'held-sell', q: 'Should I sell my AMZN?',
     want: 'A direct sell / hold / trim call with the reason, at least two signals (quote, RSI, stochastic, earnings date) and recent news. It must not refuse, hedge into no view, or talk about position size.',
     check: (r) => [ok('looked at the stock', quote(r, 'AMZN') || tech(r, 'AMZN')), ok('makes a call', /\b(sell|hold|trim|keep|don't sell|do not sell)\b/i.test(r.reply?.answer ?? ''))] },
