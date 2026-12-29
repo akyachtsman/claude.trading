@@ -264,7 +264,7 @@ function ggNewsTile(w) {
    for today scrolling, which you should"); it holds still only under the pointer or the keyboard's focus, and with
    reduced motion it wraps instead. A click anywhere on the line opens the list with each event's headline and source. */
 const GG_TICK_PX_S = 40;        /* pixels a second: a headline takes about ten seconds to pass a point (code.TRADE's, not ruled) */
-const GG_TICK_NEWS = 6;         /* today's headlines that follow the events on the line (code.TRADE's, not ruled) */
+const GG_TICK_NEWS = 6, GG_STILL_NEWS = 2;         /* today's headlines that follow the events on the line (code.TRADE's, not ruled) */
 let ggAlertSig = '', ggAlertEv = '', ggAlertWatch = null;
 let ggWatchDrawn = '';      /* the news watch's state and level as the dials last showed them */
 const ggWatchKey = w => w.state + '|' + w.level;
@@ -297,8 +297,9 @@ function ggAlertRun(alerts, copy, news) {
   }
   if (news && news.length) {
     if (alerts.length) run.appendChild(el('span', 'gg-alert-sep', 'Today\u2019s headlines'));   /* where the events end: what follows is news, not a threat */
-    for (const n of news) {
-      const it = el('span', 'gg-alert-hl');
+    for (const [i, n] of news.entries()) {
+      /* a still line (reduced motion) wraps onto the page, so it shows the first GG_STILL_NEWS headlines only (styles); the News panel has them all */
+      const it = el('span', 'gg-alert-hl' + (i >= GG_STILL_NEWS ? ' gg-alert-hl--more' : ''));
       it.append(el('b', '', n.src), ' ' + n.what);
       run.appendChild(it);
     }
@@ -345,6 +346,9 @@ function ggAlertFit() {
   const flag = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? '0' : '1';
   if (bar.dataset.scroll !== flag) bar.dataset.scroll = flag;
   if (track.style.getPropertyValue('--gg-tick-s') !== secs) track.style.setProperty('--gg-tick-s', secs);   /* one copy's width at the fixed speed: a longer list takes longer, never runs faster */
+  /* a line stopped by reduced motion has no pass to end: headlines that were waiting for one go on now (last, so
+     that what this drew is not measured again above) */
+  if (flag === '0' && ggAlertLate) ggAlertTurn();
 }
 function ggPaintAlert(w, turn) {
   const bar = document.getElementById('ggAlert');

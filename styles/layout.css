@@ -1730,6 +1730,7 @@
   .gg-alert-run { flex: 1 1 auto; flex-wrap: wrap; min-width: 0; gap: 2px var(--space-4); padding: 0; white-space: normal; }
   .gg-alert[data-scroll] .gg-alert-run[aria-hidden] { display: none; }   /* the loop's second copy has no use when nothing moves, whatever data-scroll says for a moment */
   .gg-alert-it, .gg-alert-hl { overflow-wrap: anywhere; }
+  .gg-alert-hl--more { display: none; }   /* a still line takes room on the page: the first two headlines only (GG_STILL_NEWS); the News panel has them all */
 }
 .gg-alert-it, .gg-alert-hl { min-width: 0; }
 /* today's headlines, after the events: plain ink and the source's name, behind a mark that says the events have ended */

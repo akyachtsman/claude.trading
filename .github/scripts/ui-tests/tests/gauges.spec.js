@@ -825,12 +825,13 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   expect(full.sep, 'the mark says what follows').toEqual([['Today\u2019s headlines', 'uppercase']]);
   expect(full.hl, 'the News panel\'s first six rows, each with its source').toEqual(rows.slice(0, 6).map(r => [r[0], r[0] + ' ' + r[1]]));
   expect(full.threatInk, 'a headline never wears an event\'s class or a threat\'s ink').toBe(false);
+  expect(await alertBar.evaluate(b => getComputedStyle(b.querySelector('.gg-alert-btn')).backgroundColor), 'with a threat listed the line is painted').not.toBe('rgba(0, 0, 0, 0)');
   expect([full.copies, full.scroll, full.lines, full.page], 'both copies carry them, on the one moving line, with no side scroll').toEqual([[6, 6], '1', 1, true]);
   /* the watch on and nothing listed: headlines alone, under a label that says only that, with no mark to cross */
   await page.evaluate(() => { ggWatchGood.alerts = []; renderGauges(); });
   const quiet = await lineOf();
   expect([quiet.hidden, quiet.level, quiet.chip, quiet.order], 'quiet: headlines alone').toEqual([false, '0', 'Headlines', 'hl hl hl hl hl hl']);
-  expect(await alertBar.evaluate(b => getComputedStyle(b.querySelector('.gg-alert-btn')).backgroundColor === getComputedStyle(document.querySelector('#gaugesPanel .gg-w--short')  || document.body).backgroundColor), 'and the line is not painted as a threat').toBe(false);
+  expect(await alertBar.evaluate(b => getComputedStyle(b.querySelector('.gg-alert-btn')).backgroundColor), 'and the line is not painted at all, where a line with a threat is').toBe('rgba(0, 0, 0, 0)');
   /* new rows in the News panel reach the line; the same rows leave it running where it was */
   await page.evaluate(() => { DESK.data.news = [{ t: '09:00', src: 'Demo wire', h: 'A first demo headline' }, { t: '08:00', src: 'Demo wire', h: '' }, { t: '07:00', h: 'A row with no source' }]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); });
   expect((await lineOf()).hl, 'a row with no headline is skipped; one with no source is named News').toEqual([['Demo wire', 'Demo wire A first demo headline'], ['News', 'News A row with no source']]);
@@ -894,13 +895,24 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
       x: bar.querySelector('.gg-alert-view').getBoundingClientRect().left - bar.querySelector('.gg-alert-run').getBoundingClientRect().left }; });
   expect([atStart.first, atStart.late, atStart.sameBtn], 'during the hold: on the line at once, nothing waiting, the same button').toEqual(['Demo wire Arrived during the hold', false, true]);
   expect([atStart.hold, atStart.t0 < 500, atStart.t1 < 500, Math.abs(atStart.x) < 0.6], 'and the two-second hold is kept, the line still at its start: ' + [atStart.t0, atStart.t1, atStart.x]).toEqual([2000, true, true, true]);
+  /* rows waiting for a pass to end, and the line is stopped (reduced motion turned on): there is no pass to end, so they go on as it stops */
+  expect(await page.evaluate(() => { const bar = document.getElementById('ggAlert'), anim = bar.querySelector('.gg-alert-track').getAnimations()[0], tm = anim.effect.getComputedTiming();
+    anim.currentTime = tm.delay + 0.5 * tm.duration;
+    DESK.data.news = [{ t: '09:45', src: 'Demo wire', h: 'Waiting as the line is stopped' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
+    return [bar.querySelector('.gg-alert-hl').textContent, ggAlertLate]; }), 'in the middle of a pass it waits').toEqual(['Demo wire Arrived during the hold', true]);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(() => alertBar.evaluate(b => b.dataset.scroll), { message: 'reduced motion: the line stands still' }).toBe('0');
+  await expect.poll(() => alertBar.evaluate(b => [b.querySelector('.gg-alert-hl').textContent, ggAlertLate]), { message: 'the waiting row goes on as the line stops' }).toEqual(['Demo wire Waiting as the line is stopped', false]);
+  /* a still line wraps onto the page, so it shows the events, the mark and the first two headlines only; none is cut off */
+  expect(await alertBar.evaluate(b => { const v = b.getBoundingClientRect(), run = b.querySelector('.gg-alert-run:not([aria-hidden])'), shown = [...run.children].filter(k => getComputedStyle(k).display !== 'none');
+    return [run.querySelectorAll('.gg-alert-it').length, shown.map(k => k.className.split(' ')[0].replace('gg-alert-', '')).join(' '), run.querySelectorAll('.gg-alert-hl').length, shown.filter(k => { const q = k.getBoundingClientRect(); return q.left < v.left - 0.5 || q.right > v.right + 0.5; }).length]; }),
+    'still: four events, the mark, two of the six headlines, nothing cut off').toEqual([4, 'it it it it sep hl hl', 6, 0]);
   const stillLine = await page.evaluate(() => { DESK.data.news = [{ t: '09:50', src: 'Demo wire', h: 'Arrived on a still line' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
     return [document.querySelector('#ggAlert .gg-alert-hl').textContent, ggAlertLate]; });
   expect(stillLine, 'a still line takes it at once').toEqual(['Demo wire Arrived on a still line', false]);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect.poll(() => alertBar.evaluate(b => b.dataset.scroll)).toBe('1');
+  expect(await alertBar.evaluate(b => [...b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-hl')].filter(k => getComputedStyle(k).display !== 'none').length), 'moving again: all six').toBe(6);
   /* new EVENTS start it afresh, so a new danger is read first; the keyboard's focus moves to the new button */
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); renderGauges(); });
   const s0 = (await lineOf()).x;
