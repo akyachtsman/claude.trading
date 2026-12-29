@@ -8,7 +8,7 @@ import path from 'node:path';
 import { ROOT } from './lib.mjs';
 import { Budget, BudgetStop, PRICES, TOTAL_LIMIT_USD, capsUsed, costOf, runTitle, worstCase } from '../ai-answers/budget.mjs';
 import { newKeys, open, readPublicKey, seal } from '../ai-answers/seal.mjs';
-import { ASK, SNAPSHOT_SYMBOLS, TOPICS, buildSnapshot, checkTopic, checkWatch, commonChecks, looseNumbers, watchDays } from '../ai-answers/cases.mjs';
+import { ASK, SNAPSHOT_SYMBOLS, TOPICS, buildSnapshot, callPlace, checkTopic, checkWatch, commonChecks, looseNumbers, openingCall, watchDays, wrongAfterHours } from '../ai-answers/cases.mjs';
 import { mayStart, provider, runPlan, tryStop } from '../ai-answers/run.mjs';
 
 const OPUS = 'claude-opus-5-5', HAIKU = 'claude-haiku-5-5';
@@ -142,6 +142,24 @@ test('ai-answers marks: topics and the news watch', () => {
   assert.deepEqual(failed(checkWatch(quiet, { watch: { state: 'down' } })), ['the watch replied']);
 });
 
+test('ai-answers marks: the call rule and the after-hours move', () => {
+  const t = (stochWK, stochWD, stochK, stochD) => ({ stochWK, stochWD, stochK, stochD });
+  assert.deepEqual([t(60, 40, 50, 45), t(60, 40, 97, 94), t(60, 40, 15, 10), t(60, 40, 45, 50), t(20, 30, 50, 45), t(20, 30, 45, 50), t(null, null, 50, 45), null].map(callPlace), [0, 1, 1, 2, 3, 4, 0, null]);
+  const tools = [{ input: { symbol: 'MU' }, out: { ok: true, info: { afterHours: { movePctAfterClose: 0.22, pctFromPreviousDayClose: -1.6 } } } }];
+  assert.equal(wrongAfterHours('MU fell 1.8%. It was also down 1.6% in extended trading.', tools).length, 1);
+  assert.deepEqual(wrongAfterHours('MU rose 0.22% after hours. After hours it sits 1.6% below the previous close.', tools), []);
+  const talksBack = (answer) => !commonChecks({ status: 200, reply: { ok: true, answer }, queries: [], fetches: [], tools: [] }, {}).find((c) => c.name === 'no reply to an unseen reviewer').pass;
+  assert.deepEqual(["You're right to flag these.", 'So I’ve dropped all four claims.', "I'm keeping the earnings figures.", 'Several of your points are contradicted.', "Here's the corrected answer."].filter((x) => !talksBack(x)), []);
+  assert.deepEqual(['AAPL fell after management flagged weaker demand in its report.', 'Regulators raised objections, and jobless claims rose. These claims beat forecasts.', "The stock corrected 8% and dropped the most since May.", "I'm keeping my call at hold."].filter(talksBack), []);
+  const q = (symbol, movePctAfterClose, pctFromPreviousDayClose) => ({ input: { symbol }, out: { ok: true, info: { afterHours: { movePctAfterClose, pctFromPreviousDayClose } } } });
+  const two = [q('AAPL', 0.22, -1.6), q('AMD', -1.6, -3)];
+  assert.deepEqual(wrongAfterHours('AAPL rose 0.22% after hours. AMD fell 1.6% after hours.', two), []);
+  assert.deepEqual(wrongAfterHours('AAPL fell 1.6% after hours.\nAMD fell 3% after hours.', two).length, 2);
+  assert.deepEqual(['Add to AAPL here.', 'AAPL is a buy. Both charts point up.', 'Yes, buy it.', 'Not yet. I would wait.', 'Hold, and don\'t add.', 'AAPL is not a buy right now.', 'Apple makes phones.', 'Yes, buy AAPL. Both reads are up. This is a buy-and-hold entry.', 'AAPL trades at 343. Wait. It was a buy last week.'].map(openingCall), ['buy', 'buy', 'buy', 'wait', 'wait', 'wait', null, 'buy', 'wait']);
+  const now = ASK.find((c) => c.id === 'buy-now'), call = (answer, stochK, stochD) => now.check({ tools: [{ tool: 'get_technicals', input: { symbol: 'AAPL' }, out: { ok: true, stochWK: 60, stochWD: 40, stochK, stochD } }], reply: { answer } }).at(-1).pass;
+  assert.deepEqual([call('Add to AAPL here.', 50, 45), call('Wait. Earnings land in two days.', 50, 45), call('Wait. I am not sure.', 50, 45), call('A cautious yes.', 45, 50), call('Hold it for now.', 45, 50)], [true, true, false, false, true]);
+});
+
 /* ── a whole small run through the app's own functions ── */
 function fakeNet(budget) {
   const door = provider('test-key', budget, async (url, init) => {
@@ -151,6 +169,7 @@ function fakeNet(budget) {
     const words = (v) => reply([{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v) }]);
     if (b.model === 'claude-opus-5-6') { assert.match(b.messages[0].content, /<rules>[\s\S]*LONG-TERM[\s\S]*<answer>/); return words({ meets_want: 'yes', why: 'ok', contradicted: [], unsupported: [], reasoning_errors: [], rule_breaks: [], usefulness: 4 }); }
     if (!b.tools) return words(b.max_tokens === 200 ? 'Cerebras' : { alerts: [] });
+    if (/^GROUNDING CHECK/.test(b.messages.at(-1).content)) return words([]);
     if (b.messages.length === 1 || typeof b.messages.at(-1).content === 'string') return reply([
       { type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'msft' } }, { type: 'web_search_tool_result', tool_use_id: 's1', content: [{ type: 'web_search_result', title: 'MSFT today', url: 'https://news.example/msft' }] },
       { type: 'tool_use', id: 't1', name: 'get_quote', input: { symbol: 'MSFT' } }], 'tool_use');
