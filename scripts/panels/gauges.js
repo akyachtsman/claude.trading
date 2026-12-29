@@ -306,7 +306,7 @@ function ggAlertRun(alerts, copy, news) {
   }
   return run;
 }
-/* The News panel has new rows, the Pacific date turned, or a pass on the line came round (`turn`): the line takes
+/* The News panel has new rows, or (`turn`) the Pacific date turned or a pass on the line came round: the line takes
    today's headlines from the News panel. This runs at every refresh of that panel, so it draws ONLY the line: no dial
    is built again and an open list is left as it is, with whatever is focused or selected in it. The one exception
    is a reading that has passed its two hours since the dials were drawn (`ggWatchDrawn`): the whole panel is then
@@ -324,10 +324,16 @@ function ggNewsLanded(turn) {
 function ggRedraw() {
   /* a dial's button under the keyboard is drawn anew with every dial: the focus goes to its successor, not to the page */
   const held = document.activeElement, key = held && held.classList && held.classList.contains('gg-open') && held.closest('#gaugesPanel') ? held.dataset.open : null;
+  const body = document.getElementById('ggDetailBody'), at = body && held && body.contains(held) && held.getAttribute ? held.getAttribute('href') : null;
   renderGauges();
   const next = key && !held.isConnected ? document.querySelector('#gaugesPanel .gg-open[data-open="' + key + '"]') : null;
   if (next) next.focus({ preventScroll: true });
-  if (ggOpen && (ggOpen !== 'news' || ggDetailFill('news'))) ggDetailRebind();
+  if (ggOpen && (ggOpen !== 'news' || ggDetailFill('news'))) {
+    /* the news list was filled again: a headline's link under the keyboard hands the focus to the same link in the new list */
+    const link = at ? [...body.querySelectorAll('a[href]')].find(a => a.getAttribute('href') === at) : null;
+    if (link) link.focus({ preventScroll: true });
+    ggDetailRebind();
+  }
 }
 /* The pass on the line has come round: headlines that arrived during it go on now, at the start of the next pass. */
 function ggAlertTurn() {
@@ -387,8 +393,10 @@ function ggPaintAlert(w, turn) {
      in the middle of a pass: the newer headlines wait (`ggAlertLate`) until the pass comes round (`ggAlertTurn`, on the
      track's `animationiteration`) and go on at the start of the next one, so what is being read, moving or held under a
      pointer, stays as it is, the line is never sent back to its start for a headline, and the newest one is not put
-     on behind the reader's back. Headlines that LEAVE wait the same way (a row of yesterday as the date turns, the
-     rows of a topic search): they are gone when the pass ends, while a line left with nothing to show goes at once. The button stays, and the keyboard's focus with it. A line that is not under way
+     on behind the reader's back. This holds for as long as the line is held still (a pointer on it, or the keyboard):
+     a reader's text is not changed under them. Headlines that leave for a topic search wait the same way, while a
+     line left with nothing to show goes at once. The ONE change that does not wait is the Pacific date turning
+     (`retickNewsDate` passes `turn`): a row of yesterday never stays under "Today's headlines". The button stays, and the keyboard's focus with it. A line that is not under way
      (still holding at its start, or standing still under reduced motion) takes them at once. New EVENTS do not wait:
      they start the line afresh, so a new danger is read first. */
   if (ev === ggAlertEv && old && old.firstElementChild) {

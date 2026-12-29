@@ -927,7 +927,15 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
     document.activeElement.blur(); ggWatchGood.alerts = []; renderGauges(); return out; });
   expect(fresh, 'a new event: back at the start, the focus on the new button').toEqual([true, true, 5]);
   /* yesterday's headlines leave the line when the Pacific date turns (`retickNewsDate`), not at the next refresh of the
-     News panel (here on a line still at its start; a line under way drops them as its pass ends, like any change of headlines) */
+     News panel, and at once even in the middle of a pass: the one change of headlines that does not wait for the pass to end */
+  const midnight = await page.evaluate(() => { const bar = document.getElementById('ggAlert'), keep = [DESK.data.news, ggWatchGood.alerts], n = () => bar.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-hl').length;
+    ggWatchGood = layersDemoWatch(Date.now()); DESK.data.news = [{ src: 'Demo wire', h: 'Dated now, with events on the line', ts: new Date().toISOString() }]; renderGauges();
+    const anim = bar.querySelector('.gg-alert-track').getAnimations()[0], tm = anim.effect.getComputedTiming(); anim.currentTime = tm.delay + 0.5 * tm.duration;   /* a pass is under way */
+    const a = [n(), bar.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it').length];
+    DESK.data.news[0].ts = new Date(Date.now() - 2 * 86400000).toISOString(); lastPtDate = 'another day'; retickNewsDate();
+    const out = [a, [n(), bar.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it').length, ggAlertLate]];
+    DESK.data.news = keep[0]; ggWatchGood.alerts = keep[1]; renderGauges(); return out; });
+  expect(midnight, 'one headline after four events; the date turns in the middle of a pass and it is gone at once, the events staying').toEqual([[1, 4], [0, 4, false]]);
   const turned = await page.evaluate(() => { const keep = DESK.data.news, n = () => document.querySelectorAll('#ggAlert .gg-alert-run:not([aria-hidden]) .gg-alert-hl').length;
     DESK.data.news = [{ src: 'Demo wire', h: 'Dated now', ts: new Date().toISOString() }]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); const a = n();
     DESK.data.news[0].ts = new Date(Date.now() - 2 * 86400000).toISOString(); const b = n();
@@ -981,6 +989,11 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
     body.firstElementChild.dataset.mark = 'kept'; if (inList) inList.focus();
     DESK.data.news = [{ t: '09:55', src: 'Demo wire', h: 'Landed with the list open and a link under the keyboard' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
     return [!!inList, dial.isConnected, body.firstElementChild.dataset.mark, document.activeElement === inList]; }), 'the demo list has a link; the VIX dial is the same element; the list was not filled again; the link still has the focus').toEqual([true, true, 'kept', true]);
+  /* a reply of the news watch DOES fill the list again (its events may have changed): the link under the keyboard hands
+     the focus to the same link in the new list, not to the Close button */
+  expect(await page.evaluate(() => { const body = document.getElementById('ggDetailBody'), was = document.activeElement.getAttribute('href');
+    ggTakeWatch({ ok: true, watch: { ...ggWatchGood, at: new Date(Date.now() + 1000).toISOString() } });
+    const a = document.activeElement; return [was, body.firstElementChild.dataset.mark || '', a.tagName, a.getAttribute('href'), body.contains(a)]; }), 'the list is a new one, and the same link has the focus').toEqual(['https://example.com/a-demo-headline', '', 'A', 'https://example.com/a-demo-headline', true]);
   await page.keyboard.press('Escape');
   await expect(page.locator('#ggDetailBackdrop')).toBeHidden();
   /* a watch with no list that counts (failed with nothing kept, too old, off) says so on the line, and no headline runs under it */
