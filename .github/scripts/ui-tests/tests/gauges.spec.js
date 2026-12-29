@@ -14,7 +14,7 @@ import { test, expect, gotoDemo } from './lib/desk.js';
 // fits its tile. Live it rides on the Strategies Chart's feed (S83).
 test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge for every reading', async ({ page, renderWitness }) => {
   renderWitness();
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);   // about 30 s on WebKit, and a slow runner takes twice that (2026-12-29: over 60 s, on both tries)
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   await gotoDemo(page, '#ggBig svg', 20000);

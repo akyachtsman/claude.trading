@@ -145,6 +145,18 @@ Full record: `docs/testing/sandboxed-local-runs.md`.
 | S91 | The desk lamp before the open: a feed already carrying today's date reads EOD on the last close, never STALE |
 | S92 | The news line above the gauges scrolls slowly through every event, a short list too |
 | S93 | Today's headlines run after the events on the news line, marked as headlines and never as threats |
-| S94 | The browser tab icon: every icon the page names loads and shows its candles at its own size |
+| S94 | The browser tab icon: every icon the page names loads and shows its green and red arrows at its own size |
 | S95 | The news line and an open list keep the keyboard's place, and a watch with no list says so on the line |
 | S96 | A click on the news line lists all the news, one short paragraph an item; the News watch dial keeps its write-up |
+
+## AI answer check
+`tools/ai-answers/` asks the app's own committed AI code (desk-ask, desk-news) a fixed set of questions with the real models,
+marks the answers by program and by a second model, and reports. Change nothing on its word alone: read the answers.
+- Costs money, so it is no part of QA and no routine: run it only when the user asks.
+- Inputs are made up or public; accounts, saved questions and the stored prompt are never read. It uses the committed prompt
+  (`config/prompts/system-prompt-2026-08-05-proposed.md`), which can lag the stored one.
+- Run: `node tools/ai-answers/seal.mjs keygen <dir outside the repo>`, dispatch `ai-answers.yml` on `main` with the printed key as
+  `seal_to` and plan `check` (free), then `small`, then `full`; results are the run's neutral check runs on its commit, joined in
+  order and opened with `seal.mjs open`.
+- Stops: each run at its `cap`; all runs ever at `TOTAL_LIMIT_USD` (`budget.mjs`), every run counted at its full cap.
+- Its own checks: `tools/unit/ai-answers.test.mjs`. A new question goes in `cases.mjs`; a new model needs its price in `budget.mjs`.

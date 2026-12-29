@@ -130,6 +130,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   token/query-id, `CRON_SECRET`) live only in edge-function secrets;
   `cron_secret`/`anon_key` also sit in Vault for pg_cron header assembly —
   never client-side, never committed. GitHub keeps only
+  `RULES_TEST_API_KEY` (the AI answer check's own key, 2026-12-29; `.main/SECURITY.md`) and
   `TEST_AUTH_CREDENTIAL` (`KEEPALIVE_PAT` and its consumer `keepalive.yml`
   were both retired 2026-08-22; secret deletion owner-confirmed, so this is
   the enumeration, not a pending state). **`CRON_SECRET` became an ALTERNATIVE AUTH for

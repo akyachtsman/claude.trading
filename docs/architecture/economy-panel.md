@@ -667,7 +667,7 @@ width); **S56** guards the live 10Y.
   line turns the page), labelled with the date ("Oct 6") for at most three of them (all when there are three or fewer, else the first, the middle and the
   last), the rest unlabelled; a series inside one Pacific day falls back to its two clock ends. **When CNBC does not answer** the owner chose "the yield keeps
   today's daily line and says why", not an empty chart: `econWeekChart` returns `{ drawn: false, why, detail }` and the caller draws the row's official daily
-  chart (desk-econ's, real data) with a visible `daily closes` note (`.econ-note`) when CNBC answered badly (HTTP, no answer, not JSON, unknown format, no
+  chart (desk-econ's, real data) with a visible `daily closes` note (`daily closes - 6 latest` in a holiday week) (`.econ-note`) when CNBC answered badly (HTTP, no answer, not JSON, unknown format, no
   bars, `bars ≠ quote`), nothing but a tooltip line while the bars are still loading, and the reason in the tooltip either way ("5-day chart unavailable
   (HTTP 403): showing the daily closes"). A failed REFRESH after a good reply keeps the last good bars for `ECON_BARS_KEEP_MS` (30 min) with the failure in the
   tooltip, then the daily line and the note. The bars-versus-quote check (`ECON_BARS_MISMATCH`) runs for the week too, at fetch time AND at every render (two
@@ -722,7 +722,7 @@ width); **S56** guards the live 10Y.
     that span (kept for `refreshInSec`; one request a span at a time, answers to an earlier opening dropped; a failure keeps the
     last good reply, is named in the note with its time, and is retried after `ECON_RETRY_S`); bars through `econBarsFetch(force, tf)`,
     futures through `econCrudeRows(now, range)`. Same honesty as the rows: a refusal is a sentence, never a chart;
-    a failed futures refresh is named, and past the row's keep window every span's chart goes with the row.
+    a failed futures refresh is named, and past the row's keep window every span's chart goes with the row. Notes add up (why there are no bars, a short span, a failed refresh); none replaces another.
   - `econBigSync` runs after every repaint, redraws only when the data differs, and never during a drag.
   - A mouse drag zooms (4 readings at least); a finger only reads (`touch-action: pan-y`), so phones zoom with − / +.
     `.econ-hit` is a `slider`: arrows walk the readings, `+` / `-` zoom.
