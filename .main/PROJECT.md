@@ -18,15 +18,12 @@
 | Validate workflow YAML | `python3 -c "import yaml, sys; yaml.safe_load(open('.github/workflows/qa.yml'))"` |
 | Ask model list parity (by hand for a PR that touches only `supabase/` or `tools/`) | `node tools/ask-model-parity.mjs` |
 
-## Opus-Start List (owner ruling, 2026-11-16)
-Per `global.md` → *Token Cost and Session Models*: every thread starts on Sonnet 5.5
-unless its job is on this list, and whoever starts the thread picks its model then.
+## Level-2 list (owner ruling, 2026-11-16)
+This project's own list (`.main/TOKEN_OPTIMIZATION.md` section 3 of the shared rules):
 - PIN, security and Supabase privilege changes
 - Trade sizing
 - Option math
 - Scoring
-
-Everything else (refresh PRs, UI moves, docs, config, PR upkeep) stays on Sonnet.
 
 ## Accepted security residuals
 Full list and the rules around each: [SECURITY.md](SECURITY.md).

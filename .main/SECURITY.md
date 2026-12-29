@@ -95,18 +95,11 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
   reads `net.*`. Revisit when Supabase changes the default or the user asks.
 
 ## Applying a migration through the Supabase connector (data.md → *MCP Configuration*)
-- The connector pauses `execute_sql` / `apply_migration` with a form (which a project thread cannot draw)
-  when a statement STARTS with `DROP`, `DELETE` or `TRUNCATE`, is an `ALTER TABLE … DROP COLUMN`, an
-  `UPDATE` with no `WHERE`, or an `EXECUTE` of such a string. It splits on `;`, so function and `DO`
-  bodies count; a comment, a `REVOKE`/`GRANT`, or a non-`EXECUTE`d string does not.
-1. Without such a statement: apply through the connector from the thread; do not offer the SQL Editor.
-2. With one: never from a project thread. Finish the file, its header, its `-- revert:` line and the
-   scratch-Postgres proof, then hand the user ONE line for a claude.ai chat with the Supabase connector:
-   `Apply migration <path> from akyachtsman/claude.trading at <commit> to Supabase project "trading dashboard" with apply_migration (name <migration_name>), answer the confirmation, then report the result and run <the header's check>.`
-   The SQL Editor (SQL unchanged) is the fallback; an Editor-applied migration has no `list_migrations`
-   row, so the committed file is the record. The thread then verifies with a read-only query.
-3. The rolled-back `tools/*-verify.sql` probes whose denials begin with `delete` or `truncate` fall under 2
-   and data.md's `execute_sql` rule when run live.
+- SQL in a comment, in a `GRANT` or in a string that is not `EXECUTE`d does not set off the detector.
+- A migration that does not set it off: apply it through the connector from the thread; do not offer the SQL Editor.
+- This project keeps the scratch-Postgres proof: finish it, with the file's `-- revert:` line, before asking.
+- The rolled-back `tools/*-verify.sql` probes whose denials begin with `delete` or `truncate` are run live only
+  through a claude.ai chat with the Supabase connector, never from a thread.
 
 ## Working-credential reach
 - Run at session start, before touching any database:
