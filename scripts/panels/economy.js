@@ -749,8 +749,9 @@ function econRowChart(chart, r, s, chartsMatch) {
       chartTip = econPlot(chart, pts, (r.label || r.id) + ', ' + pts.length + ' readings ' + (r.pointsNote ? '(' + r.pointsNote + ')' : 'over ' + econRange.toUpperCase()), r, econXTicksDates(pts, r.cadence), span);
       chart.dataset.span = span;
       /* the one caption left: a short span that fell back to the N latest readings says so (the axis alone would let it read as the span asked for) */
-      if (r.pointsNote) chart.appendChild(el('span', 'econ-cap econ-note', String(r.pointsNote)));
-      else if (wk && wk.why === 'failed') chart.appendChild(el('span', 'econ-cap econ-note', 'daily closes'));
+      const failed = !!wk && wk.why === 'failed', few = r.pointsNote ? String(r.pointsNote) : '';
+      const cap = failed && few ? few.replace(/^daily/, 'daily closes') : few || (failed ? 'daily closes' : '');   /* a holiday week whose bars failed says both */
+      if (cap) chart.appendChild(el('span', 'econ-cap econ-note', cap));
       if (wk) chartTip += ' · 5-day chart ' + (wk.why === 'loading' ? 'loading' : 'unavailable (' + wk.detail + ')') + ': showing the daily closes';
     } else {
       chart.appendChild(el('span', 'econ-noline'));

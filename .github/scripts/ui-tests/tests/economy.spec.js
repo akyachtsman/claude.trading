@@ -1166,6 +1166,10 @@ test('S88: an Economy chart opens big, reads and zooms, and closing it leaves th
   // a holiday week holds fewer than 6 readings, so the daily line is the 6 latest: that is said AS WELL, never instead (set here, so it holds on any date)
   await page.evaluate(() => { econBigPayload().rows.find((r) => r.id === 'ust10y').pointsNote = 'daily - 6 latest'; econBigSync(); });
   await expect(page.locator('#econBigNote'), 'a holiday week keeps the reason').toHaveText('Daily closes: the 5-day prices are unavailable (HTTP 403). Shows daily, 6 latest.');
+  // with no daily readings either there is no chart, and the reason still stands
+  await page.evaluate(() => { const r = econBigPayload().rows.find((x) => x.id === 'ust10y'); window.__pts = r.points; r.points = []; econBigSync(); });
+  await expect(page.locator('.econ-big-empty')).toHaveText('No 1-week chart: the 5-day prices are unavailable (HTTP 403), and there are no daily readings to show instead.');
+  await page.evaluate(() => { econBigPayload().rows.find((r) => r.id === 'ust10y').points = window.__pts; econBigSync(); });
 
   // 11. 1Y → 5Y → 1Y before anything answers is ONE 1Y request, and a refresh that fails keeps the chart, says so, and is retried in a minute
   await page.evaluate(() => {

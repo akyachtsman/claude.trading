@@ -667,7 +667,7 @@ width); **S56** guards the live 10Y.
   line turns the page), labelled with the date ("Oct 6") for at most three of them (all when there are three or fewer, else the first, the middle and the
   last), the rest unlabelled; a series inside one Pacific day falls back to its two clock ends. **When CNBC does not answer** the owner chose "the yield keeps
   today's daily line and says why", not an empty chart: `econWeekChart` returns `{ drawn: false, why, detail }` and the caller draws the row's official daily
-  chart (desk-econ's, real data) with a visible `daily closes` note (`.econ-note`) when CNBC answered badly (HTTP, no answer, not JSON, unknown format, no
+  chart (desk-econ's, real data) with a visible `daily closes` note (`daily closes - 6 latest` in a holiday week) (`.econ-note`) when CNBC answered badly (HTTP, no answer, not JSON, unknown format, no
   bars, `bars ≠ quote`), nothing but a tooltip line while the bars are still loading, and the reason in the tooltip either way ("5-day chart unavailable
   (HTTP 403): showing the daily closes"). A failed REFRESH after a good reply keeps the last good bars for `ECON_BARS_KEEP_MS` (30 min) with the failure in the
   tooltip, then the daily line and the note. The bars-versus-quote check (`ECON_BARS_MISMATCH`) runs for the week too, at fetch time AND at every render (two
