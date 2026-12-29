@@ -263,8 +263,27 @@ function ggNewsTile(w) {
    for today scrolling, which you should"); it holds still only under the pointer or the keyboard's focus, and with
    reduced motion it wraps instead. A click anywhere on the line opens the list with each event's headline and source. */
 const GG_TICK_PX_S = 40;        /* pixels a second: a headline takes about ten seconds to pass a point (code.TRADE's, not ruled) */
+const GG_TICK_NEWS = 6;         /* today's headlines that follow the events on the line (code.TRADE's, not ruled) */
 let ggAlertSig = '', ggAlertWatch = null;
-function ggAlertRun(alerts, copy) {
+/* Today's headlines for the line (the owner, 2026-12-28: "I'm not seeing the top news for today scrolling, which you
+   should"; read by the coordinator as today's headlines running after the threats). They are the News panel's own
+   rows, newest first as it lists them, dated today on the Pacific calendar, six at most (so the events come round
+   again within about a minute and a half). None while a topic search is in force (those rows answer the search, not
+   the day), and none in live mode from a row with no date. They are headlines, not threats: each wears its source's
+   name in plain ink, after a "Today's headlines" mark. The reading and the six are not ruled. */
+function ggHeadlines() {
+  if (typeof DESK === 'undefined' || !DESK.data || !Array.isArray(DESK.data.news) || DESK.data.newsTopic) return [];
+  const today = ptDateKey(new Date()), out = [];
+  for (const n of DESK.data.news) {
+    if (!n || !n.h) continue;
+    const d = n.ts ? new Date(n.ts) : null;
+    if (d ? isNaN(d.getTime()) || ptDateKey(d) !== today : DESK.mode !== 'demo') continue;
+    out.push({ src: String(n.src || 'News'), what: String(n.h) });
+    if (out.length === GG_TICK_NEWS) break;
+  }
+  return out;
+}
+function ggAlertRun(alerts, copy, news) {
   const run = el('span', 'gg-alert-run');
   if (copy) run.setAttribute('aria-hidden', 'true');   /* the second copy only closes the loop: readers and tests read the first */
   for (const a of alerts) {
@@ -272,7 +291,19 @@ function ggAlertRun(alerts, copy) {
     it.append(el('b', '', a.whenWord), ' ' + a.what);
     run.appendChild(it);
   }
+  if (news && news.length) {
+    if (alerts.length) run.appendChild(el('span', 'gg-alert-sep', 'Today\u2019s headlines'));   /* where the events end: what follows is news, not a threat */
+    for (const n of news) {
+      const it = el('span', 'gg-alert-hl');
+      it.append(el('b', '', n.src), ' ' + n.what);
+      run.appendChild(it);
+    }
+  }
   return run;
+}
+/* The News panel has new rows: the line takes today's headlines from them (a list that did not change stays running). */
+function ggNewsLanded() {
+  if (ggData && document.getElementById('ggAlert')) ggPaintAlert(ggWatchModel());
 }
 function ggAlertFit() {
   const bar = document.getElementById('ggAlert'), view = bar && bar.querySelector('.gg-alert-view'), track = view && view.firstElementChild, run = track && track.firstElementChild;
@@ -291,9 +322,12 @@ function ggAlertFit() {
 function ggPaintAlert(w) {
   const bar = document.getElementById('ggAlert');
   if (!bar) return;
-  const show = w.on && !w.stale && w.alerts.length > 0, say = show ? null : w.line;
+  /* a list of events, or, with the watch on and nothing listed, today's headlines alone; never headlines under a
+     watch that is off, failed or too old, where the line has to say that instead */
+  const events = w.on && !w.stale && w.alerts.length > 0, news = w.on && !w.stale ? ggHeadlines() : [];
+  const show = events || news.length > 0, say = show ? null : w.line;
   bar.hidden = !show && !say;
-  bar.dataset.level = show ? String(w.level) : '';
+  bar.dataset.level = events ? String(w.level) : show ? '0' : '';
   bar.dataset.state = show ? 'list' : say ? say.kind : '';
   if (!show) { ggAlertSig = ''; delete bar.dataset.scroll; if (ggAlertWatch) ggAlertWatch.disconnect(); }
   if (!show && !say) { bar.replaceChildren(); return; }
@@ -306,14 +340,14 @@ function ggPaintAlert(w) {
     return;
   }
   /* the same events as on the line already: leave it running. A redraw of the panel must not send the ticker back to its start. */
-  const sig = JSON.stringify([w.level, w.threats, w.alerts.map(a => [a.whenWord, a.what, !!a.threat])]);
+  const sig = JSON.stringify([w.level, w.threats, w.alerts.map(a => [a.whenWord, a.what, !!a.threat]), news]);
   if (sig === ggAlertSig && bar.querySelector('.gg-alert-track')) { ggAlertFit(); return; }
   ggAlertSig = sig;
   const view = el('span', 'gg-alert-view'), track = el('span', 'gg-alert-track');
-  btn.title = 'Open the list: each event with its headline and source';
-  track.append(ggAlertRun(w.alerts, false), ggAlertRun(w.alerts, true));
+  btn.title = events ? 'Open the list: each event with its headline and source' : 'No event is listed. Open the news watch for its sources';
+  track.append(ggAlertRun(w.alerts, false, news), ggAlertRun(w.alerts, true, news));
   view.appendChild(track);
-  btn.append(el('span', 'gg-w ' + (w.level === 2 ? 'gg-w--alarm' : 'gg-w--short'), w.level === 2 ? (w.threats === 1 ? 'Threat' : w.threats + ' threats') : 'Events ahead'), view);
+  btn.append(el('span', 'gg-w ' + (!events ? 'gg-w--zero' : w.level === 2 ? 'gg-w--alarm' : 'gg-w--short'), !events ? 'Headlines' : w.level === 2 ? (w.threats === 1 ? 'Threat' : w.threats + ' threats') : 'Events ahead'), view);
   bar.replaceChildren(btn);
   ggAlertFit();
   if (typeof ResizeObserver === 'function') {   /* the window's width, or the font arriving, changes whether it fits */

@@ -588,13 +588,18 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await page.keyboard.press('Escape');
   await expect(back).toBeHidden();
   expect(await page.evaluate(() => { const e = document.activeElement; return [e.dataset.open, e.isConnected, e === document.querySelector('#gaugesPanel .gg-tile[data-k="vix"] .gg-open')]; }), 'the focus returns to the VIX dial drawn by the update').toEqual(['vix', true, true]);
-  /* scheduled events only: halfway, and the line says Events ahead; nothing listed: Quiet, straight up, no line */
+  /* scheduled events only: halfway, and the line says Events ahead; nothing listed: Quiet, straight up, and the line
+     carries today's headlines alone (S93), or nothing at all when the News panel has none */
   await page.evaluate(() => { ggWatchGood.alerts = ggWatchGood.alerts.filter(a => !a.threat); renderGauges(); });
   expect(await tileOf()).toEqual([N.why[1], '3', 'counts 0%', 'World 0 · US 2 · Sector 1', 'ok', '1', '-50', 1, 1]);
   expect(await alertBar.evaluate(b => [b.hidden, b.dataset.level, b.querySelector('.gg-w').textContent, b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it').length, b.querySelectorAll('.gg-alert-more').length])).toEqual([false, '1', 'Events ahead', 3, 0]);
   await page.evaluate(() => { ggWatchGood.alerts = []; renderGauges(); });
   expect(await tileOf()).toEqual([N.why[0], '0', 'counts 0%', 'World 0 · US 0 · Sector 0', 'ok', '0', '0', 1, 1]);
-  await expect(alertBar).toBeHidden();
+  expect(await alertBar.evaluate(b => [b.hidden, b.dataset.level, b.querySelector('.gg-w').textContent, b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it').length, b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-hl').length]), 'quiet: headlines only, and the label claims nothing about threats').toEqual([false, '0', 'Headlines', 0, 6]);
+  const newsRows = await page.evaluate(() => { const keep = DESK.data.news; DESK.data.news = []; renderGauges(); return keep.length; });
+  await expect(alertBar, 'nothing listed and no headline: no line').toBeHidden();
+  expect(newsRows).toBeGreaterThan(5);
+  await page.evaluate(() => { DESK.data.news = buildDemoData().news; renderGauges(); });
   /* an old list never reads as today's: past two hours it loses its needle and keeps its list, and the line says so
      instead of going blank, which would read as "no threats" */
   const barOf = () => alertBar.evaluate(b => [b.hidden, b.dataset.state, b.dataset.level, [...b.querySelectorAll('.gg-alert-btn > *')].map(x => x.textContent)]);
@@ -713,7 +718,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect(kept.first, 'the list arrives, and is kept in the browser').toEqual([[false, 'list', '2'], 'ok', 4]);
   expect(kept.reload, 'a reload shows the kept list at once, before the server answers').toEqual([[false, 'list', '2'], 'ok', true]);
   expect(kept.older, 'an older reading never replaces a newer one').toEqual([[false, 'list', '2'], '4']);
-  expect(kept.quiet, 'a newer reading with no event: no line, and the tile says Quiet').toEqual([[true, '', ''], ['ok', 'No imminent event in the headlines read.', '0']]);
+  expect(kept.quiet, 'a newer reading with no event: the line carries headlines alone (S93), and the tile says Quiet').toEqual([[false, 'list', '0'], ['ok', 'No imminent event in the headlines read.', '0']]);
   expect(kept.oldKept, 'a kept list past two hours is not shown').toEqual([[false, 'wait'], 'loading']);
   expect(kept.failed).toEqual([false, 'none', '', 'News watch | The last reading of the news failed. This is not an all-clear.']);
   expect(kept.junk).toEqual([[false, 'wait'], 'loading']);
@@ -734,7 +739,8 @@ test('S92: the news line scrolls slowly through every event, a short list too', 
   /* a "ResizeObserver loop" is a page error in WebKit only; Chromium reports it as a window error event, so listen for that too */
   await page.evaluate(() => { window.__ggLoop = []; window.addEventListener('error', e => { window.__ggLoop.push(String(e.message)); }); });
   const alertBar = page.locator('#ggAlert');
-  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; ggSetInput(buildDemoLayersInput(new Date()), 50); });
+  /* how the line MOVES is held here on the events alone; the headlines that follow them are S93's */
+  await page.evaluate(() => { DESK.data.news = []; ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; ggSetInput(buildDemoLayersInput(new Date()), 50); });
   await expect(alertBar).toBeVisible();
   const spillOf = () => page.evaluate(() => { const p = document.getElementById('gaugesPanel').getBoundingClientRect(), v = document.querySelector('#ggAlert .gg-alert-view').getBoundingClientRect();
     return [document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, v.left >= p.left - 0.5 && v.right <= p.right + 0.5]; });
@@ -789,5 +795,69 @@ test('S92: the news line scrolls slowly through every event, a short list too', 
   expect(narrow, 'the copy follows the line\'s width').toEqual([260, 260, '1']);
   await page.waitForTimeout(100);   /* a frame or two, for anything the observer still had to say */
   expect(await page.evaluate(() => window.__ggLoop), 'no observer loop on any of these changes').toEqual([]);
+  expect(errs, 'no page errors').toEqual([]);
+});
+
+// S93 — today's headlines follow the events on the news line (the owner, 2026-12-28, of a line that held three threats:
+// "I'm not seeing the top news for today scrolling, which you should"; read by the coordinator as today's headlines
+// running after the threats). They are the News panel's own rows and must never be taken for threats.
+test('S93: today\'s headlines run after the events on the news line, marked as headlines', async ({ page, renderWitness }) => {
+  renderWitness();
+  const errs = [];
+  page.on('pageerror', e => errs.push(String(e)));
+  await gotoDemo(page, '#ggBig svg', 20000);
+  const alertBar = page.locator('#ggAlert');
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; ggSetInput(buildDemoLayersInput(new Date()), 50); });
+  await expect(alertBar).toBeVisible();
+  const lineOf = () => alertBar.evaluate(b => { const run = b.querySelector('.gg-alert-run:not([aria-hidden])'), kids = run ? [...run.children] : [], bs = b.querySelector('.gg-alert-btn') && getComputedStyle(b.querySelector('.gg-alert-btn'));
+    return { hidden: b.hidden, level: b.dataset.level, state: b.dataset.state, chip: (b.querySelector('.gg-w') || {}).textContent, order: kids.map(k => k.className.split(' ')[0].replace('gg-alert-', '')).join(' '),
+      hl: kids.filter(k => k.classList.contains('gg-alert-hl')).map(k => [k.querySelector('b').textContent, k.textContent]), sep: kids.filter(k => k.classList.contains('gg-alert-sep')).map(k => [k.textContent, getComputedStyle(k).textTransform]),
+      threatInk: kids.filter(k => k.classList.contains('gg-alert-hl')).some(k => k.classList.contains('gg-alert-it') || k.classList.contains('gg-alert-it--threat') || getComputedStyle(k.querySelector('b')).color === getComputedStyle(run.querySelector('.gg-alert-it--threat b') || document.body).color),
+      copies: [...b.querySelectorAll('.gg-alert-run')].map(r => r.querySelectorAll('.gg-alert-hl').length), scroll: b.dataset.scroll,
+      lines: bs ? Math.round((b.querySelector('.gg-alert-btn').getBoundingClientRect().height - parseFloat(bs.paddingTop) - parseFloat(bs.paddingBottom)) / parseFloat(bs.lineHeight)) : 0,
+      x: run ? run.getBoundingClientRect().left : 0, page: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 }; });
+  /* the demo: four events, then the mark, then the News panel's first six rows, each under its source's name */
+  const rows = await page.evaluate(() => DESK.data.news.map(n => [String(n.src), n.h]));
+  expect(rows.length, 'the demo News panel has more rows than the line takes').toBeGreaterThan(6);
+  const full = await lineOf();
+  expect([full.hidden, full.level, full.state, full.chip], 'the label still counts the threats').toEqual([false, '2', 'list', await page.evaluate(() => { const w = ggWatchModel(); return w.threats === 1 ? 'Threat' : w.threats + ' threats'; })]);
+  expect(full.order, 'the events, the mark, then the headlines').toBe('it it it it sep hl hl hl hl hl hl');
+  expect(full.sep, 'the mark says what follows').toEqual([['Today\u2019s headlines', 'uppercase']]);
+  expect(full.hl, 'the News panel\'s first six rows, each with its source').toEqual(rows.slice(0, 6).map(r => [r[0], r[0] + ' ' + r[1]]));
+  expect(full.threatInk, 'a headline never wears an event\'s class or a threat\'s ink').toBe(false);
+  expect([full.copies, full.scroll, full.lines, full.page], 'both copies carry them, on the one moving line, with no side scroll').toEqual([[6, 6], '1', 1, true]);
+  /* the watch on and nothing listed: headlines alone, under a label that says only that, with no mark to cross */
+  await page.evaluate(() => { ggWatchGood.alerts = []; renderGauges(); });
+  const quiet = await lineOf();
+  expect([quiet.hidden, quiet.level, quiet.chip, quiet.order], 'quiet: headlines alone').toEqual([false, '0', 'Headlines', 'hl hl hl hl hl hl']);
+  expect(await alertBar.evaluate(b => getComputedStyle(b.querySelector('.gg-alert-btn')).backgroundColor === getComputedStyle(document.querySelector('#gaugesPanel .gg-w--short')  || document.body).backgroundColor), 'and the line is not painted as a threat').toBe(false);
+  /* new rows in the News panel reach the line; the same rows leave it running where it was */
+  await page.evaluate(() => { DESK.data.news = [{ t: '09:00', src: 'Demo wire', h: 'A first demo headline' }, { t: '08:00', src: 'Demo wire', h: '' }, { t: '07:00', h: 'A row with no source' }]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); });
+  expect((await lineOf()).hl, 'a row with no headline is skipped; one with no source is named News').toEqual([['Demo wire', 'Demo wire A first demo headline'], ['News', 'News A row with no source']]);
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => (await lineOf()).x, { timeout: 8000, message: 'it is moving' }).toBeLessThan((await lineOf()).x + 1);
+  await page.waitForTimeout(2600);
+  const before = (await lineOf()).x;
+  await page.evaluate(() => renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }));
+  expect((await lineOf()).x, 'the same rows leave the ticker where it was').toBeLessThanOrEqual(before + 1);
+  /* live rows carry their instant: only today's (Pacific) count, and a row with no date counts in the demo only */
+  const live = await page.evaluate(() => { const keep = [DESK.data.news, DESK.mode], now = Date.now();
+    DESK.data.news = [{ src: 'A', h: 'now', ts: new Date(now).toISOString() }, { src: 'B', h: 'two days old', ts: new Date(now - 2 * 86400000).toISOString() }, { src: 'C', h: 'no date' }, { src: 'D', h: 'bad date', ts: 'never' }];
+    DESK.mode = 'live'; const liveOut = ggHeadlines().map(n => n.what); DESK.mode = 'demo'; const demoOut = ggHeadlines().map(n => n.what);
+    DESK.data.news = Array.from({ length: 9 }, (_, i) => ({ src: 'S', h: 'row ' + i })); const cap = ggHeadlines().length;
+    DESK.data.newsTopic = 'tariffs'; const topic = ggHeadlines().length; DESK.data.newsTopic = '';
+    DESK.data.news = keep[0]; DESK.mode = keep[1]; return { liveOut, demoOut, cap, topic }; });
+  expect(live, 'today only; no date counts in the demo alone; six at most; none while a topic search is in force').toEqual({ liveOut: ['now'], demoOut: ['now', 'no date'], cap: 6, topic: 0 });
+  /* a watch that failed, is too old or is off says so on the line, and no headline runs under it */
+  await page.evaluate(() => { DESK.data.news = buildDemoData().news; ggWatchGood = null; ggWatchFail = 'error'; renderGauges(); });
+  const failed = await lineOf();
+  expect([failed.hidden, failed.state, failed.hl.length, failed.order], 'a failed watch: its own words, no headlines').toEqual([false, 'none', 0, '']);
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now() - 3 * 3600000); ggWatchFail = null; renderGauges(); });
+  const old = await lineOf();
+  expect([old.state, old.hl.length], 'a list too old to count: its own words, no headlines').toEqual(['none', 0]);
+  /* a topic search in the News panel: its rows answer the search, so a quiet line shows nothing */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.alerts = []; DESK.data.newsTopic = 'tariffs'; renderGauges(); });
+  await expect(alertBar, 'a topic search: no headlines, so a quiet line is hidden').toBeHidden();
+  await page.evaluate(() => { DESK.data.newsTopic = ''; });
   expect(errs, 'no page errors').toEqual([]);
 });
