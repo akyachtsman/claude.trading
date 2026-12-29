@@ -116,7 +116,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     expect(t.bands, g.k + ': red on the left and green on the right, whatever it weighs (the owner, 2026-12-27)').toEqual(['gg-z0', 'gg-z1', 'gg-z2', 'gg-zn', 'gg-z4', 'gg-z5', 'gg-z6']);
   }
   expect(want.list.filter(g => g.side === 'buy').map(g => [g.k, g.weight]), 'the proposed buy side').toEqual([['vix', 50], ['breadth', 25], ['fearGreed', 25]]);
-  expect(want.list.filter(g => g.side === 'short').map(g => [g.k, g.weight]), 'the proposed short side').toEqual([['cross', 100]]);
+  expect(want.list.filter(g => g.side === 'short').map(g => [g.k, g.weight]), 'the proposed short side: the trend, and money leaving cyclicals (rules v39)').toEqual([['cross', 70], ['cyclicals', 30]]);
   expect([tiles[9].k, tiles[9].name, tiles[9].val, tiles[9].chip, tiles[9].turn, tiles[9].bands], 'the options tile: named, no needle, no weight')
     .toEqual(['options', 'Calls vs puts', 'shadow', 'counts 0%', null, GREY]);
 
@@ -220,7 +220,26 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     await page.setViewportSize(own);
   }
 
-  // 6. A day with no short-side reading draws no big needle and says why; the small gauges that can be read still are.
+  // 6. A day without Cyclicals still has its big needle: the trend carries the short side alone, and the panel says
+  //    which reading is missing (rules v39). A day with no TREND reading draws no big needle and says why; the small
+  //    gauges that can be read still are.
+  //    First, what Cyclicals counts for: with every close of the month at XLY's low and XLP's high, money is leaving
+  //    cyclicals as fast as the reading can say, its label turns red, and it takes 30 points off the big needle.
+  const leaving = await page.evaluate(() => {
+    const input = buildDemoLayersInput(new Date()), X = input.funds.XLY, P = input.funds.XLP;
+    for (let i = X.c.length - 21; i < X.c.length; i++) X.c[i] = X.l[i];
+    for (let i = P.c.length - 21; i < P.c.length; i++) P.c[i] = P.h[i];
+    ggSetInput(input, 50);
+    const t = document.querySelector('.gg-tile[data-k="cyclicals"]'), w = t.querySelector('.gg-w'), part = k => ggData.parts.short.find(p => p.k === k);
+    return { chip: w.textContent, cls: w.className, needle: t.dataset.needle, why: t.querySelector('.gg-why').textContent, cyc: part('cyclicals').adds, cross: part('cross').adds, short: ggData.parts.shortV };
+  });
+  expect([leaving.chip, leaving.cls, leaving.needle, leaving.why]).toEqual(['counts 30%', 'gg-w gg-w--short', '-100', 'Money is leaving cyclicals for staples.']);
+  expect([leaving.cyc, leaving.short - leaving.cross], 'its whole lean is 30 points of the short side').toEqual([30, 30]);
+  await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); delete input.funds.XLY; ggSetInput(input, 50); });
+  await expect(page.locator('#ggBig .gg-needle')).toHaveCount(1);
+  await expect(page.locator('.gg-tile[data-k="cyclicals"] .gg-val')).toHaveText('—');
+  await expect(page.locator('.gg-tile[data-k="cyclicals"] .gg-w')).toHaveText('counts 0% now');
+  await expect(page.locator('#ggSide .gg-says')).toContainText('Cyclicals is not available today: the big needle is read on the others.');
   await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); delete input.market.spy; ggSetInput(input, 50); });
   await expect(page.locator('#ggWord')).toHaveText('No reading');
   await expect(page.locator('#ggRead')).toHaveText('—');
@@ -295,8 +314,9 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   /* the dial: its ends, where today falls, the lean, and what it adds to the big needle */
   await expect(lines.nth(11).locator('.gg-dk')).toHaveText('Far left (S) is −40.0, straight up is 0.0, far right (B) is +40.0');
   await expect(lines.nth(12).locator('.gg-dv')).toHaveText(/^needle at [+−]?\d+$/);
-  await expect(lines.nth(14).locator('.gg-dk')).toHaveText('It is shown for you to read and is not counted in the big needle');
-  await expect(lines.nth(14).locator('.gg-dv')).toHaveText('adds nothing');
+  /* (rules v39: money leaving cyclicals is 30% of the short side; before, the gauge was only shown) */
+  await expect(lines.nth(14).locator('.gg-dk')).toHaveText('In the big needle it makes up 30% of the short side, and counts only while it leans short');
+  await expect(lines.nth(14).locator('.gg-dv')).toHaveText(/^adds (nothing|\d+\.\d\d) today$/);
   /* each number with its source */
   expect(await page.locator('#ggDetailBody .gg-dsec').nth(4).locator('.gg-dli').evaluateAll(l => l.map(li => [li.querySelector('.gg-dk').textContent, li.querySelector('.gg-dv').textContent]))).toEqual([
     ['XLY and XLP daily high, low, close and volume', 'Yahoo Finance'], ['Each fund\'s money flow and the gap between them', 'Worked out by this dashboard from those prices and volumes'], ['The needle and its lean', 'This dashboard\'s own scale, shown above']]);
@@ -333,11 +353,12 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect(await page.locator('#ggDetailBody .gg-dli--note').allTextContents(), 'it opens with what it is, the idea and how to read it').toEqual(await page.evaluate(() => [LAYERS_GAUGE_ABOUT.big.what, LAYERS_GAUGE_ABOUT.big.idea, LAYERS_GAUGE_ABOUT.big.read]));
   await expect(lines.nth(3).locator('.gg-dk')).toHaveText('The big needle today');
   await expect(lines.nth(3).locator('.gg-dv'), 'the needle and its word').toHaveText(bigWant.read + ': ' + bigWant.word);
-  expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(['What it is', 'The idea behind it', 'What the numbers mean', 'The buy side: fear in the market', 'The short side: the trend', 'The big needle', 'Shown for you to read, not counted', 'Where each number comes from']);
+  expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(['What it is', 'The idea behind it', 'What the numbers mean', 'The buy side: fear in the market', 'The short side: the trend and money flow', 'The big needle', 'Shown for you to read, not counted', 'Where each number comes from']);
   expect(await page.locator('#ggDetailBody').textContent(), 'no track record in the big list either').not.toMatch(NO_HISTORY);
   const adds = await page.locator('#ggDetailBody .gg-dsec').nth(3).locator('.gg-dv').allTextContents();
   expect(adds.filter(t => /^adds /.test(t)).length, 'three buy gauges').toBe(3);
   expect(Math.abs(adds.filter(t => /^adds \d/.test(t)).reduce((n, t) => n + Number(t.slice(5)), 0) - Number(bigWant.buy)), 'the buy lines add up').toBeLessThanOrEqual(0.02);
+  expect(await page.locator('#ggDetailBody .gg-dsec').nth(4).locator('.gg-dk').allTextContents().then(k => k.slice(0, -1).map(t => t.replace(/ (leans|does not lean).*/, ''))), 'two short gauges: the trend, and Cyclicals (rules v39)').toEqual(['50-day vs 200-day', 'Cyclicals']);
   /* a new close arriving with the list open redraws it */
   await page.evaluate(() => { const input = buildDemoLayersInput(new Date()); delete input.market.vix; ggSetInput(input, 50); });
   await expect(lines.nth(4).locator('.gg-dk')).toHaveText('VIX: no reading today, left out');
@@ -396,10 +417,14 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect([calm.ev.text, calm.ev.word, calm.held]).toEqual(['0.89', 'Calm', false]);
   expect(await evTile.evaluate(t => [t.querySelector('.gg-name').textContent, t.querySelector('.gg-why').textContent, t.querySelector('.gg-val').textContent, t.querySelector('.gg-w').textContent, t.querySelector('.gg-unit').textContent, t.dataset.level, t.dataset.needle,
     [...t.querySelectorAll('.gg-band')].map(b => b.getAttribute('class').replace('gg-band ', '')).join(), [...t.querySelectorAll('svg text')].map(x => x.textContent).join('|')]))
-    .toEqual(['Event alarm', calm.why[0], '0.89', 'counts 0% now', 'VIX vs its 3-month', '0', '0', 'gg-z0,gg-z1,gg-z2,gg-zn,gg-zn,gg-zn,gg-zn', '!|0.89']);
+    .toEqual(['Event alarm', calm.why[0], '0.89', 'counts 0% now', 'VIX vs its 3-month', '0', '0', 'gg-z0,gg-z1,gg-z2,gg-zc,gg-zn,gg-zn,gg-zn', '!|0.89']);
+  /* the owner, 2026-12-28, of this dial and the news watch's: "Why is the green not painted?" The middle, where the
+     needle rests while nothing is wrong, is green ("no trouble"); the right half, which it never reaches, stays bare */
+  expect(await evTile.evaluate(t => [getComputedStyle(t.querySelector('.gg-zc')).stroke, getComputedStyle(t.querySelector('.gg-zn')).stroke, getComputedStyle(t.querySelector('.gg-z0')).stroke]), 'calm is green, the unreached half is bare, alarm is red')
+    .toEqual(['rgb(76, 201, 126)', 'rgb(58, 61, 68)', 'rgb(217, 43, 43)']);
   await expect(page.locator('#ggHeld')).toHaveCount(0);
   await expect(page.locator('#ggSide .gg-alarm')).toHaveCount(0);
-  await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('The news watch warns only and moves no needle.');
+  await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('The news watch warns only and moves no needle; on it and on the event alarm, green in the middle means no trouble, not a buy.');
   /* a panic with the alarm on: fear alone would read Strong buy; the needle stands at +47 and says who holds it */
   const panic = (vix, far, fg, br) => page.evaluate(([vix, far, fg, br]) => { const input = buildDemoLayersInput(new Date()), m = input.market;
     m.vix.c[m.vix.c.length - 1] = vix; if (far == null) delete m.vix3m; else m.vix3m.c[m.vix3m.c.length - 1] = far;
@@ -455,6 +480,8 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(newsTile.locator('.gg-name')).toHaveText('News watch');
   expect(await tileOf()).toEqual([N.why[2], '4', 'counts 0%', 'World 1 · US 2 · Sector 1', 'ok', '2', '-100', 1, 1]);
   expect(await newsTile.evaluate(t => [...t.querySelectorAll('svg text')].map(x => x.textContent).join('|')), 'a one-sided dial: it never leans buy').toBe('!|4');
+  expect(await newsTile.evaluate(t => [...t.querySelectorAll('.gg-band')].map(b => b.getAttribute('class').replace('gg-band ', '')).join()), 'red on the left, green over the middle (no trouble), the right half bare')
+    .toBe('gg-z0,gg-z1,gg-z2,gg-zc,gg-zn,gg-zn,gg-zn');
   await expect(alertBar).toBeVisible();
   /* the line is a ticker (the owner, 2026-12-28: "I'd like this to be turned into a scroll. Scroll slowly so I can read
      all of the news. You don't have to say plus, whatever, at the right side."): EVERY event of the reading is on it,
