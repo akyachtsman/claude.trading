@@ -9,7 +9,7 @@ import { ROOT } from './lib.mjs';
 import { Budget, BudgetStop, PRICES, TOTAL_LIMIT_USD, capsUsed, costOf, runTitle, worstCase } from '../ai-answers/budget.mjs';
 import { newKeys, open, readPublicKey, seal } from '../ai-answers/seal.mjs';
 import { ASK, SNAPSHOT_SYMBOLS, TOPICS, buildSnapshot, checkTopic, checkWatch, commonChecks, looseNumbers, watchDays } from '../ai-answers/cases.mjs';
-import { mayStart, provider, runPlan } from '../ai-answers/run.mjs';
+import { mayStart, provider, runPlan, tryStop } from '../ai-answers/run.mjs';
 
 const OPUS = 'claude-opus-5-5', HAIKU = 'claude-haiku-5-5';
 const cents = (v) => Math.round(v * 1e6) / 1e6;
@@ -51,6 +51,21 @@ test('ai-answers money: every run counts at its cap, and an unreadable title sto
   assert.match(ask({ runId: '9' }), /not in the list/);
   assert.match(ask({ title: runTitle('full', '3') }), /not in the list/);
   assert.match(ask({ runs: [run(4, 'small', 3), ...runs], total: 4 }), /pass the limit/);
+  // a crashed, cancelled or never-started run left no record of its spending: it still counts at its whole cap
+  const lost = ['failure', 'cancelled', 'timed_out', 'startup_failure', null].map((conclusion, i) => ({ ...run(10 + i, 'full', 6), conclusion }));
+  assert.equal(capsUsed(lost), 30);
+  assert.deepEqual(tryStop(lost), { left: 6, fits: null, over: 'the caps of all runs together pass the limit' });
+  assert.deepEqual(tryStop([...lost, run(20, 'small', 6)]), { left: 0, fits: null, over: 'the caps of all runs together pass the limit' });
+});
+test('ai-answers money: a run that is killed mid-call had already set the money aside', async () => {
+  const body = { model: OPUS, max_tokens: 8192, messages: [{ role: 'user', content: 'hi' }] };
+  const budget = new Budget(1);
+  const door = provider('test-key', budget, () => new Promise(() => {}));   // never answers
+  const asked = Array.from({ length: 20 }, () => door.model(body));
+  const refused = (await Promise.all(asked.map((p) => Promise.race([p.then(() => 'answered', (e) => e.name), new Promise((r) => setTimeout(r, 20, 'under way'))]))));
+  assert.ok(budget.heldUsd <= 1 && budget.heldUsd > 0.7);
+  assert.equal(refused.filter((s) => s === 'under way').length, Math.floor(1 / worstCase(body)));
+  assert.equal(refused.filter((s) => s === 'BudgetStop').length, 20 - Math.floor(1 / worstCase(body)));
 });
 
 test('ai-answers provider: a busy reply is asked again, a refused one costs nothing, a lost one costs the worst case', async () => {

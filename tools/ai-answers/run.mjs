@@ -59,7 +59,7 @@ export function provider(key, budget, fetchFn = fetch, wait = (ms) => new Promis
       }
     } finally {
       budget.settle(held, usd);
-      calls.push({ model: body.model, usd, status, tries, ms: Date.now() - t0 });
+      calls.push({ model: body.model, usd, atMost: worstCase(body), status, tries, ms: Date.now() - t0 });
     }
   }
   return { model, calls };
@@ -212,6 +212,13 @@ export function mayStart({ runs, total, runId, title, attempt }) {
   if (capsUsed(runs) > TOTAL_LIMIT_USD) return 'the caps of all runs together pass the limit';
   return null;
 }
+/* The stop over all runs, tried on the real list of runs without spending any of it: a next run that just fits must be let in, one that
+   passes the limit by a dollar must be refused. */
+export function tryStop(runs) {
+  const left = TOTAL_LIMIT_USD - capsUsed(runs);
+  const next = (cap) => { const title = runTitle('full', cap); return mayStart({ runs: [{ id: 'next', display_title: title }, ...runs], total: runs.length + 1, runId: 'next', title, attempt: 1 }); };
+  return { left, fits: next(left), over: next(left + 1) };
+}
 
 async function main() {
   const say = (s) => console.log(s);
@@ -229,6 +236,8 @@ async function main() {
   try {
     const seen = await github(`/actions/workflows/ai-answers.yml/runs?per_page=100`);
     report.capsUsed = capsUsed(seen.workflow_runs);
+    report.runs = seen.workflow_runs.map((r) => ({ id: r.id, title: r.display_title, status: r.status, conclusion: r.conclusion }));
+    report.stop = tryStop(seen.workflow_runs);
     const no = mayStart({ runs: seen.workflow_runs, total: seen.total_count, runId: env.GITHUB_RUN_ID, title: runTitle(plan, env.CAP), attempt: env.GITHUB_RUN_ATTEMPT });
     if (no) throw new Error(no);
     if (!key) throw new Error('the test key is not saved');
