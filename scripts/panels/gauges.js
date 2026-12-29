@@ -266,6 +266,8 @@ function ggNewsTile(w) {
 const GG_TICK_PX_S = 40;        /* pixels a second: a headline takes about ten seconds to pass a point (code.TRADE's, not ruled) */
 const GG_TICK_NEWS = 6;         /* today's headlines that follow the events on the line (code.TRADE's, not ruled) */
 let ggAlertSig = '', ggAlertEv = '', ggAlertWatch = null;
+let ggWatchDrawn = '';      /* the news watch's state and level as the dials last showed them */
+const ggWatchKey = w => w.state + '|' + w.level;
 let ggAlertLate = false;   /* newer headlines are waiting for the pass now on the line to end */
 /* Today's headlines for the line (the owner, 2026-12-28: "I'm not seeing the top news for today scrolling, which you
    should"; read by the coordinator as today's headlines running after the threats). They are the News panel's own
@@ -303,12 +305,20 @@ function ggAlertRun(alerts, copy, news) {
   }
   return run;
 }
-/* The News panel has new rows, or the Pacific date turned: the line takes today's headlines from them. The whole panel
-   is drawn again, as after a reply of the news watch, so the line and the News watch dial never disagree (a reading can
-   pass its two hours between two replies), and whichever list is open gets its way back to its new button. */
-function ggNewsLanded() {
-  if (!ggData || !document.getElementById('ggAlert')) return;
-  ggRedraw();
+/* The News panel has new rows, the Pacific date turned, or a pass on the line came round (`turn`): the line takes
+   today's headlines from the News panel. This runs at every refresh of that panel, so it draws ONLY the line: no dial
+   is built again and an open list is left as it is, with whatever is focused or selected in it. The one exception
+   is a reading that has passed its two hours since the dials were drawn (`ggWatchDrawn`): the whole panel is then
+   drawn again, as after a reply of the news watch, so the News watch dial and the line never disagree. If the line's
+   button was replaced under a list opened from it, that list gets its way back (to the new button, or to the dial). */
+function ggNewsLanded(turn) {
+  const bar = document.getElementById('ggAlert');
+  if (!ggData || !bar) return;
+  const w = ggWatchModel();
+  if (ggWatchKey(w) !== ggWatchDrawn) { ggRedraw(); return; }
+  const was = bar.querySelector('.gg-alert-btn');
+  ggPaintAlert(w, turn === true);
+  if (ggOpen === 'news' && ggOpenLine && bar.querySelector('.gg-alert-btn') !== was) ggDetailRebind();
 }
 function ggRedraw() {
   /* a dial's button under the keyboard is drawn anew with every dial: the focus goes to its successor, not to the page */
@@ -320,7 +330,7 @@ function ggRedraw() {
 }
 /* The pass on the line has come round: headlines that arrived during it go on now, at the start of the next pass. */
 function ggAlertTurn() {
-  if (ggAlertLate && ggData) ggPaintAlert(ggWatchModel(), true);
+  if (ggAlertLate) ggNewsLanded(true);
 }
 function ggAlertFit() {
   const bar = document.getElementById('ggAlert'), view = bar && bar.querySelector('.gg-alert-view'), track = view && view.firstElementChild, run = track && track.firstElementChild;
@@ -368,7 +378,8 @@ function ggPaintAlert(w, turn) {
      in the middle of a pass: the newer headlines wait (`ggAlertLate`) until the pass comes round (`ggAlertTurn`, on the
      track's `animationiteration`) and go on at the start of the next one, so what is being read, moving or held under a
      pointer, stays as it is, the line is never sent back to its start for a headline, and the newest one is not put
-     on behind the reader's back. The button stays, and the keyboard's focus with it. A line that is not under way
+     on behind the reader's back. Headlines that LEAVE wait the same way (a row of yesterday as the date turns, the
+     rows of a topic search): they are gone when the pass ends, while a line left with nothing to show goes at once. The button stays, and the keyboard's focus with it. A line that is not under way
      (still holding at its start, or standing still under reduced motion) takes them at once. New EVENTS do not wait:
      they start the line afresh, so a new danger is read first. */
   if (ev === ggAlertEv && old && old.firstElementChild) {
@@ -494,6 +505,7 @@ function renderGauges() {
   };
   /* the event alarm leads the second row, right beside the big gauge it can hold */
   const watch = ggWatchModel();
+  ggWatchDrawn = ggWatchKey(watch);
   rows.replaceChildren(rowOf(groups.slice(0, 2), 'gg-row--1'), rowOf([[GG_EVENTS_GROUP, [ggEventTile(d), ggNewsTile(watch)]], ...groups.slice(2)], 'gg-row--2'));
   ggPaintAlert(watch);
 }

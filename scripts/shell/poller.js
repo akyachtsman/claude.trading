@@ -158,7 +158,7 @@ function retickNewsDate() {
     else if (label) when.insertBefore(el('span', 'news-date', label), when.firstChild);
     else if (existing) existing.remove();
   }
-  /* the Gauges panel's news line runs TODAY's headlines: yesterday's leave it on the same tick */
+  /* the Gauges panel's news line runs TODAY's headlines: yesterday's leave it on this tick, or, when a pass of the line is under way, as that pass ends */
   if (typeof ggNewsLanded === 'function') ggNewsLanded();
 }
 function retickStamps() {

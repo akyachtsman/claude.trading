@@ -903,7 +903,8 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
     const out = [Math.abs(run() - view()) < 1.5, document.activeElement === bar.querySelector('.gg-alert-btn'), bar.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it').length];
     document.activeElement.blur(); ggWatchGood.alerts = []; renderGauges(); return out; });
   expect(fresh, 'a new event: back at the start, the focus on the new button').toEqual([true, true, 5]);
-  /* yesterday's headlines leave the line when the Pacific date turns (`retickNewsDate`), not at the next refresh */
+  /* yesterday's headlines leave the line when the Pacific date turns (`retickNewsDate`), not at the next refresh of the
+     News panel (here on a line still at its start; a line under way drops them as its pass ends, like any change of headlines) */
   const turned = await page.evaluate(() => { const keep = DESK.data.news, n = () => document.querySelectorAll('#ggAlert .gg-alert-run:not([aria-hidden]) .gg-alert-hl').length;
     DESK.data.news = [{ src: 'Demo wire', h: 'Dated now', ts: new Date().toISOString() }]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); const a = n();
     DESK.data.news[0].ts = new Date(Date.now() - 2 * 86400000).toISOString(); const b = n();
@@ -938,10 +939,16 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
     DESK.data.newsTopic = 'tariffs'; const topic = ggHeadlines().length; DESK.data.newsTopic = '';
     DESK.data.news = keep[0]; DESK.mode = keep[1]; return { liveOut, demoOut, cap, topic }; });
   expect(live, 'today only; no date counts in the demo alone; six at most; none while a topic search is in force').toEqual({ liveOut: ['now'], demoOut: ['now', 'no date'], cap: 6, topic: 0 });
-  /* a headline landing draws every dial again (below: the dial and the line must agree): a dial under the keyboard keeps the focus */
-  expect(await page.evaluate(() => { const b = document.querySelector('#gaugesPanel .gg-tile[data-k="vix"] .gg-open'); b.focus();
-    DESK.data.news = [{ t: '09:55', src: 'Demo wire', h: 'Landed with a dial under the keyboard' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
-    const a = document.activeElement, out = [a.isConnected, a.dataset.open, !!a.closest('.gg-tile[data-k="vix"]')]; a.blur(); return out; }), 'the focus is on the VIX dial\'s button, the one now in the page').toEqual([true, 'vix', true]);
+  /* a headline landing draws ONLY the line (it lands at every refresh of the News panel): no dial is built again, and
+     an open list is left as it is, with the keyboard where it was in it */
+  await page.locator('#gaugesPanel .gg-tile[data-k="news"] .gg-open').click();
+  await expect(page.locator('#ggDetailBackdrop')).toBeVisible();
+  expect(await page.evaluate(() => { const dial = document.querySelector('#gaugesPanel .gg-tile[data-k="vix"] .gg-open'), body = document.getElementById('ggDetailBody'), inList = body.querySelector('a[href]');
+    body.firstElementChild.dataset.mark = 'kept'; if (inList) inList.focus();
+    DESK.data.news = [{ t: '09:55', src: 'Demo wire', h: 'Landed with the list open and a link under the keyboard' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
+    return [!!inList, dial.isConnected, body.firstElementChild.dataset.mark, document.activeElement === inList]; }), 'the demo list has a link; the VIX dial is the same element; the list was not filled again; the link still has the focus').toEqual([true, true, 'kept', true]);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#ggDetailBackdrop')).toBeHidden();
   /* a watch with no list that counts (failed with nothing kept, too old, off) says so on the line, and no headline runs under it */
   await page.evaluate(() => { DESK.data.news = buildDemoData().news; ggWatchGood = null; ggWatchFail = 'error'; renderGauges(); });
   const failed = await lineOf();
@@ -956,16 +963,20 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   await page.keyboard.press('Escape');
   await expect(page.locator('#ggDetailBackdrop')).toBeHidden();
   /* the dial and the line never disagree: a reading that passes its two hours between two replies of the watch turns
-     BOTH at the next headline or date tick, not the line alone */
+     BOTH, not the line alone, at the next headline, at the date tick, and when a pass of the line ends with headlines
+     waiting. That one time every dial is drawn again, and a dial under the keyboard keeps the focus. */
   const agree = await page.evaluate(() => { const tile = () => document.querySelector('#gaugesPanel .gg-tile[data-k="news"]').dataset.state, line = () => document.getElementById('ggAlert').dataset.state;
-    ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; renderGauges(); const a = [tile(), line()];
-    ggWatchGood.at = new Date(Date.now() - 3 * 3600000).toISOString();   /* time passes: nothing is drawn yet */
-    const b = [tile(), line()];
+    const fresh = () => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; renderGauges(); }, age = () => { ggWatchGood.at = new Date(Date.now() - 3 * 3600000).toISOString(); };   /* time passes: nothing is drawn yet */
+    fresh(); const a = [tile(), line()];
+    age(); const b = [tile(), line()];
+    const dial = document.querySelector('#gaugesPanel .gg-tile[data-k="vix"] .gg-open'); dial.focus();
     renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); const c = [tile(), line()];
-    ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.at = new Date(Date.now() - 3 * 3600000).toISOString(); ggWatchGood = layersDemoWatch(Date.now()); renderGauges();
-    ggWatchGood.at = new Date(Date.now() - 3 * 3600000).toISOString(); lastPtDate = 'another day'; retickNewsDate(); const d = [tile(), line()];
-    return [a, b, c, d]; });
-  expect(agree, 'fresh; then too old on the dial and the line together, at a headline and at the date tick').toEqual([['ok', 'list'], ['ok', 'list'], ['stale', 'none'], ['stale', 'none']]);
+    const now = document.activeElement, focus = [dial.isConnected, now.isConnected, now.dataset.open, !!now.closest('.gg-tile[data-k="vix"]')]; now.blur();
+    fresh(); age(); lastPtDate = 'another day'; retickNewsDate(); const d = [tile(), line()];
+    fresh(); age(); ggAlertLate = true; ggAlertTurn(); const e = [tile(), line()];
+    return { states: [a, b, c, d, e], focus }; });
+  expect(agree.states, 'fresh; then too old on the dial and the line together: at a headline, at the date tick, at the end of a pass').toEqual([['ok', 'list'], ['ok', 'list'], ['stale', 'none'], ['stale', 'none'], ['stale', 'none']]);
+  expect(agree.focus, 'the VIX dial was drawn anew, and the focus is on its new button').toEqual([false, true, 'vix', true]);
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now() - 3 * 3600000); ggWatchFail = null; renderGauges(); });
   const old = await lineOf();
   expect([old.state, old.hl.length], 'a list too old to count: its own words, no headlines').toEqual(['none', 0]);
