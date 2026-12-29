@@ -73,6 +73,15 @@
    (the owner: "The VIX's gauge is leaning towards red, and yet it's 50% buy. Very bad design"; "Why did my threats
    panel disappear?"): the label names no side and follows the needle (layersGaugeCounts gives { text, tone, why }),
    and layersNewsWatch gives a `line` for the panel to show whenever it has no list (reading now, failed, too old).
+   v39 (2026-12-28, the owner on the gauges: "So now you have only one gauge contributing to the big needle, 25%", then
+   "proceed and finish off" to testing the others): each gauge that weighed 0 was tried as an addition to the big
+   needle, alone, on each side and at several shares, against the record since 1993. ONE earned a share: Cyclicals
+   (money flow) on the SHORT side, at 30% beside the 50-day vs 200-day's 70% (LAYERS_GAUGES.short). Money leaving
+   cyclicals for staples made the needle more accurate in both halves of the record; nothing helped the buy side, and
+   Stochastic, S&P vs 200-day, 12-month return and Junk bonds did not earn a share. With no Cyclicals reading the
+   trend carries the short side alone (as on the record before 1999); with no trend reading there is still no big
+   needle (LAYERS_GAUGES.need). LAYERS_GAUGES_RECORD is re-measured whole for the new needle.
+   The share is code.TRADE's PROPOSAL, not ruled, like every other weight.
 
    Plain functions, no DOM: scripts/panels/strategies.js draws the panel (renderLayers) from what layersScore() returns. The stochastics are
    the dashboard's OWN stochSeries with WSTOCH (92-15-15, the "13-week" line) and STOCH (14-3-3) from data.js — never a
@@ -88,7 +97,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v38',                 /* the rules file version these numbers come from */
+  version: 'v39',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -1452,7 +1461,8 @@ const LAYERS_GAUGES = Object.freeze({
   zones: Object.freeze([-100, -73, -47, -20, 20, 47, 73, 100]),
   words: Object.freeze(['Short', 'Lean short', 'Caution', 'Neutral', 'Lean buy', 'Buy', 'Strong buy']),
   buy: Object.freeze({ vix: 50, breadth: 25, fearGreed: 25 }),   /* shares of the buy side, in percent */
-  short: Object.freeze({ cross: 100 }),
+  short: Object.freeze({ cross: 70, cyclicals: 30 }),             /* shares of the short side: the trend, and money leaving cyclicals (v39) */
+  need: Object.freeze(['cross']),                                /* without these there is no big needle: the record never read the short side on money flow alone */
   sessions: 21,                                                  /* "one month" in the readings below */
   year: 252,                                                     /* the 12-month return's sessions */
   /* The event alarm (owner 2026-12-27: "even though the fear will lead you to buy a stock, the fear is actually real,
@@ -1478,25 +1488,29 @@ const LAYERS_GAUGES = Object.freeze({
   ].map(Object.freeze)),
 });
 /* What the S&P 500 (SPY, bought at the next open, held 21 sessions) did on the days the big needle stood in each
-   shade: code.TRADE's measurement of 2026-12-26 on SPY's daily bars from `from` to `to` (8,314 days with an outcome;
-   breadth from 2018 and Fear & Greed from 2011, the buy side read on what existed, as layersGauges does). Deep red
-   first, as LAYERS_GAUGES.words. days / spells (runs of the shade more than 21 sessions apart: the honest count);
-   up = % of the days followed by a higher index, avg = the average move in %; `trade` = [winners %, average %,
-   stopped %] of a BUY with a 7% stop on the green and neutral shades and of a SHORT with a 5% stop on the red ones
-   (the owner's own limits); `since` = the same up and avg on 2010 to 2026 alone, with `sinceTrade` the short's
-   [winners %, average %] there on the red shades. `all` is every day. A re-measurement replaces this table whole,
-   with its date; no rule reads it and nothing here scores. */
+   shade: code.TRADE's measurement of 2026-12-28 on SPY's daily bars from `from` to `to` (8,314 days with an outcome;
+   breadth from 2018, Fear & Greed from 2011 and Cyclicals' money flow from 1999, each side read on what existed, as
+   layersGauges does), the needle summed and rounded exactly as layersGauges does it and the shade read by
+   layersGaugeZone. Deep red first, as LAYERS_GAUGES.words. days / spells (runs of the shade more than 21 sessions
+   apart: the honest count); up = % of the days followed by a higher index, avg = the average move in %; `trade` =
+   [winners %, average %, stopped %] of a BUY with a 7% stop on the green and neutral shades and of a SHORT with a 5%
+   stop on the red ones (the owner's own limits); `since` = the same up and avg on 2010 to 2026 alone, with
+   `sinceTrade` the short's [winners %, average %] there on the red shades. `all` is every day. A re-measurement
+   replaces this table whole, with its date; no rule reads it and nothing here scores.
+   Before v39 (the 50-day vs 200-day alone on the short side) Lean short held 310 days of which the S&P 500 rose on
+   77% since 2010: a red shade that was no warning. With Cyclicals at 30% it holds 127 days, worse than any day in
+   both halves (rose 16% before 2010, 49% since); the deepest red is now all but out of reach (2 days, August 2022). */
 const LAYERS_GAUGES_RECORD = Object.freeze({
-  measured: '2026-12-26', from: '1993-01-29', to: '2026-12-24',
+  measured: '2026-12-28', from: '1993-01-29', to: '2026-12-24',
   all: Object.freeze({ days: 8314, up: 65, avg: 0.9 }),
   zones: Object.freeze([
-    { days: 61, spells: 6, up: 34, avg: -2.5, trade: [57, 1.8, 18], since: [45, -1.7], sinceTrade: [45, 0.9] },
-    { days: 319, spells: 17, up: 57, avg: -0.1, trade: [41, 0.1, 28], since: [76, 2.3], sinceTrade: [23, -2.0] },
-    { days: 450, spells: 28, up: 54, avg: -0.3, trade: [44, 0.2, 29], since: [68, 2.0], sinceTrade: [30, -1.7] },
-    { days: 5516, spells: 41, up: 66, avg: 0.8, trade: [65, 0.7, 10], since: [68, 0.9], sinceTrade: null },
-    { days: 1362, spells: 64, up: 65, avg: 1.1, trade: [63, 0.6, 17], since: [68, 1.3], sinceTrade: null },
-    { days: 452, spells: 44, up: 71, avg: 2.7, trade: [71, 2.6, 10], since: [73, 2.9], sinceTrade: null },
-    { days: 154, spells: 18, up: 73, avg: 3.6, trade: [58, 1.2, 31], since: [67, 3.9], sinceTrade: null },
+    { days: 2, spells: 1, up: 0, avg: -7.9, trade: [100, 7.9, 0], since: [0, -7.9], sinceTrade: [100, 7.9] },
+    { days: 127, spells: 9, up: 35, avg: -2.0, trade: [60, 1.5, 12], since: [49, -1.1], sinceTrade: [44, 0.5] },
+    { days: 517, spells: 37, up: 54, avg: -0.3, trade: [46, 0.3, 22], since: [69, 1.8], sinceTrade: [30, -1.6] },
+    { days: 5615, spells: 31, up: 66, avg: 0.8, trade: [65, 0.7, 10], since: [68, 0.8], sinceTrade: null },
+    { days: 1579, spells: 65, up: 67, avg: 1.4, trade: [64, 1.0, 20], since: [72, 1.7], sinceTrade: null },
+    { days: 341, spells: 42, up: 74, avg: 3.3, trade: [74, 3.0, 11], since: [76, 3.4], sinceTrade: null },
+    { days: 133, spells: 13, up: 71, avg: 3.6, trade: [55, 0.9, 34], since: [69, 4.2], sinceTrade: null },
   ].map(Object.freeze)),
   /* Each gauge ON ITS OWN (measured 2026-12-27, the same days and the same next-open, 21-session outcome): the S&P 500
      with the gauge's printed needle past +20 (its buy side) and past −20 (its short side), against any day the gauge
@@ -1514,22 +1528,23 @@ const LAYERS_GAUGES_RECORD = Object.freeze({
     cyclicals: { from: '1999-01-22', any: [[64, 0.8], [58, 0.2], [68, 1.1]], buy: [[2136, 87, 65, 0.8], [943, 35, 58, 0.0], [1193, 53, 71, 1.3]], short: [[1440, 95, 55, 0.0], [729, 38, 53, -0.2], [711, 57, 57, 0.1]] },
   }),
   /* The event alarm (measured 2026-12-27 on the days the 3-month VIX exists, `from` to the record's end; the same
-     next-open, 21-session outcome): every day with the alarm on (VIX above its 3-month version) and off, then the
-     days the big needle's sum stood past +47 (Buy and Strong buy) with it on and off. days, spells, up = rose %,
+     next-open, 21-session outcome; the two buy-day rows re-measured 2026-12-28 for the v39 needle): every day with
+     the alarm on (VIX above its 3-month version) and off, then the days the big needle's sum stood past +47 (Buy and
+     Strong buy) with it on and off. days, spells, up = rose %,
      avg %, fell7 / fell10 = % of the days on which the S&P 500 stood 7% / 10% or more under the entry at some low
      inside the 21 sessions, worst = the deepest such low in %. The alarm marks deeper falls, not a lower average. */
   events: Object.freeze({ measured: '2026-12-27', from: '2006-07-17',
     on: { days: 560, spells: 51, up: 67, avg: 1.7, fell7: 27, fell10: 19, worst: -33.3 }, off: { days: 4562, up: 67, avg: 0.9, fell7: 12, fell10: 6, worst: -34.2 },
-    buyOn: { days: 197, spells: 25, up: 72, avg: 3.3, fell7: 20, fell10: 14, worst: -29.8 }, buyOff: { days: 143, spells: 19, up: 84, avg: 4.0, fell7: 9, fell10: 2, worst: -11.1 } }),
+    buyOn: { days: 166, spells: 25, up: 73, avg: 3.7, fell7: 20, fell10: 13, worst: -29.8 }, buyOff: { days: 113, spells: 15, up: 85, avg: 4.3, fell7: 10, fell10: 2, worst: -10.1 } }),
   /* the honest sentence under each shade's numbers, deep red first */
   notes: Object.freeze([
-    'The only shade where a short with a 5% stop paid, and it rests on few days in four years (2001, 2008, 2019, 2022); in 2019 the S&P 500 rose every time.',
-    'At this shade a short paid before 2010 (66%) and has lost since. Only the deepest red has a case for a short.',
-    'The S&P 500 rose less often here, but a short did not pay: it won before 2010 and has lost since. A caution, not a short.',
+    'Reached on only 2 days in 33 years (August 2022): far too few to judge. Read it as Lean short.',
+    'The S&P 500 rose on about a third of these days, less often than on any day in both halves of the record. A short with a 5% stop paid before 2010 (80%) and about broke even since (44%). A firm "do not buy now", resting on nine spells (2001, 2008, 2016, 2019, 2022, 2025); not a tested short.',
+    'The S&P 500 rose less often here before 2010 (40%) and as often as on any day since (69%); a short has lost since 2010. A caution, not a short.',
     'No lean either way: the S&P 500 rose about as often as on any day.',
-    'A light lean: about the same as any day, no edge shown.',
+    'A light lean: a little better than any day, mostly since 2010.',
     'Held in both halves of the record. Fear deepens before it turns: buy in parts over several days.',
-    'Rose more often and further than on any day in both halves, but a 7% stop was hit on almost a third of these days. Fear deepens before it turns: buy in parts over several days.',
+    'Rose further than on any day in both halves, but a 7% stop was hit on a third of these days. Fear deepens before it turns: buy in parts over several days.',
   ]),
 });
 /* A reading on its scale: the needle, −100 to +100, unrounded; null when the reading is missing. */
@@ -1624,7 +1639,7 @@ const LAYERS_GAUGE_SRC = Object.freeze({
    its number. `big` is the big needle's. Explanation only, no measured record: he asked for the history out. */
 const LAYERS_GAUGE_ABOUT = Object.freeze({
   big: { what: 'One needle that sums up the small gauges: how strongly conditions lean toward buying or toward shorting US stocks (the S&P 500) over the coming month.',
-    idea: 'Two ideas are combined. Stocks have tended to be a better buy while investors are afraid, so fear in the market pushes the needle toward buy. And a market whose trend has turned down tends to stay weak, so a falling trend pushes it toward short.',
+    idea: 'Three ideas are combined. Stocks have tended to be a better buy while investors are afraid, so fear pushes the needle toward buy. A market whose trend has turned down tends to stay weak, so a falling trend pushes it toward short. So does money leaving cyclical stocks for staples: investors are turning defensive.',
     read: 'The needle runs from −100 (full short) through 0 (neutral) to +100 (full buy). These are points, not a percent chance. Between −20 and +20 it leans neither way.' },
   events: { what: 'An alarm for events the market is bracing for right now. It compares the VIX (the swings option prices expect over the next 30 days) with the 3-month VIX (the same over the next 3 months).',
     idea: 'Normally the far future is priced as more uncertain than the next month, so the VIX sits below its 3-month version. When traders fear something close at hand (a war, a default, a crash under way) they pay up for near-term protection and the VIX jumps above it. Fear on such days is often justified.',
@@ -1654,8 +1669,8 @@ const LAYERS_GAUGE_ABOUT = Object.freeze({
     idea: 'Lenders to weak companies are quick to sense trouble. When junk bonds lag Treasuries, lenders are afraid; when they beat them, lenders are relaxed. Like the Mood gauges it is read against the crowd: credit fear leans buy.',
     read: 'A plus means junk bonds beat Treasuries over the month, a minus means they lagged.' },
   cyclicals: { what: 'Money flow into cyclical stocks (the XLY fund: retailers, cars, travel) compared with staples (the XLP fund: food and household goods) over the last month.',
-    idea: 'Investors buy cyclicals when they expect good times and shelter in staples when they expect bad ones. Money flow joins price and volume: a close near the day\'s high on heavy volume counts as money coming in, near the low as money going out. Money moving into cyclicals leans buy.',
-    read: 'Each fund\'s money flow runs from −100 (every day closed at its low) to +100 (every day closed at its high). The reading is XLY\'s minus XLP\'s: a plus means money favours cyclicals.' },
+    idea: 'Investors buy cyclicals when they expect good times and shelter in staples when they expect bad ones. Money flow joins price and volume: a close near the day\'s high on heavy volume counts as money coming in, near the low as money going out. Money moving in leans buy, money leaving leans short.',
+    read: 'Each fund\'s money flow runs from −100 (every day closed at its low) to +100 (every day closed at its high). The reading is XLY\'s minus XLP\'s: a plus means money favours cyclicals, a minus staples. Only a minus moves the big needle.' },
 });
 /* The numbers ONE gauge's reading is cut from, line by line (owner 2026-12-27: "details of where all the indicators
    and the sources ... Line by line list"): each { k: what, d: its date or null, v: the figure as printed }, the last
@@ -1753,7 +1768,7 @@ function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GA
         : { k: 'The big needle cannot be read today' + (g.missing.length ? ': ' + g.missing.join(', ') + ' missing' : ''), v: '—' },
         ...(has && g.held ? [{ k: 'Held by the event alarm: fear alone would read ' + sign(g.sum) + ', ' + g.sumWord, v: 'held' }] : [])] },
       { h: 'The buy side: fear in the market', rows: [...sideRows(G.buy, g.parts.buy, 'buy'), { k: 'The buy side, added up', v: g.buy == null ? '—' : two(g.parts.buyV), sum: true }] },
-      { h: 'The short side: the trend', rows: [...sideRows(G.short, g.parts.short, 'short'), { k: 'The short side, added up', v: g.short == null ? '—' : two(g.parts.shortV), sum: true }] },
+      { h: 'The short side: the trend and money flow', rows: [...sideRows(G.short, g.parts.short, 'short'), { k: 'The short side, added up', v: g.short == null ? '—' : two(g.parts.shortV), sum: true }] },
     ];
     if (has) sections.push({ h: 'The big needle', rows: [{ k: 'Buy side ' + two(g.parts.buyV) + ' minus short side ' + two(g.parts.shortV) + ', rounded to a whole point', v: sign(g.sum), sum: true },
       ...(g.held ? [{ k: 'The event alarm is on (the VIX is ' + g.events.text + ' times its 3-month version), so the needle is held at the top of Lean buy', v: sign(g.big), sum: true }] : []),
@@ -1773,7 +1788,7 @@ function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GA
     else { const i = sc.findIndex(p => ev.ratio <= p[0]); where = { k: 'Today\'s ' + ev.text + ' falls between ' + f2(sc[i - 1][0]) + ' (marked ' + sign(sc[i - 1][1]) + ' on the dial) and ' + f2(sc[i][0]) + ' (marked ' + sign(sc[i][1]) + ')', v: 'needle at ' + sign(ev.needle) }; }
     const hold = g.held ? 'holding: ' + sign(g.sum) + ' shown as ' + sign(g.big) : ev.level === 2 ? 'on, nothing to hold' : ev.level == null ? '—' : 'not holding today';
     return { k, name: 'Event alarm', asOf: g.asOf,
-      dial: { v: ev.needle, kind: 'short', marks: sc.map(p => [p[1], f2(p[0])]), text: ev.text, word: ev.word || 'No reading', why: ev.why || null, counts: g.cap, face: 'VIX / 3-month VIX' },
+      dial: { v: ev.needle, kind: 'warn', marks: sc.map(p => [p[1], f2(p[0])]), text: ev.text, word: ev.word || 'No reading', why: ev.why || null, counts: g.cap, face: 'VIX / 3-month VIX' },
       sections: [
       { h: 'What it is', rows: [note(A.what)] },
       { h: 'The idea behind it', rows: [note(A.idea)] },
@@ -1782,7 +1797,7 @@ function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GA
         { k: ev.vix3m == null ? '3-month VIX close: none for this close' : '3-month VIX close', d: ev.vix3m == null ? null : ev.at, v: ev.vix3m == null ? '—' : ev.vix3m.toFixed(2) },
         { k: 'The VIX divided by its 3-month version', d: ev.ratio == null ? null : ev.at, v: ev.text, reading: true },
         { k: 'In plain words', v: ev.why || 'No reading today.', words: true }] },
-      { h: 'On the dial', rows: [{ k: 'Straight up is ' + f2(sc[0][0]) + ' or lower (calm), far left (!) is ' + f2(sc[sc.length - 1][0]) + ' or higher. It never leans buy', v: '0 to −100' }, where,
+      { h: 'On the dial', rows: [{ k: 'Straight up is ' + f2(sc[0][0]) + ' or lower (calm), far left (!) is ' + f2(sc[sc.length - 1][0]) + ' or higher. Green in the middle means no trouble; it never leans buy', v: '0 to −100' }, where,
         { k: 'Up to ' + f2(E.watch) + ' is Calm, above it Watch, and above ' + f2(E.alarm) + ' the Alarm is on', v: ev.word || '—' },
         { k: 'While it says Alarm, the big needle is held at ' + sign(E.hold) + ', the top of Lean buy, however much fear adds', v: hold }] },
       { h: 'The news watch', rows: [note('This gauge reads the market only, so it cannot see what the market has not noticed yet. The News watch beside it reads world, US and sector headlines for events under way or dated in the next 7 days.')] },
@@ -1807,7 +1822,7 @@ function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GA
     { h: 'What the numbers mean', rows: [note(A.read), ...layersGaugeInputs(k, input, breadth, G), { k: 'In plain words', v: t.why || 'No reading today.', words: true }] },
     { h: 'On the dial', rows: [{ k: 'Far left (S) is ' + end(-100) + ', straight up is ' + end(0) + ', far right (B) is ' + end(100), v: '−100 to +100' }, where,
       { k: 'Past +20 a gauge leans buy, past −20 it leans short, in between it leans neither way', v: lean == null ? '—' : lean === 'buy' ? 'Leans buy' : lean === 'short' ? 'Leans short' : 'No lean' },
-      t.side ? { k: 'In the big needle it makes up ' + G[t.side][k] + '% of the ' + t.side + ' side' + (part && Math.round(part.share) !== G[t.side][k] ? ' (' + Math.round(part.share) + '% today: ' + g.missing.join(', ') + ' missing)' : '') + ', and counts only while it leans ' + t.side, v: part ? adds(part.adds) + ' today' : 'left out today' }
+      t.side ? { k: 'In the big needle it makes up ' + G[t.side][k] + '% of the ' + t.side + ' side' + (part && Math.round(part.share) !== G[t.side][k] ? ' (' + Math.round(part.share) + '% today: ' + g.list.filter(x => x.side === t.side && x.needle == null).map(x => x.name).join(', ') + ' missing)' : '') + ', and counts only while it leans ' + t.side, v: part ? adds(part.adds) + ' today' : 'left out today' }
         : { k: 'It is shown for you to read and is not counted in the big needle', v: 'adds nothing' }] },
     { h: 'Where each number comes from', src: true, rows: [...LAYERS_GAUGE_SRC[k].map(([what, from]) => ({ k: what, v: from })), OURS] },
   ] };
@@ -1933,7 +1948,7 @@ function layersNewsDetail(w, N = LAYERS_NEWS) {
     { h: 'What it is', rows: [note('A watch on the news for events that could move US stocks in the next 7 days: events under way right now, and events with a date. It is here so that no trade is placed without seeing them.')] },
     { h: 'The idea behind it', rows: [note('Fear in the market is usually a chance to buy, but not when the fear is about something real that is still unfolding. About every half hour an AI model reads the newest headlines from world, US and market news feeds and keeps only what is happening now or has a date within 7 days. Forecasts, opinion and "could" or "may" stories are left out.')] },
   ];
-  const read = [note('The number on the tile is how many events are listed. The dial has three positions, not a measurement: straight up is Quiet (nothing listed), halfway is Events ahead (scheduled events only, such as a rate decision or a jobs report), and far left is Threat (at least one danger to stocks, such as a war, an attack, sanctions or a shutdown). It warns only: it never moves the big needle.')];
+  const read = [note('The number on the tile is how many events are listed. The dial has three positions, not a measurement: straight up is Quiet (nothing listed), halfway is Events ahead (scheduled events only, such as a rate decision or a jobs report), and far left is Threat (at least one danger to stocks, such as a war, an attack, sanctions or a shutdown). The green in the middle means nothing is listed: no trouble, not a reason to buy. It warns only: it never moves the big needle.')];
   if (w.on) {
     read.push({ k: 'Events listed', v: String(w.alerts.length), reading: true }, ...N.levels.map(([k, name]) => ({ k: name, v: String(w.counts[k]) })), { k: 'Of them, threats to stocks', v: String(w.threats) },
       { k: 'Read at', v: w.at + (w.read == null ? '' : ', ' + plural(w.read, 'headline', 'headlines')) }, { k: 'In plain words', v: w.why, words: true });
@@ -1952,7 +1967,7 @@ function layersNewsDetail(w, N = LAYERS_NEWS) {
   src.push({ k: 'Each headline, its source and its time', v: 'The news feed\'s own; the link opens the story' }, { k: 'Which events are listed, and the one line that names each', v: 'An AI model (Claude) reading those headlines. It can miss an event or misjudge one, so open the headline before acting on it' });
   sections.push({ h: 'Where each thing comes from', src: true, rows: src });
   return { k: 'news', name: 'News watch', asOf: null, sections,
-    dial: { v: w.needle, kind: w.level == null ? 'none' : 'short', marks: N.needle.map((n, i) => [n, N.words[i].split(' ')[0]]), text: w.text, word: w.level == null ? 'No reading' : w.word, why: w.why || null, counts: { text: 'counts 0%', tone: 'zero', why: 'It warns only. It never moves the big needle.' }, face: 'Events listed' } };
+    dial: { v: w.needle, kind: w.level == null ? 'none' : 'warn', marks: N.needle.map((n, i) => [n, N.words[i].split(' ')[0]]), text: w.text, word: w.level == null ? 'No reading' : w.word, why: w.why || null, counts: { text: 'counts 0%', tone: 'zero', why: 'It warns only. It never moves the big needle.' }, face: 'Events listed' } };
 }
 /* The demo's watch: made-up events on a made-up wire (no links), dated from the demo's own day. */
 function layersDemoWatch(nowMs) {
@@ -1994,7 +2009,8 @@ function layersGauges(input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GAUGES_REC
   };
   const b = sideOf(G.buy, 1), s = sideOf(G.short, -1);
   for (const t of list) t.counts = layersGaugeCounts(t, t.side ? (t.side === 'buy' ? b : s).parts.find(p => p.k === t.k) || null : null, G);
-  const have = b.v != null && s.v != null && !s.missing.length;
+  /* each side is read on the readings that exist, but never without the ones in G.need (the trend gauge) */
+  const have = b.v != null && s.v != null && !G.need.some(k => exact[k] == null);
   /* the shade is read on the whole number the panel prints, so a needle shown at an edge stands on the edge's own rule */
   const sum = have ? Math.round(Math.max(-100, Math.min(100, b.v - s.v))) : null, ev = layersEventAlarm(input, G);
   const held = have && ev.level === 2 && sum > G.events.hold, e = held ? G.events.hold : sum;

@@ -1824,6 +1824,7 @@ a.gg-dhead { color: var(--ly-accent); text-decoration: underline; }
 .gg-band { fill: none; }
 .gg-z0 { stroke: var(--gg-r3); } .gg-z1 { stroke: var(--gg-r2); } .gg-z2 { stroke: var(--gg-r1); }
 .gg-zn { stroke: var(--gg-flat); }   /* the neutral shade, and every shade of the options tile (no needle yet) */
+.gg-zc { stroke: var(--gg-g2); }     /* the middle of a warning dial (event alarm, news watch): calm, "no trouble" */
 .gg-z4 { stroke: var(--gg-g1); } .gg-z5 { stroke: var(--gg-g2); } .gg-z6 { stroke: var(--gg-g3); }
 .gg-tick { stroke: var(--gg-cream); }
 .gg-tick--minor { stroke: var(--gg-cream-2); }

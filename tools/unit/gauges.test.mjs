@@ -1,5 +1,5 @@
 /* Unit tests for the gauges (scripts/layers.js: LAYERS_GAUGES, LAYERS_GAUGES_RECORD, layersGaugeNeedle,
-   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v38).
+   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v39).
    Run: `node --test tools/unit/`.
 
    The rules are specs/layers-heat-map/LAYERS_HEAT_MAP.md, section 4, "The gauges"; every expected number here is
@@ -13,16 +13,19 @@ const J_ = (x) => JSON.parse(JSON.stringify(x));
 const flat = (v, n) => Array.from({ length: n }, () => v);
 const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-9, `${msg}: ${a} against ${b}`);
 /* A made-up input giving chosen readings: SPY stood at `was` for 210 sessions and at `now` for the last 50, so its
-   50-day average is `now`, its 200-day (150 × was + 50 × now) / 200 and its 12-month return now / was − 1. */
-const inputOf = ({ vix, fg, was = 100, now = 100, fgAt = '2026-12-24' }) => {
+   50-day average is `now`, its 200-day (150 × was + 50 × now) / 200 and its 12-month return now / was − 1.
+   `cyc` is the Cyclicals reading in points (null = the two funds are not in the feed): XLP closes in the middle of
+   every day's 99-to-101 range (money flow 0) and XLY at 100 + cyc / 100 (money flow `cyc`), on even volume. */
+const fundOf = (flowPts) => ({ h: flat(101, 21), l: flat(99, 21), c: flat(100 + flowPts / 100, 21), v: flat(1e6, 21) });
+const inputOf = ({ vix, fg, was = 100, now = 100, fgAt = '2026-12-24', cyc = 0 }) => {
   const spy = [...flat(was, 210), ...flat(now, 50)];
-  return { asOf: '2026-12-24', market: { vix: vix == null ? undefined : { c: [20, vix] }, spy: { c: spy, a: spy, h: spy, l: spy } }, funds: {},
+  return { asOf: '2026-12-24', market: { vix: vix == null ? undefined : { c: [20, vix] }, spy: { c: spy, a: spy, h: spy, l: spy } }, funds: cyc == null ? {} : { XLY: fundOf(cyc), XLP: fundOf(0) },
     fearGreed: fg == null ? [] : [{ d: '2026-12-01', v: 50 }, { d: fgAt, v: fg }] };
 };
 
 test('the gauge tables: nine gauges in three groups, every scale from one end to the other through 0, buy shares of 100, frozen', () => {
   const d = load(), G = d.LAYERS_GAUGES;
-  assert.equal(d.LAYERS_RULES.version, 'v38');
+  assert.equal(d.LAYERS_RULES.version, 'v39');
   assert.equal(G.status, 'proposed', 'the weights are a proposal until the owner rules on them');
   assert.ok(Object.isFrozen(G) && Object.isFrozen(G.list) && Object.isFrozen(G.buy) && Object.isFrozen(G.zones));
   assert.deepEqual(J_(G.list.map(x => x.k)), ['vix', 'breadth', 'fearGreed', 'stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals']);
@@ -31,8 +34,9 @@ test('the gauge tables: nine gauges in three groups, every scale from one end to
   assert.deepEqual(J_(G.groups), [['Mood', 4], ['Momentum', 3], ['Sentiment', 2]]);
   assert.equal(G.groups.reduce((s, g) => s + g[1], 0), G.list.length);
   assert.deepEqual(J_(G.buy), { vix: 50, breadth: 25, fearGreed: 25 });
-  assert.deepEqual(J_(G.short), { cross: 100 });
-  assert.equal(Object.values(G.buy).reduce((a, b) => a + b, 0), 100);
+  assert.deepEqual(J_(G.short), { cross: 70, cyclicals: 30 });   /* v39: money leaving cyclicals earned a share of the short side */
+  for (const W of [G.buy, G.short]) assert.equal(Object.values(W).reduce((a, b) => a + b, 0), 100);
+  assert.ok(Object.isFrozen(G.short));
   assert.deepEqual(J_(G.zones), [-100, -73, -47, -20, 20, 47, 73, 100]);
   assert.deepEqual(J_(G.words), ['Short', 'Lean short', 'Caution', 'Neutral', 'Lean buy', 'Buy', 'Strong buy']);
   for (const g of G.list) {
@@ -52,8 +56,15 @@ test('the record: seven shades that add up to every measured day, deep red first
   assert.equal(R.zones.length, 7); assert.equal(R.notes.length, 7);
   assert.equal(R.zones.reduce((s, z) => s + z.days, 0), R.all.days);
   assert.equal(R.all.days, 8314);
-  assert.deepEqual(J_(R.zones[5]), { days: 452, spells: 44, up: 71, avg: 2.7, trade: [71, 2.6, 10], since: [73, 2.9], sinceTrade: null });
-  assert.deepEqual(J_(R.zones[0]), { days: 61, spells: 6, up: 34, avg: -2.5, trade: [57, 1.8, 18], since: [45, -1.7], sinceTrade: [45, 0.9] });
+  assert.equal(R.measured, '2026-12-28', 're-measured whole for the v39 needle');
+  assert.deepEqual(J_(R.zones[5]), { days: 341, spells: 42, up: 74, avg: 3.3, trade: [74, 3, 11], since: [76, 3.4], sinceTrade: null });
+  assert.deepEqual(J_(R.zones[1]), { days: 127, spells: 9, up: 35, avg: -2, trade: [60, 1.5, 12], since: [49, -1.1], sinceTrade: [44, 0.5] });
+  /* the deepest red is all but out of reach now, and its note says so instead of quoting two days as a record */
+  assert.deepEqual([R.zones[0].days, R.zones[0].spells], [2, 1]); assert.match(R.notes[0], /only 2 days/);
+  /* what the share bought: Lean short is worse than any day on the whole record AND since 2010 (it was 77% up there) */
+  assert.ok(R.zones[1].up < R.all.up - 20 && R.zones[1].since[0] < 60);
+  /* the green shades did not pay for it */
+  for (const i of [4, 5, 6]) assert.ok(R.zones[i].up > R.all.up && R.zones[i].avg > R.all.avg, 'shade ' + i);
   for (const [i, z] of R.zones.entries()) assert.equal(z.sinceTrade != null, i < 3, 'only the red shades carry a short since 2010');
 });
 
@@ -89,21 +100,36 @@ test('the big needle: the buy side by its shares minus the short side (the readi
   const a = d.layersGauges(inputOf({ vix: 30, fg: 12 }), 32);
   assert.deepEqual([a.buy, a.short, a.big, a.zone, a.word], [66, 0, 66, 5, 'Buy']);
   assert.deepEqual(J_(a.missing), []);
-  assert.equal(a.record.days, 452); assert.match(a.note, /buy in parts/);
+  assert.equal(a.record.days, 341); assert.match(a.note, /buy in parts/);
   const by = Object.fromEntries(a.list.map(g => [g.k, g]));
   assert.deepEqual([by.vix.needle, by.breadth.needle, by.fearGreed.needle, by.cross.needle], [73, 38, 81, 0]);
-  assert.deepEqual([by.vix.side, by.vix.weight, by.breadth.weight, by.cross.side, by.cross.weight, by.junk.side, by.junk.weight], ['buy', 50, 25, 'short', 100, null, 0]);
+  assert.deepEqual([by.vix.side, by.vix.weight, by.breadth.weight, by.cross.side, by.cross.weight, by.junk.side, by.junk.weight], ['buy', 50, 25, 'short', 70, null, 0]);
+  assert.deepEqual([by.cyclicals.side, by.cyclicals.weight, by.cyclicals.text, by.cyclicals.needle], ['short', 30, '0.0', 0]);
   assert.deepEqual([by.vix.text, by.breadth.text, by.fearGreed.text, by.cross.text, by.junk.text, by.junk.needle], ['30.0', '32%', '12', '+0.00%', '—', null]);
   assert.equal(by.stoch.needle, 0, 'a flat range reads 50 on the stochastic: straight up');
 
   /* VIX 24.6 → 20 + 4.6/5 × 27 = 44.84; breadth 50 → 10; Fear & Greed 40 → 47 − 15/20 × 27 = 26.75: buy side 31.61.
      SPY 100 then 92: the 200-day is 98, the 50-day 92, so the averages stand 92/98 − 1 = −6.1224% apart:
-     −73 − (6.1224 − 4)/4 × 27 = −87.33, the short side. 31.61 − 87.33 = −55.72. */
+     −73 − (6.1224 − 4)/4 × 27 = −87.33 on the trend gauge. Money flow is even (Cyclicals 0), so the short side is
+     70% × 87.33 + 30% × 0 = 61.13, and 31.61 − 61.13 = −29.52: the trend alone no longer reaches Lean short. */
   const b = d.layersGauges(inputOf({ vix: 24.6, fg: 40, now: 92 }), 50);
-  assert.deepEqual([b.buy, b.short, b.big, b.zone, b.word], [32, 87, -56, 1, 'Lean short']);
+  assert.deepEqual([b.buy, b.short, b.big, b.zone, b.word], [32, 61, -30, 2, 'Caution']);
   const bb = Object.fromEntries(b.list.map(g => [g.k, g]));
   assert.deepEqual([bb.cross.text, bb.cross.needle, bb.spx200.text, bb.year.text], ['−6.12%', -87, '−6.12%', '−8.00%']);
-  assert.equal(b.record.sinceTrade[0], 23, 'the red shade carries its short since 2010');
+  assert.equal(b.record.sinceTrade[0], 30, 'the red shade carries its short since 2010');
+  /* the same day with money leaving cyclicals: XLY's flow 30 points under XLP's reads −73, so the short side is
+     61.13 + 30% × 73 = 83.03 and the needle 31.61 − 83.03 = −51.42, Lean short */
+  const b2 = d.layersGauges(inputOf({ vix: 24.6, fg: 40, now: 92, cyc: -30 }), 50), b2c = b2.list.find(g => g.k === 'cyclicals');
+  assert.deepEqual([b2.buy, b2.short, b2.big, b2.zone, b2.word], [32, 83, -51, 1, 'Lean short']);
+  assert.deepEqual([b2c.text, b2c.needle, b2c.why], ['−30.0', -73, 'Money is leaving cyclicals for staples.']);
+  assert.deepEqual([b2.record.days, b2.record.sinceTrade[0]], [127, 44]);
+  near(b2.parts.short.find(p => p.k === 'cyclicals').adds, 0.3 * 73, 'Cyclicals adds 30% of its lean');
+  near(b2.parts.short.find(p => p.k === 'cross').adds, 0.7 * (73 + (6 / 98 * 100 - 4) / 4 * 27), 'the trend adds 70% of its lean');
+  /* money leaving in a calm uptrend: the whole of Cyclicals' lean (−40 points and beyond reads −100) is 30, a Caution
+     at most; money coming IN (+40) adds nothing, to either side */
+  const b3 = d.layersGauges(inputOf({ vix: 18, fg: 50, cyc: -55 }), 55), b4 = d.layersGauges(inputOf({ vix: 18, fg: 50, cyc: 40 }), 55);
+  assert.deepEqual([b3.buy, b3.short, b3.big, b3.word], [0, 30, -30, 'Caution']);
+  assert.deepEqual([b4.buy, b4.short, b4.big, b4.word, b4.list.find(g => g.k === 'cyclicals').needle], [0, 0, 0, 'Neutral', 100]);
 
   /* a reading leaning the other way counts as 0, never as a minus: calm VIX and greedy breadth add nothing to buy,
      and averages the right way up add nothing to short */
@@ -111,16 +137,31 @@ test('the big needle: the buy side by its shares minus the short side (the readi
   assert.deepEqual([c.buy, c.short, c.big, c.word], [0, 0, 0, 'Neutral']);
 });
 
-test('a missing reading: the buy side is read on the others; without the short side or any buy reading there is no big needle', () => {
+test('a missing reading: each side is read on the others, but without the trend gauge or any buy reading there is no big needle', () => {
   const d = load();
   /* no Fear & Greed: (50 × 73 + 25 × 37.55) / 75 = 61.18 */
   const a = d.layersGauges(inputOf({ vix: 30 }), 32);
   assert.deepEqual([a.buy, a.big, a.word], [61, 61, 'Buy']);
   assert.deepEqual(J_(a.missing), ['Fear & Greed']);
-  const noSpy = inputOf({ vix: 30, fg: 12 }); delete noSpy.market.spy;
+  /* the short side re-bases the same way (v39: it has two readings now). No funds: the trend carries all of it,
+     so 31.61 − 87.33 = −55.72 as before Cyclicals counted */
+  const noFunds = d.layersGauges(inputOf({ vix: 24.6, fg: 40, now: 92, cyc: null }), 50);
+  assert.deepEqual([noFunds.buy, noFunds.short, noFunds.big, noFunds.word], [32, 87, -56, 'Lean short']);
+  assert.deepEqual(J_(noFunds.missing), ['Cyclicals']);
+  assert.deepEqual(J_(noFunds.parts.short.map(p => [p.k, Math.round(p.share)])), [['cross', 100]]);
+  /* no SPY: money flow alone is never the short side (the record has no such day), so there is no big needle,
+     though Cyclicals itself still reads (−30 points is −73) */
+  assert.deepEqual(J_(d.LAYERS_GAUGES.need), ['cross']);
+  const noSpy = inputOf({ vix: 30, fg: 12, cyc: -30 }); delete noSpy.market.spy;
   const b = d.layersGauges(noSpy, 32);
-  assert.deepEqual([b.buy, b.short, b.big, b.zone, b.word, b.record], [66, null, null, null, null, null]);
+  assert.deepEqual([b.buy, b.short, b.big, b.zone, b.word, b.record], [66, 73, null, null, null, null]);
   assert.deepEqual(J_(b.missing), ['50-day vs 200-day']);
+  assert.equal(b.list.find(g => g.k === 'cyclicals').needle, -73);
+  /* neither short-side reading */
+  const none = inputOf({ vix: 30, fg: 12, cyc: null }); delete none.market.spy;
+  const n = d.layersGauges(none, 32);
+  assert.deepEqual([n.buy, n.short, n.big, n.zone, n.word, n.record], [66, null, null, null, null, null]);
+  assert.deepEqual(J_(n.missing), ['50-day vs 200-day', 'Cyclicals']);
   const c = d.layersGauges(inputOf({}), NaN);
   assert.deepEqual([c.buy, c.short, c.big], [null, 0, null]);
   assert.deepEqual(J_(c.missing), ['VIX', 'Breadth', 'Fear & Greed']);
@@ -239,7 +280,7 @@ test('a gauge\'s detail in plain words: what it is, the idea behind it, what the
   assert.ok(Math.abs((sp[0] / sp[1] - 1) * 100 - sp[2]) < 0.05, 'the close and its average give the reading');
   /* the big needle: the same four parts, with its sum line by line */
   const big = d.layersGaugeDetail('big', input, breadth), B = big.sections, adds = rows => rows.filter(r => /^adds \d/.test(r.v)).reduce((s, r) => s + num(r.v), 0);
-  assert.deepEqual(J_(B.map(s => s.h)), ['What it is', 'The idea behind it', 'What the numbers mean', 'The buy side: fear in the market', 'The short side: the trend', 'The big needle', 'Shown for you to read, not counted', 'Where each number comes from']);
+  assert.deepEqual(J_(B.map(s => s.h)), ['What it is', 'The idea behind it', 'What the numbers mean', 'The buy side: fear in the market', 'The short side: the trend and money flow', 'The big needle', 'Shown for you to read, not counted', 'Where each number comes from']);
   check(big, 'big');
   assert.deepEqual(J_([B[0].rows[0].k, B[1].rows[0].k, B[2].rows[0].k]), [ABOUT.big.what, ABOUT.big.idea, ABOUT.big.read]);
   assert.deepEqual([B[2].rows[1].k, B[2].rows[1].v], ['The big needle today', (g.big > 0 ? '+' : g.big < 0 ? '−' : '') + Math.abs(g.big) + ': ' + g.word]);
@@ -249,15 +290,19 @@ test('a gauge\'s detail in plain words: what it is, the idea behind it, what the
   assert.equal(B[3].rows.at(-1).v, one(g.parts.buyV)); assert.equal(B[4].rows.at(-1).v, one(g.parts.shortV));
   assert.equal(B[5].rows[0].k, 'Buy side ' + one(g.parts.buyV) + ' minus short side ' + one(g.parts.shortV) + ', rounded to a whole point');
   /* two sides that each round one way and subtract the other: the line shows them as summed, so it still adds up */
-  const both = d.layersGauges(inputOf({ vix: 21.3, fg: 50, was: 100, now: 99 }), 55), bd = d.layersGaugeDetail('big', inputOf({ vix: 21.3, fg: 50, was: 100, now: 99 }), 55);
+  /* buy 13.51; short 70% × 15.04 + 30% × 2 = 11.13: 14 − 11 = 3, but 13.51 − 11.13 = 2.38 reads +2 */
+  const both = d.layersGauges(inputOf({ vix: 21.3, fg: 50, was: 100, now: 99, cyc: -1 }), 55), bd = d.layersGaugeDetail('big', inputOf({ vix: 21.3, fg: 50, was: 100, now: 99, cyc: -1 }), 55);
+  assert.deepEqual([both.buy, both.short, both.big], [14, 11, 2]);
   assert.notEqual(both.buy - both.short, both.big, 'the whole numbers alone would not add up here');
   const ops = bd.sections[5].rows[0].k.match(/Buy side ([\d.]+) minus short side ([\d.]+)/).slice(1).map(Number);
   assert.equal(Math.round(ops[0] - ops[1]), both.big, 'the operands shown give the needle shown');
   assert.equal(num(bd.sections[5].rows[0].v), both.big);
   assert.equal(num(B[5].rows[0].v), g.big); assert.equal(B[5].rows[1].v, g.word);
-  assert.match(B[6].rows[0].k, /Stochastic.*Cyclicals/);
-  assert.deepEqual(J_(B[7].rows.map(r => r.k.replace(/:.*/, ''))), ['VIX', 'Breadth', 'Breadth', 'Fear & Greed', '50-day vs 200-day', '50-day vs 200-day', 'Event alarm', 'Event alarm', 'Each small needle, the two sides and the big needle']);
+  assert.equal(B[6].rows[0].k, 'Stochastic, S&P vs 200-day, 12-month return, Junk bonds', 'Cyclicals counts now (v39), so it is no longer listed as only shown');
+  assert.deepEqual(J_(B[4].rows.slice(0, -1).map(r => r.k.replace(/ (leans|does not lean).*/, ''))), ['50-day vs 200-day', 'Cyclicals']);
+  assert.deepEqual(J_(B[7].rows.map(r => r.k.replace(/:.*/, ''))), ['VIX', 'Breadth', 'Breadth', 'Fear & Greed', '50-day vs 200-day', '50-day vs 200-day', 'Cyclicals', 'Cyclicals', 'Event alarm', 'Event alarm', 'Each small needle, the two sides and the big needle']);
   assert.deepEqual(J_(g.parts.buy.map(p => Math.round(p.share))), [50, 25, 25]);
+  assert.deepEqual(J_(g.parts.short.map(p => [p.k, Math.round(p.share)])), [['cross', 70], ['cyclicals', 30]]);
   /* a missing reading re-bases the others' shares, and its line says it is left out */
   const noVix = structuredClone(J_(input)); delete noVix.market.vix;
   const g2 = d.layersGauges(noVix, breadth), b2 = d.layersGaugeDetail('big', noVix, breadth);
@@ -277,7 +322,7 @@ test('a gauge\'s detail in plain words: what it is, the idea behind it, what the
   /* no day's figures: the explanations stand, and the needle says it cannot be read */
   const none = d.layersGaugeDetail('big', {}, NaN).sections;
   assert.match(none[2].rows[1].k, /^The big needle cannot be read today/);
-  assert.deepEqual(J_(none.map(s => s.h)), ['What it is', 'The idea behind it', 'What the numbers mean', 'The buy side: fear in the market', 'The short side: the trend', 'Shown for you to read, not counted', 'Where each number comes from']);
+  assert.deepEqual(J_(none.map(s => s.h)), ['What it is', 'The idea behind it', 'What the numbers mean', 'The buy side: fear in the market', 'The short side: the trend and money flow', 'Shown for you to read, not counted', 'Where each number comes from']);
   assert.equal(d.layersGaugeDetail('nope', input, breadth), null);
   assert.equal(typeof d.layersGaugeEachWords, 'undefined', 'the record in words is gone with the history lines');
 });
@@ -338,7 +383,7 @@ test('while the event alarm is on, the big needle is held at the top of Lean buy
   assert.ok(down.events.level === 2 && down.big < 0 && down.big === down.sum && !down.held);
   /* the record behind the hold: on and off add up to every day measured, buy days to their own count */
   const R = REC.events;
-  assert.deepEqual([R.from, R.on.days + R.off.days, R.buyOn.days + R.buyOff.days], ['2006-07-17', 5122, 340]);
+  assert.deepEqual([R.from, R.on.days + R.off.days, R.buyOn.days + R.buyOff.days], ['2006-07-17', 5122, 279]);
   assert.ok(R.on.fell10 > R.off.fell10 && R.buyOn.fell10 > R.buyOff.fell10 && R.buyOn.worst < R.buyOff.worst);
   /* the big gauge's lines: the sum as summed, then the hold, then the shade the needle is shown in */
   const big = d.layersGaugeDetail('big', withFar(panic, 36), 5).sections, need = big.find(s => s.h === 'The big needle').rows;
@@ -355,7 +400,7 @@ test('the event alarm\'s detail: the same four plain parts, its two closes with 
   assert.deepEqual(J_([S[0].rows, S[1].rows, S[2].rows[0]]), [[{ k: A.what, note: true }], [{ k: A.idea, note: true }], { k: A.read, note: true }]);
   assert.deepEqual(J_(S[2].rows.slice(1)), [{ k: 'VIX close', d: '2026-12-24', v: '45.00' }, { k: '3-month VIX close', d: '2026-12-24', v: '36.00' },
     { k: 'The VIX divided by its 3-month version', d: '2026-12-24', v: '1.25', reading: true }, { k: 'In plain words', v: G.events.why[2], words: true }]);
-  assert.deepEqual(J_(S[3].rows.map(r => [r.k, r.v])), [['Straight up is 0.90 or lower (calm), far left (!) is 1.20 or higher. It never leans buy', '0 to −100'],
+  assert.deepEqual(J_(S[3].rows.map(r => [r.k, r.v])), [['Straight up is 0.90 or lower (calm), far left (!) is 1.20 or higher. Green in the middle means no trouble; it never leans buy', '0 to −100'],
     ['Today\'s 1.25 is at or past the end of the dial (1.20)', 'needle at −100'], ['Up to 0.95 is Calm, above it Watch, and above 1.00 the Alarm is on', 'Alarm'],
     ['While it says Alarm, the big needle is held at +47, the top of Lean buy, however much fear adds', 'holding: +100 shown as +47']]);
   assert.ok(S[4].rows.length === 1 && S[4].rows[0].note && /reads the market only/.test(S[4].rows[0].k) && /News watch beside it/.test(S[4].rows[0].k), 'it says what it cannot see and points at the news watch');
@@ -542,16 +587,25 @@ test('ONE label says what a gauge counts for in the big needle right now, never 
   const g = d.layersGauges(inputOf({ vix: 30, fg: 20, was: 100, now: 90 }), 30);
   const labels = Object.fromEntries(g.list.map(t => [t.k, tt(t.counts)]));
   assert.deepEqual(labels, { vix: ['counts 50%', 'buy'], breadth: ['counts 25%', 'buy'], fearGreed: ['counts 25%', 'buy'], stoch: ['counts 0%', 'zero'], spx200: ['counts 0%', 'zero'],
-    cross: ['counts 100%', 'short'], year: ['counts 0%', 'zero'], junk: ['counts 0%', 'zero'], cyclicals: ['counts 0%', 'zero'] });
+    cross: ['counts 70%', 'short'], year: ['counts 0%', 'zero'], junk: ['counts 0%', 'zero'], cyclicals: ['counts 0% now', 'zero'] });
   assert.equal(Object.keys(G.buy).reduce((s, k) => s + G.buy[k], 0), 100);
-  assert.equal(G.short.cross, 100);
+  assert.deepEqual([G.short.cross, G.short.cyclicals], [70, 30]);
+  /* v39: Cyclicals feeds the short side. Money leaving (−30 points reads −73) counts, in red; money coming in or even
+     does not, in grey; and with the funds missing the trend gauge carries the whole short side */
+  const out = d.layersGauges(inputOf({ vix: 30, fg: 20, was: 100, now: 90, cyc: -30 }), 30), cyOut = out.list.find(t => t.k === 'cyclicals');
+  assert.deepEqual(tt(cyOut.counts), ['counts 30%', 'short']);
+  assert.equal(cyOut.counts.why, '30% of its lean comes off the big needle: −21.90 points today.');
+  assert.deepEqual(tt(d.layersGauges(inputOf({ vix: 30, fg: 20, cyc: 30 }), 30).list.find(t => t.k === 'cyclicals').counts), ['counts 0% now', 'zero']);
+  const bare = d.layersGauges(inputOf({ vix: 30, fg: 20, was: 100, now: 90, cyc: null }), 30);
+  assert.deepEqual([tt(bare.list.find(t => t.k === 'cross').counts), tt(bare.list.find(t => t.k === 'cyclicals').counts)], [['counts 100%', 'short'], ['counts 0% now', 'zero']]);
+  assert.match(bare.list.find(t => t.k === 'cyclicals').counts.why, /^No reading today, so it is left out\. It counts 30% of its lean while it leans short\.$/);
   /* the owner's case (2026-12-28): the VIX leans red on a calm day, so its label must not say buy, nor count */
   const calm = d.layersGauges(inputOf({ vix: 14.8, fg: 80, was: 100, now: 110 }), 80);
-  for (const k of ['vix', 'breadth', 'fearGreed', 'cross']) {
-    const t = calm.list.find(x => x.k === k);
-    assert.ok(k === 'cross' ? t.needle >= 0 : t.needle < 0, k + ' leans away from the way it feeds: ' + t.needle);
+  for (const k of ['vix', 'breadth', 'fearGreed', 'cross', 'cyclicals']) {
+    const t = calm.list.find(x => x.k === k), shortSide = k === 'cross' || k === 'cyclicals';
+    assert.ok(shortSide ? t.needle >= 0 : t.needle < 0, k + ' leans away from the way it feeds: ' + t.needle);
     assert.deepEqual(tt(t.counts), ['counts 0% now', 'zero'], k);
-    assert.match(t.counts.why, k === 'cross' ? /^It counts only while it leans short \(100% of its lean\)\. It does not lean short today, so it adds nothing\.$/ : /^It counts only while it leans buy \(\d+% of its lean\)\. It does not lean buy today, so it adds nothing\.$/);
+    assert.match(t.counts.why, shortSide ? new RegExp('^It counts only while it leans short \\(' + G.short[k] + '% of its lean\\)\\. It does not lean short today, so it adds nothing\\.$') : /^It counts only while it leans buy \(\d+% of its lean\)\. It does not lean buy today, so it adds nothing\.$/);
   }
   assert.equal(calm.buy, 0);
   /* no label of any gauge, on any day, names a side; and a label that counts wears the colour its needle leans */
@@ -564,7 +618,7 @@ test('ONE label says what a gauge counts for in the big needle right now, never 
   /* the sentence for the list names what it adds today, to two decimals, the same figure the big needle is summed from */
   const vix = g.list.find(t => t.k === 'vix'), part = g.parts.buy.find(p => p.k === 'vix');
   assert.equal(vix.counts.why, '50% of its lean goes into the big needle: +' + part.adds.toFixed(2) + ' points today.');
-  assert.equal(g.list.find(t => t.k === 'cross').counts.why, '100% of its lean comes off the big needle: −' + g.parts.short[0].adds.toFixed(2) + ' points today.');
+  assert.equal(g.list.find(t => t.k === 'cross').counts.why, '70% of its lean comes off the big needle: −' + g.parts.short[0].adds.toFixed(2) + ' points today.');
   assert.equal(g.list.find(t => t.k === 'year').counts.why, 'Shown for you to read. It never moves the big needle.');
   /* a missing reading re-bases the rest: the label shows today's share; the missing gauge counts nothing now */
   const noVix = d.layersGauges(inputOf({ fg: 20 }), 30);
@@ -610,10 +664,10 @@ test('every list carries its gauge for a large drawing: the needle, the scale\'s
   assert.deepEqual([none.v, none.text, none.word, none.why], [null, '—', 'No reading', null]);
   /* the event alarm: one-sided, marks at the rules' own ratios; with no alarm it counts nothing now */
   const alarm = d.layersGaugeDetail('events', input, 30).dial;
-  assert.deepEqual([alarm.kind, alarm.counts.text, J_(alarm.marks)], ['short', 'counts 0% now', J_(G.events.scale.map(p => [p[1], p[0].toFixed(2)]))]);
+  assert.deepEqual([alarm.kind, alarm.counts.text, J_(alarm.marks)], ['warn', 'counts 0% now', J_(G.events.scale.map(p => [p[1], p[0].toFixed(2)]))]);
   /* the news watch: three positions named in a word each, counted at nothing */
   const w = d.layersNewsDetail(d.layersNewsWatch(listOf([ev('world', 'now', true, 'Strikes'), ev('us', '2026-12-29', false, 'Rate decision')]), null, NOW)).dial;
-  assert.deepEqual([w.v, w.kind, w.counts.text, w.text, w.word, J_(w.marks)], [-100, 'short', 'counts 0%', '2', 'Threat', [[0, 'Quiet'], [-50, 'Events'], [-100, 'Threat']]]);
+  assert.deepEqual([w.v, w.kind, w.counts.text, w.text, w.word, J_(w.marks)], [-100, 'warn', 'counts 0%', '2', 'Threat', [[0, 'Quiet'], [-50, 'Events'], [-100, 'Threat']]]);
   const off = d.layersNewsDetail(d.layersNewsWatch(null, null, Date.now())).dial;
   assert.deepEqual([off.v, off.kind, off.word, off.counts.text, off.counts.why], [null, 'none', 'No reading', 'counts 0%', 'It warns only. It never moves the big needle.']);
 });

@@ -69,8 +69,10 @@ const GG_ENDS = Object.freeze(['S', 'B']), GG_EVENT_ENDS = Object.freeze(['!', '
 let ggUid = 0;
 
 /* One fuel gauge as an SVG. `v` the needle in points (−100…+100; null draws the face without a needle), `kind` which
-   side of the arc is coloured ('both' every gauge with a reading, 'none' the options tile; 'buy' and 'short' paint one
-   side only: 'short' is the event alarm's, which never leans buy), `label` its accessible name, `ends` the letters at
+   part of the arc is coloured ('both' every gauge with a reading, 'none' the options tile; 'warn' the two warning
+   dials, the event alarm and the news watch, whose needle runs from straight up to the far left only: red on the left
+   and GREEN over the middle, where the needle rests while nothing is wrong, so green there means "no trouble" and
+   never "buy"; the right half, which the needle never reaches, stays unpainted), `label` its accessible name, `ends` the letters at
    the scale's two ends (S and B; the event alarm has '!' on the left and nothing on the right). `o.read` is the
    gauge's own reading, shown in a window at the foot of the face, over the needle's foot (the needle's tip and most
    of its length stay in view at every angle). On a big dial `o.marks` ([needle, words] for each step of the gauge's
@@ -96,9 +98,9 @@ function ggFan(S, v, kind, label, ends = GG_ENDS, o = {}) {
   const rb = R - (big ? 18 : 10), bw = big ? 7 : 4, Z = LAYERS_GAUGES.zones;
   for (let i = 0; i < 7; i++) {
     const a = Z[i], b = Z[i + 1], red = i < 3, green = i > 3;
-    const on = (red && (kind === 'both' || kind === 'short')) || (green && (kind === 'both' || kind === 'buy'));
+    const warn = kind === 'warn', on = (red && (kind === 'both' || warn)) || (green && kind === 'both');
     const [x1, y1] = pt(rb, deg(a) + (a > -100 ? 0.6 : 0)), [x2, y2] = pt(rb, deg(b) - (b < 100 ? 0.6 : 0));
-    add('path', { d: 'M' + ggF(x1) + ' ' + ggF(y1) + ' A' + ggF(rb) + ' ' + ggF(rb) + ' 0 0 1 ' + ggF(x2) + ' ' + ggF(y2), class: 'gg-band gg-z' + (on ? i : 'n'), 'stroke-width': bw });
+    add('path', { d: 'M' + ggF(x1) + ' ' + ggF(y1) + ' A' + ggF(rb) + ' ' + ggF(rb) + ' 0 0 1 ' + ggF(x2) + ' ' + ggF(y2), class: 'gg-band gg-z' + (on ? i : warn && i === 3 ? 'c' : 'n'), 'stroke-width': bw });
   }
   /* the ticks: the big dial one every 5 points (longer at the 10s, bold at the 20s), a small one every 10 */
   const rt = rb - bw / 2 - (big ? 5 : 3), lM = big ? 22 : 10;
@@ -193,7 +195,7 @@ function ggEventTile(d) {
   box.title = GG_EVENT.name + ': the VIX divided by its 3-month version. Above ' + LAYERS_GAUGES.events.alarm.toFixed(2) + ' the alarm is on and the big needle is held at Lean buy. Click for its readings and sources.';
   box.dataset.held = d.held ? '1' : '';
   box.append(el('h4', 'gg-name', GG_EVENT.name), el('p', 'gg-why', ev.why || 'No 3-month VIX for this close.'),
-    ggDial(ggOpener(ggFan(GG_SMALL, ev.needle, 'short', GG_EVENT.name + ': ' + ev.text + ', ' + lean + (ev.why ? '. ' + ev.why : ''), GG_EVENT_ENDS, { read: ev.text }), 'events', GG_EVENT.name), ggCountsChip(d.cap)),
+    ggDial(ggOpener(ggFan(GG_SMALL, ev.needle, 'warn', GG_EVENT.name + ': ' + ev.text + ', ' + lean + (ev.why ? '. ' + ev.why : ''), GG_EVENT_ENDS, { read: ev.text }), 'events', GG_EVENT.name), ggCountsChip(d.cap)),
     el('div', 'gg-unit', GG_EVENT.unit));
   return box;
 }
@@ -207,7 +209,7 @@ function ggNewsTile(w) {
   box.dataset.needle = w.needle == null ? '' : String(w.needle);
   box.title = GG_NEWS.name + ': a watch on world, US and sector headlines for events under way or dated in the next 7 days. ' + (off ? 'Not connected yet, so it has no needle.' : 'It warns only and moves no needle. Click for the list and its sources.');
   const chip = ggCountsChip();
-  const fan = ggFan(GG_SMALL, w.needle, w.level == null ? 'none' : 'short', label, w.level == null ? undefined : GG_NEWS_ENDS, { read: w.text });
+  const fan = ggFan(GG_SMALL, w.needle, w.level == null ? 'none' : 'warn', label, w.level == null ? undefined : GG_NEWS_ENDS, { read: w.text });
   const unit = !w.on ? (off ? GG_NEWS.unit : 'world, US and sectors') : 'World ' + w.counts.world + ' · US ' + w.counts.us + ' · Sector ' + w.counts.sector;
   box.append(el('h4', 'gg-name', GG_NEWS.name), el('p', 'gg-why', w.why), ggDial(off ? fan : ggOpener(fan, 'news', GG_NEWS.name), chip), el('div', 'gg-unit', unit));
   return box;
@@ -337,7 +339,7 @@ function renderGauges() {
   how.append(sum, bars);
   if (has) {
     const r = d.record, words = el('p', 'gg-words');
-    words.append(el('b', '', r.days.toLocaleString('en-US') + ' days like this in ' + r.spells + ' spells since 1993.'), ' ' + d.note);
+    words.append(el('b', '', r.days.toLocaleString('en-US') + ' days like this in ' + r.spells + (r.spells === 1 ? ' spell' : ' spells') + ' since 1993.'), ' ' + d.note);
     says.append(words);
     const ev = d.events, E = LAYERS_GAUGES_RECORD.events, since = E.from.slice(0, 4);
     if (ev.level === 2) {
@@ -346,7 +348,7 @@ function renderGauges() {
         + (d.held ? 'On buy days like this' : 'On days like this') + ' since ' + since + ' the S&P 500 fell 10% or more within a month ' + on.fell10 + '% of the time, against ' + off.fell10 + '% with the alarm off.');
       says.append(p);
     }
-    if (d.missing.length) says.append(el('p', 'gg-words', d.missing.join(', ') + (d.missing.length > 1 ? ' are' : ' is') + ' not available today: the buy side is read on the others.'));
+    if (d.missing.length) says.append(el('p', 'gg-words', d.missing.join(', ') + (d.missing.length > 1 ? ' are' : ' is') + ' not available today: the big needle is read on the others.'));
   }
   says.append(...ggStaleWords(d));
   side.replaceChildren(how, ...(has ? [ggRecord(d)] : []), ...(says.childNodes.length ? [says] : []));
