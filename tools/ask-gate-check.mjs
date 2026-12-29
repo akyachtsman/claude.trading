@@ -568,6 +568,23 @@ const TESTS = [
     assert(!/DRAFT|GROUNDING/.test(r.text + JSON.stringify(e.db.memPosts)), 'neither is returned or stored');
   }],
 
+  ['an answer cut off at a length limit is refused and never stored, whichever call it was: the first, the forced search, or the rewrite', async (code) => {
+    const HALF = 'JPM is a buy only if';
+    for (const why of ['max_tokens', 'model_context_window_exceeded']) {
+      const cut = () => answered(HALF, { stop_reason: why });
+      for (const [what, model, calls] of [
+        ['first call', cut, 1],
+        ['forced search', (n) => (n === 1 ? said('a draft with no source') : cut()), 2],
+        ['rewrite', (n) => (n === 1 ? answered('DRAFT') : n === 2 ? said('["a wrong price"]') : cut()), 3],
+      ]) {
+        const e = boot(code, { model });
+        const r = await e.pin({ verify: true });
+        eq([r.status, r.json.ok, e.models.length, e.db.memPosts.length], [502, false, calls, 0], why + ', ' + what);
+        assert(/cut off/.test(r.json.error) && !r.text.includes(HALF), 'says so, and shows none of it: ' + r.text);
+      }
+    }
+  }],
+
   ['a grounding check that did not finish is never recorded as verified, and never blocks the answer: cut off, gone for a tool, or no list', async (code) => {
     for (const [what, reply] of [['cut off', () => said('[]', { stop_reason: 'max_tokens' })], ['a tool call', () => callsTool('get_quote', 'JPM')], ['no list', () => said('All good.')], ['refused', () => new Response('{}', { status: 400 })]]) {
       const e = boot(code, { model: (n) => (n === 1 ? answered('the answer') : reply()) });
@@ -825,6 +842,8 @@ const MUTANTS = [
   // ── the grounding check, the quote and the call rule (2026-12-29) ──
   ['the check is asked without the draft\'s search results (their text cannot be read)', '{ role: \'assistant\', content: draft }, { role: \'user\', content: AUDIT_NOTE }', '{ role: \'assistant\', content: textOf({ content: draft }) }, { role: \'user\', content: AUDIT_NOTE }'],
   ['the check loses the conversation (no snapshot, no pages)', 'messages: [...messages, { role: \'assistant\', content: draft }', 'messages: [messages[0], { role: \'assistant\', content: draft }'],
+  ['a cut-off answer is taken as finished', "if (msg.stop_reason === 'max_tokens' || msg.stop_reason === 'model_context_window_exceeded') {", 'if (false) {'],
+  ['only the token limit counts as a cut-off', " || msg.stop_reason === 'model_context_window_exceeded') {", ') {'],
   ['a cut-off check counts as verified', "if (j.stop_reason !== 'end_turn') return null;", ''],
   ['the check does not name the container', '        max_tokens: VERIFY_TOKENS,\n        ...(containerId ? { container: containerId } : {}),', '        max_tokens: VERIFY_TOKENS,'],
   ['fair arithmetic is flagged again', 'Do NOT list: a figure correctly worked out from the evidence', 'Also list: a figure worked out from the evidence'],
