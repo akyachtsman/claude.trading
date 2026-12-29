@@ -722,7 +722,7 @@ width); **S56** guards the live 10Y.
     that span (kept for `refreshInSec`; one request a span at a time, answers to an earlier opening dropped; a failure keeps the
     last good reply, is named in the note with its time, and is retried after `ECON_RETRY_S`); bars through `econBarsFetch(force, tf)`,
     futures through `econCrudeRows(now, range)`. Same honesty as the rows: a refusal is a sentence, never a chart;
-    a failed futures refresh is named, and past the row's keep window every span's chart goes with the row.
+    a failed futures refresh is named, and past the row's keep window every span's chart goes with the row. Notes add up (why there are no bars, a short span, a failed refresh); none replaces another.
   - `econBigSync` runs after every repaint, redraws only when the data differs, and never during a drag.
   - A mouse drag zooms (4 readings at least); a finger only reads (`touch-action: pan-y`), so phones zoom with − / +.
     `.econ-hit` is a `slider`: arrows walk the readings, `+` / `-` zoom.

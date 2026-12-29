@@ -107,8 +107,8 @@ function econBigData() {
   }
   const pts = clean(row && row.points);
   if (pts.length < 2) return { pts: [], why: aged && held ? aged : 'There are no readings to draw for this span.' };
-  if (row.pointsNote) note = 'Shows ' + String(row.pointsNote).replace(' - ', ', ') + '.';
-  return { pts, bars: false, note: [note, aged].filter(Boolean).join(' ') };
+  const few = row.pointsNote ? 'Shows ' + String(row.pointsNote).replace(' - ', ', ') + '.' : '';   /* added to why there are no bars, never in its place */
+  return { pts, bars: false, note: [note, few, aged].filter(Boolean).join(' ') };
 }
 /* One reading's date, in full: a bar carries its Pacific clock, a monthly reading names its month. */
 function econBigWhen(key) {

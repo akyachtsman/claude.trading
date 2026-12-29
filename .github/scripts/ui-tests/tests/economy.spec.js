@@ -1163,6 +1163,9 @@ test('S88: an Economy chart opens big, reads and zooms, and closing it leaves th
   await expect(page.locator('.econ-big-empty'), 'CNBC refusing is named').toHaveText('No 1-day chart: HTTP 403.');
   await span('1w').click();
   await expect(page.locator('#econBigNote'), 'a week without bars is the daily closes, and says so').toContainText('Daily closes: the 5-day prices are unavailable (HTTP 403).');
+  // a holiday week holds fewer than 6 readings, so the daily line is the 6 latest: that is said AS WELL, never instead (set here, so it holds on any date)
+  await page.evaluate(() => { econBigPayload().rows.find((r) => r.id === 'ust10y').pointsNote = 'daily - 6 latest'; econBigSync(); });
+  await expect(page.locator('#econBigNote'), 'a holiday week keeps the reason').toHaveText('Daily closes: the 5-day prices are unavailable (HTTP 403). Shows daily, 6 latest.');
 
   // 11. 1Y → 5Y → 1Y before anything answers is ONE 1Y request, and a refresh that fails keeps the chart, says so, and is retried in a minute
   await page.evaluate(() => {
