@@ -895,6 +895,7 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
      is half a pass from its start when the turn is reported. */
   const refit = await page.evaluate(async () => { const bar = document.getElementById('ggAlert'), keep = [DESK.data.news, ggWatchGood.alerts];
     const frames = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
+    bar.querySelector('.gg-alert-track').getAnimations()[0].currentTime = 0;   /* back at its start, where the line takes new rows at once */
     ggWatchGood.alerts = []; DESK.data.news = [{ t: '09:00', src: 'Demo wire', h: 'One short row' }]; renderGauges();   /* a short list: its pass is as long as the line is wide */
     const view = bar.querySelector('.gg-alert-view'), tk = bar.querySelector('.gg-alert-track'), w0 = view.clientWidth, secs = () => parseFloat(getComputedStyle(tk).animationDuration);
     const narrow = on => { view.style.flex = on ? 'none' : ''; view.style.width = on ? Math.round(w0 * 0.75) + 'px' : ''; ggAlertFit(); };
