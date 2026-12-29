@@ -23,6 +23,7 @@
 let ggData = null;
 let ggInput = null;   /* the scored input and its breadth, kept for the detail list: [input, breadth] */
 let ggOpen = null;    /* the gauge whose detail is open ('big' or a gauge's key), null when shut */
+let ggOpenLine = false;   /* it was opened from the news line, not from the dial: where Escape takes the focus back to */
 const ggRad = d => d * Math.PI / 180;
 const ggF = n => (Math.round(n * 10) / 10).toString();
 const ggSign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
@@ -306,7 +307,7 @@ function ggAlertRun(alerts, copy, news) {
 function ggNewsLanded() {
   if (!ggData || !document.getElementById('ggAlert')) return;
   ggPaintAlert(ggWatchModel());
-  if (ggOpen === 'news') ggDetailRebind();
+  if (ggOpen === 'news' && ggOpenLine) ggDetailRebind();   /* opened from the dial: its button is untouched by this */
 }
 function ggAlertFit() {
   const bar = document.getElementById('ggAlert'), view = bar && bar.querySelector('.gg-alert-view'), track = view && view.firstElementChild, run = track && track.firstElementChild;
@@ -350,16 +351,21 @@ function ggPaintAlert(w) {
   if (sig === ggAlertSig && old) { ggAlertFit(); return; }
   /* Only the headlines changed, which the News panel's own refresh does many times a day: the line keeps its button
      (and the keyboard's focus with it) and its place. The two copies are swapped inside the moving track, and the
-     animation's clock is set so that as many pixels have passed as before; a rebuild here would send the ticker back
-     to its start at every refresh and the later items would seldom come round. New EVENTS still start it afresh, so
-     a new danger is read first. */
+     animation's clock is set so that the item being read stays where it was: the first item still on the line keeps
+     its spot, though a newer headline was put in ahead of it; if that item left the list, as many pixels have passed
+     as before. A rebuild here would send the ticker back to its start at every refresh and the later items would
+     seldom come round. New EVENTS still start it afresh, so a new danger is read first. */
   if (ev === ggAlertEv && old && old.firstElementChild) {
-    const passed = old.parentNode.getBoundingClientRect().left - old.firstElementChild.getBoundingClientRect().left;
+    const edge = old.parentNode.getBoundingClientRect().left, passed = edge - old.firstElementChild.getBoundingClientRect().left;
+    const seen = [...old.firstElementChild.children].find(c => !c.classList.contains('gg-alert-sep') && c.getBoundingClientRect().right > edge + 1);
+    const mark = seen ? { text: seen.textContent, at: seen.getBoundingClientRect().left - edge } : null;
     ggAlertSig = sig;
     old.replaceChildren(ggAlertRun(w.alerts, false, news), ggAlertRun(w.alerts, true, news));
     ggAlertFit();
-    const anim = typeof old.getAnimations === 'function' ? old.getAnimations()[0] : null, t = anim && anim.effect && anim.effect.getComputedTiming(), runW = old.firstElementChild.getBoundingClientRect().width;
-    if (t && passed > 0 && runW > 0 && typeof t.duration === 'number') anim.currentTime = t.delay + (passed % runW) / runW * t.duration;
+    const run = old.firstElementChild, anim = typeof old.getAnimations === 'function' ? old.getAnimations()[0] : null, t = anim && anim.effect && anim.effect.getComputedTiming(), runW = run.getBoundingClientRect().width;
+    const same = mark && [...run.children].find(c => !c.classList.contains('gg-alert-sep') && c.textContent === mark.text);
+    const want = same ? Math.max(0, same.getBoundingClientRect().left - run.getBoundingClientRect().left - mark.at) : Math.max(0, passed);
+    if (t && runW > 0 && typeof t.duration === 'number' && (want > 0 || passed > 0)) anim.currentTime = t.delay + (want % runW) / runW * t.duration;   /* not while it still holds at its start */
     if (ggAlertWatch) { ggAlertWatch.disconnect(); ggAlertWatch.observe(old.parentNode); ggAlertWatch.observe(old.firstElementChild); }
     return;
   }
@@ -612,14 +618,16 @@ function ggDetailFill(k) {
    opened again where it stands (openModal's own re-open), with the focus left where it is. */
 function ggDetailRebind() {
   const back = document.getElementById('ggDetailBackdrop'), held = document.activeElement;
-  const btn = document.querySelector('#gaugesPanel [data-open="' + ggOpen + '"]');
+  /* back to where it was opened from: the dial's own button, or the news line's when the list was opened there and
+     the line still stands (the line's button comes first in the panel, so the dial's is asked for by its class) */
+  const btn = (ggOpenLine && document.querySelector('#ggAlert [data-open="' + ggOpen + '"]')) || document.querySelector('#gaugesPanel .gg-open[data-open="' + ggOpen + '"]');
   if (!back || back.hidden || !btn) return;
   openModal(back, { initialFocus: back.contains(held) ? held : document.getElementById('ggDetailClose'), restoreFocusTo: btn, onDismiss: closeGaugeDetail });
 }
 function closeGaugeDetail() { ggOpen = null; closeModal(document.getElementById('ggDetailBackdrop')); }
 function openGaugeDetail(k, opener) {
   if (!ggDetailFill(k)) return;
-  ggOpen = k;
+  ggOpen = k; ggOpenLine = !!(opener && opener.closest && opener.closest('#ggAlert'));
   openModal(document.getElementById('ggDetailBackdrop'), { initialFocus: document.getElementById('ggDetailClose'), restoreFocusTo: opener, onDismiss: closeGaugeDetail });
 }
 /* One listener for the panel: the dial's own button, or a click anywhere on its tile or on the big gauge. */

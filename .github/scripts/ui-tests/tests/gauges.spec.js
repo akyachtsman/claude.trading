@@ -850,13 +850,18 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
        to one pass and four tenths before the row arrives */
     const anim = bar.querySelector('.gg-alert-track').getAnimations()[0], tm = anim.effect.getComputedTiming(); anim.currentTime = tm.delay + 1.4 * tm.duration;
     btn.focus(); const a = run();
+    /* the headline being read: the first one still on the line. It must stay where it is, though a newer one goes in ahead of it */
+    const edge = bar.querySelector('.gg-alert-view').getBoundingClientRect().left, hls = () => [...bar.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-hl')];
+    const read = hls().find(h => h.getBoundingClientRect().right > edge + 1), readText = read.textContent, readAt = read.getBoundingClientRect().left, readNth = hls().indexOf(read);
     DESK.data.news = [{ t: '09:30', src: 'Demo wire', h: 'A second demo headline, newly arrived' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
-    const out = { sameBtn: bar.querySelector('.gg-alert-btn') === btn, focus: document.activeElement === btn, a, b: run(), first: bar.querySelector('.gg-alert-hl').textContent, copies: [...bar.querySelectorAll('.gg-alert-run')].map(r => r.querySelectorAll('.gg-alert-hl').length),
+    const now = hls().find(h => h.textContent === readText);
+    const out = { sameBtn: bar.querySelector('.gg-alert-btn') === btn, focus: document.activeElement === btn, a, b: run(), readNth, readMoved: now ? Math.abs(now.getBoundingClientRect().left - readAt) : null, first: bar.querySelector('.gg-alert-hl').textContent, copies: [...bar.querySelectorAll('.gg-alert-run')].map(r => r.querySelectorAll('.gg-alert-hl').length),
       wider: Math.abs(bar.querySelector('.gg-alert-run').getBoundingClientRect().width - w0) > 20 && w0 > bar.querySelector('.gg-alert-view').clientWidth + 20 };
     btn.blur(); return out; });
   expect([kept.sameBtn, kept.focus, kept.first, kept.copies], 'a new headline: the same button, still focused, the new row on both copies').toEqual([true, true, 'Demo wire A second demo headline, newly arrived', [6, 6]]);
   expect(kept.wider, 'the list was wider than the line and changed its width, so the loop\'s length changed').toBe(true);
-  expect(Math.abs(kept.b - kept.a), 'and the line keeps its place: ' + [kept.a, kept.b]).toBeLessThan(1.5);
+  expect([kept.readNth > 0 && kept.readNth < 5, kept.readMoved != null && kept.readMoved < 1.5], 'the headline being read (an older one, still listed) stays where it was: ' + [kept.readNth, kept.readMoved]).toEqual([true, true]);
+  expect(kept.a - kept.b, 'so the list itself slid left by the new headline\'s width: ' + [kept.a, kept.b]).toBeGreaterThan(40);
   expect(kept.a, 'well past its start').toBeLessThan(x0 - 100);
   /* new EVENTS start it afresh, so a new danger is read first; the keyboard's focus moves to the new button */
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); renderGauges(); });
@@ -875,6 +880,16 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
     lastPtDate = 'another day'; retickNewsDate(); const c = n();
     DESK.data.news = keep; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); return [a, b, c]; });
   expect(turned, 'a row of an earlier day leaves the line as the date turns').toEqual([1, 1, 0]);
+  /* Escape returns the focus to where the list was opened from. From the DIAL, with a headline landing meanwhile: the
+     dial, not the line. From the LINE, with a headline landing: the line. */
+  for (const [from, sel] of [['dial', '.gg-tile[data-k="news"] .gg-open'], ['line', '#ggAlert .gg-alert-btn']]) {
+    await page.locator('#gaugesPanel ' + sel.replace('#ggAlert ', '')).first().click();
+    await expect(page.locator('#ggDetailBackdrop')).toBeVisible();
+    await page.evaluate(() => { DESK.data.news = [{ t: '09:45', src: 'Demo wire', h: 'Landed while the list was open ' + DESK.data.news.length + Math.random() }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#ggDetailBackdrop')).toBeHidden();
+    expect(await page.evaluate(s => document.activeElement === document.querySelector(s), sel), 'opened from the ' + from + ': Escape returns there').toBe(true);
+  }
   /* the list opened from the line, then the line's button goes (no event, no headline): Escape still has a way back */
   await page.evaluate(() => { ggWatchGood.alerts = []; renderGauges(); });
   await alertBar.locator('.gg-alert-btn').click();
