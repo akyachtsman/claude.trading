@@ -405,7 +405,8 @@ function ggPaintAlert(w, turn) {
     ggAlertSig = sig; ggAlertLate = false;
     old.replaceChildren(ggAlertRun(w.alerts, false, news), ggAlertRun(w.alerts, true, news));
     ggAlertFit();
-    /* the new list is another width, so a pass takes another time: a line past its hold starts this pass at its start, where it is */
+    /* the new list is another width, so a pass takes another time: a line past its hold starts this pass at its start.
+       That is where it is when a pass has just ended; the date's turn, once a day, sends it there. */
     const anim = typeof old.getAnimations === 'function' ? old.getAnimations()[0] : null, t = anim && anim.effect && anim.effect.getComputedTiming();
     if (t && typeof anim.currentTime === 'number' && anim.currentTime > t.delay) anim.currentTime = t.delay;
     if (ggAlertWatch) { ggAlertWatch.disconnect(); ggAlertWatch.observe(view); ggAlertWatch.observe(old.firstElementChild); }
