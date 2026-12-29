@@ -846,8 +846,11 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
      the keyboard's focus stay. */
   const kept = await page.evaluate(() => { const bar = document.getElementById('ggAlert'), btn = bar.querySelector('.gg-alert-btn'), run = () => bar.querySelector('.gg-alert-run').getBoundingClientRect().left;
     const hls = () => [...bar.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-hl')].map(h => h.textContent);
+    const two = DESK.data.news;
     DESK.data.news = buildDemoData().news; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });   /* a pass is under way, so these six wait too */
     const waited = [hls().length, ggAlertLate];
+    DESK.data.news = two; renderNews(two, { cls: 'lamp--demo', text: 'Demo' }); waited.push(ggAlertLate);   /* the rows on the line are wanted again: nothing waits */
+    DESK.data.news = buildDemoData().news; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); waited.push(ggAlertLate);
     /* a later pass, four tenths in: the clock is moved there, and the row arrives */
     const anim = bar.querySelector('.gg-alert-track').getAnimations()[0], tm = anim.effect.getComputedTiming(); anim.currentTime = tm.delay + 1.4 * tm.duration;
     btn.focus(); btn.dataset.mark = 'kept'; const before = hls(), a = run();
@@ -858,7 +861,7 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
        The keyboard leaves the line first: a line under the keyboard holds still, so its pass would not end. */
     btn.blur(); anim.currentTime = tm.delay + 2 * tm.duration - 60;
     return out; });
-  expect(kept.waited, 'rows that arrive during a pass wait: the two rows stay on the line').toEqual([2, true]);
+  expect(kept.waited, 'rows that arrive during a pass wait: the two rows stay on the line; nothing waits once the line\'s own rows are the wanted ones again').toEqual([2, true, false, true]);
   expect([kept.sameBtn, kept.focus, kept.same, kept.late, kept.n], 'a new headline in the middle of a pass: the same button, still focused, the same text on the line, the new row waiting').toEqual([true, true, true, true, 2]);
   expect(Math.abs(kept.a - kept.b), 'and the line is where it was: ' + [kept.a, kept.b]).toBeLessThan(1.5);
   expect(kept.a, 'well past its start').toBeLessThan(x0 - 30);

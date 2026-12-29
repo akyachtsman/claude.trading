@@ -320,9 +320,7 @@ function ggRedraw() {
 }
 /* The pass on the line has come round: headlines that arrived during it go on now, at the start of the next pass. */
 function ggAlertTurn() {
-  if (!ggAlertLate) return;
-  ggAlertLate = false;
-  if (ggData) ggPaintAlert(ggWatchModel(), true);
+  if (ggAlertLate && ggData) ggPaintAlert(ggWatchModel(), true);
 }
 function ggAlertFit() {
   const bar = document.getElementById('ggAlert'), view = bar && bar.querySelector('.gg-alert-view'), track = view && view.firstElementChild, run = track && track.firstElementChild;
@@ -365,7 +363,7 @@ function ggPaintAlert(w, turn) {
   /* the same events as on the line already: leave it running. A redraw of the panel must not send the ticker back to its start. */
   const ev = JSON.stringify([w.level, w.threats, w.alerts.map(a => [a.whenWord, a.what, !!a.threat])]), sig = ev + JSON.stringify(news);
   const old = bar.querySelector('.gg-alert-track');
-  if (sig === ggAlertSig && old) { ggAlertFit(); return; }
+  if (sig === ggAlertSig && old) { ggAlertLate = false; ggAlertFit(); return; }   /* the line says just this: nothing is waiting */
   /* Only the headlines changed, which the News panel's own refresh does many times a day. The line's text NEVER changes
      in the middle of a pass: the newer headlines wait (`ggAlertLate`) until the pass comes round (`ggAlertTurn`, on the
      track's `animationiteration`) and go on at the start of the next one, so what is being read, moving or held under a
