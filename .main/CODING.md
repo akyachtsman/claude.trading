@@ -13,7 +13,6 @@ its load-bearing rules.
     statement that runs at load uses only what an earlier file, or its own, has defined.
   - A core, panel or shell script stays under 100 KB: split it by seam before it passes.
     `tools/unit/page-scripts.test.mjs` holds all of this.
-- All dynamic DOM text via `textContent`, never `innerHTML`.
 - Price-change percentages: 2 decimals; allocation-style percentages: whole numbers.
 - Every number formatter answers an em dash for null/undefined/NaN/±Infinity (`fmtPct(null)` never `+0.00%`).
 - Every clock is Pacific (`DESK_TZ`), never the viewer's locale, never raw UTC.

@@ -9,7 +9,6 @@
   private data behind PIN-checked Supabase RPCs. Backend: the dedicated Supabase project
   "trading dashboard" (`kwugzhyfjevzwgplhtsd`). Empty `DESK_DB.url` in `scripts/config.js` ⇒ the
   whole site runs in demo. State: LIVE.
-- **Branch policy:** develop on a `claude/<name>` branch; PRs target `main`.
 - **Map of the code:** [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Required Commands
@@ -18,10 +17,6 @@
 | Validate HTML | `npx html-validate index.html` |
 | Validate workflow YAML | `python3 -c "import yaml, sys; yaml.safe_load(open('.github/workflows/qa.yml'))"` |
 | Ask model list parity (by hand for a PR that touches only `supabase/` or `tools/`) | `node tools/ask-model-parity.mjs` |
-
-## Before any database work
-Measure what this session's database credentials reach and report anything wider than recorded:
-[SECURITY.md](SECURITY.md) → *Working-credential reach*.
 
 ## Opus-Start List (owner ruling, 2026-11-16)
 Per `global.md` → *Token Cost and Session Models*: every thread starts on Sonnet 5.5
@@ -87,8 +82,7 @@ Full list and the rules around each: [SECURITY.md](SECURITY.md).
   connector's detector, so a live run goes through a claude.ai chat (SECURITY.md → *Applying a migration*).
 
 ## Communication
-The shared index's *Replies* apply (never shrink a scope silently, one decisive look change, mock only
-on request). An explanation of how something works leads with a simple table, one row per component,
+An explanation of how something works leads with a simple table, one row per component,
 plain-language columns (what / where it comes from / when it updates / how it reaches the user), no
 jargon in the cells, then at most two sentences. Measure sizes from the user's screenshots
 when a local render cannot show the real thing.
