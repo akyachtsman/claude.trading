@@ -44,7 +44,7 @@ const json = (body, status = 200, headers = {}) =>
 // ── desk-heatmap ─────────────────────────────────────────────────────────────
 const HEAT = ['marketSessionOpen', 'withinCloseSettleGrace', 'withinPostMarket', 'ttlMs', 'inLanes', 'yahooTicker',
   'parseCsv', 'parseConstituents', 'parseScreener', 'parseSpark', 'periodsFromCloses', 'dedupeMultiClass',
-  'buildHeatmap', 'r2kConstituents', 'buildEtfMap', 'lastTradingDayIso', 'scrubbed', 'sweepComplete',
+  'buildHeatmap', 'r2kConstituents', 'yahooQuote', 'screenerCompanies', 'yahooScreener', 'refreshR2k', 'buildEtfMap', 'lastTradingDayIso', 'scrubbed', 'sweepComplete',
   'mergeFreshQuotes', 'readSweepRow', 'writeSweepRow', 'advanceSweep', 'kickPeriodSweep', 'loadEtfCats', 'cacheHitRoster',
   'payloadCache', 'DEFAULT_ETF_CATS', 'NYSE_HOLIDAYS'];
 const heat = (opts) => loadEdge('desk-heatmap', HEAT, opts);
@@ -258,17 +258,86 @@ test('desk-heatmap: buildHeatmap sizes by cap (falling back to the last known on
   assert.deepEqual([jpm.sym, jpm.cap, jpm.extPct, jpm.extLast, 'pctW' in jpm], ['JPM', 600, 0.5, 201, false]);
 });
 
-test('desk-heatmap: r2kConstituents skips the top 1000 caps, aliases, warrants/units/rights and sector-less rows', () => {
+test('desk-heatmap: r2kConstituents ranks by cap whatever order the rows came in, and takes ranks 1001 to 3000', () => {
   const h = heat();
   const quotes = new Map();
-  for (let i = 0; i < 1005; i++) quotes.set(`S${i}`, { pct: 0, cap: 1e6 - i, sector: 'Sec', name: `N${i}`, industry: 'Ind' });
-  const dual = { pct: 0, cap: 1, sector: 'Sec' };
-  quotes.set('DU.A', dual); quotes.set('DU-A', dual);     // parseScreener's alias pair: counted once
-  quotes.set('WT.W', { pct: 0, cap: 2, sector: 'Sec' });
-  quotes.set('NOSEC', { pct: 0, cap: 3 });
+  for (let i = 3100; i >= 0; i--) quotes.set(`S${i}`, { pct: 0, cap: 1e6 - i, sector: 'Sec', name: `N${i}`, industry: 'Ind' });
+  quotes.set('NOSEC', { pct: 0, cap: 999500 });
+  quotes.set('NOCAP', { pct: 0, cap: null, sector: 'Sec' });
   const out = plain(h.r2kConstituents(quotes));
-  assert.deepEqual(out.map((r) => r.sym), ['S1000', 'S1001', 'S1002', 'S1003', 'S1004', 'DU.A']);
+  assert.equal(out.length, 2000);
+  assert.deepEqual([out[0].sym, out.at(-1).sym], ['S1000', 'S2999']);
   assert.deepEqual(out[0], { sym: 'S1000', name: 'N1000', sector: 'Sec', ind: 'Ind' });
+});
+
+test('desk-heatmap: yahooQuote compounds the after-hours move from the prior close; an unknown change is not 0.00%', () => {
+  const h = heat();
+  const q = plain(h.yahooQuote({ regularMarketChangePercent: 10, regularMarketPrice: 110, postMarketPrice: 104.5, postMarketChangePercent: -5, marketCap: 9 }));
+  assert.deepEqual([q.pct, q.last, q.extPct, q.extLast, q.cap], [10, 110, 4.5, 104.5, 9]);
+  assert.equal(h.yahooQuote({ regularMarketChangePercent: 1, regularMarketPrice: 5 }).extPct, null, 'no after-hours print');
+  assert.ok(Number.isNaN(h.yahooQuote({ regularMarketChangePercent: null, regularMarketPrice: 5 }).pct));
+  assert.ok(Number.isNaN(h.yahooQuote({ regularMarketPrice: 5 }).pct));
+});
+
+const scr = (symbol, o = {}) => ({ symbol, marketCap: 100, sector: 'Tech', industry: 'Chips', regularMarketChangePercent: 1, regularMarketPrice: 10, averageDailyVolume3Month: 5, ...o });
+
+test('desk-heatmap: screenerCompanies keeps one row per company and drops preferreds, warrants, units and rights', () => {
+  const h = heat();
+  const out = h.screenerCompanies([
+    scr('MOG-B', { longName: 'Moog Inc.', averageDailyVolume3Month: 183 }),
+    scr('MOG-A', { longName: 'Moog Inc.', averageDailyVolume3Month: 363777 }),
+    scr('PBR', { longName: 'Petrobras', averageDailyVolume3Month: 9 }), scr('PBR-A', { longName: 'Petrobras', averageDailyVolume3Month: 8 }),
+    scr('AAA', { shortName: 'Alpha' }), scr('BBB', { shortName: 'Beta' }), scr('CCC'),   // no longName: three companies, not one
+    scr('WFC-PC'), scr('ABC-WT'), scr('ABC-UN'), scr('DJTWW'), scr('KFIIU'),
+    scr('NOCAP', { marketCap: undefined }), scr('NOSEC', { sector: undefined }), scr(''), null,
+    scr('CRWD', { longName: 'CrowdStrike' }), scr('GOOGL', { longName: 'Alphabet Inc.' }),
+  ]);
+  assert.deepEqual([...out.keys()], ['MOG-A', 'PBR', 'AAA', 'BBB', 'CCC', 'CRWD', 'GOOGL']);
+  assert.deepEqual([out.get('MOG-A').name, out.get('AAA').name, out.get('MOG-A').sector, out.get('MOG-A').industry], ['Moog Inc.', 'Alpha', 'Tech', 'Chips']);
+});
+
+/* Yahoo's screener, page by page: company n has cap 1e6 - n. `page(offset, tries)` may answer instead. */
+function screenerStub(page = () => null) {
+  const tries = {};
+  return stubFetch([
+    [(u) => u === 'https://fc.yahoo.com/', () => new Response('', { status: 404, headers: { 'set-cookie': 'A3=x; Path=/' } })],
+    [(u) => u.endsWith('/getcrumb'), () => new Response('cr/umb')],
+    [(u) => u.includes('/v1/finance/screener?'), (_u, init) => {
+      const { offset, size } = JSON.parse(init.body);
+      tries[offset] = (tries[offset] || 0) + 1;
+      return page(offset, tries[offset]) || json({ finance: { result: [{ quotes: Array.from({ length: size }, (_, i) =>
+        scr(offset + i === 1001 ? 'MOG-A' : `T${offset + i}`, { longName: `Co ${offset + i}`, marketCap: 1e6 - offset - i, postMarketPrice: 11, postMarketChangePercent: 10 })) }] } });
+    }],
+    [(u) => u.includes('/v8/finance/spark') || u.includes('/v7/finance/spark'), () => json({})],
+  ]);
+}
+
+test('desk-heatmap: the small-cap map is built from Yahoo\'s screener alone, never Nasdaq\'s list', async () => {
+  const net = screenerStub();
+  const h = heat({ fetch: net.fetch });
+  const body = plain(await h.refreshR2k());
+  assert.deepEqual([body.ok, body.universe, body.source, body.count], [true, 'r2k', 'yahoo-screener', 2000]);
+  const tiles = body.sectors.flatMap((s) => s.tiles);
+  assert.deepEqual([tiles[0].sym, tiles.at(-1).sym], ['T1000', 'T2999']);
+  assert.equal(tiles[1].sym, 'MOG.A', 'a share class keeps its quote under the desk\'s spelling');
+  assert.deepEqual([tiles[0].pct, tiles[0].extPct, tiles[0].extLast, tiles[0].ind], [1, 11.1, 11, 'Chips']);
+  assert.equal(net.calls.filter((c) => c.url.includes('nasdaq')).length, 0);
+  const pages = net.calls.filter((c) => c.url.includes('/screener?'));
+  assert.equal(pages.length, 15);
+  assert.ok(pages.every((c) => c.init.method === 'POST' && c.init.headers.cookie === 'A3=x' && c.url.includes('crumb=cr%2Fumb')));
+});
+
+test('desk-heatmap: a screener page that fails once is asked again; one that keeps failing fails the read and leaves the last map', async () => {
+  let h = heat({ fetch: screenerStub((off, n) => (off === 500 && n === 1 ? json({}, 503) : null)).fetch });
+  assert.equal((await h.refreshR2k()).count, 2000);
+  const rows = (n) => json({ finance: { result: [{ quotes: Array.from({ length: n }, (_, i) => scr(`P${i}`)) }] } });
+  for (const bad of [() => json({}, 429), () => rows(0), () => rows(249)]) {
+    h = heat({ fetch: screenerStub((off) => (off === 500 ? bad() : null)).fetch });
+    const kept = { at: 1, body: { kept: true }, roster: [] };
+    h.payloadCache.set('r2k', kept);
+    await assert.rejects(h.refreshR2k(), /Yahoo screener: 14 of 15 pages/);
+    assert.equal(h.payloadCache.get('r2k'), kept, 'a hole in the ranking never becomes a map');
+  }
 });
 
 test('desk-heatmap: buildEtfMap gives EVERY banded ETF with a quote a tile, in its own band, with no catch-all', () => {
