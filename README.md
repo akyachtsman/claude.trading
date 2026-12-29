@@ -18,6 +18,7 @@ Plain HTML + CSS + vanilla JS served from GitHub Pages, with no build step. Live
 | `index.html` | Markup only, plus three script tags |
 | `scripts/` | `config.js` (accounts, backend endpoints), `data.js` (formatters, demo data, feed wrappers), `layers.js` and `sim.js` (scoring rules), then `core/` (shared helpers), `panels/` (one panel per file) and `shell/` (lock, pollers, start-up) |
 | `styles/` | `tokens.css` (design primitives), `components.css` + `components.js` (the house components and page script, verbatim), `legacy.css` (the desk's own components until each panel moves), `layout.css` (page layout) |
+| `icons/` | The browser tab icon (`icon.svg` is the master) and its PNG copies |
 | `config/` | Owner-editable rosters read at runtime (news feeds, chart watchlist, map filters, watchlist bootstrap) and system-prompt backups |
 | `supabase/` | Edge functions (`functions/`) and SQL migrations (`migrations/`) for the dedicated Supabase project |
 | `specs/` | Spec-driven-development records; `specs/README.md` indexes them with status |

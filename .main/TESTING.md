@@ -145,3 +145,4 @@ Full record: `docs/testing/sandboxed-local-runs.md`.
 | S91 | The desk lamp before the open: a feed already carrying today's date reads EOD on the last close, never STALE |
 | S92 | The news line above the gauges scrolls slowly through every event, a short list too |
 | S93 | Today's headlines run after the events on the news line, marked as headlines and never as threats |
+| S94 | The browser tab icon: every icon the page names loads and shows its candles at its own size |
