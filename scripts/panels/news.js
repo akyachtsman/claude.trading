@@ -3,6 +3,8 @@
    One of the page's scripts: index.html loads them in order and they share one scope. */
 
 function renderNews(news, lamp) {
+  /* the Gauges panel's news line runs today's headlines after its events: tell it the rows are new */
+  if (typeof ggNewsLanded === 'function') ggNewsLanded();
   const list = document.getElementById('newsList');
   while (list.firstChild) list.removeChild(list.firstChild);
   const lampEl = document.getElementById('newsLamp');

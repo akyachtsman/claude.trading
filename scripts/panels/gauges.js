@@ -23,6 +23,7 @@
 let ggData = null;
 let ggInput = null;   /* the scored input and its breadth, kept for the detail list: [input, breadth] */
 let ggOpen = null;    /* the gauge whose detail is open ('big' or a gauge's key), null when shut */
+let ggOpenLine = false;   /* it was opened from the news line, not from the dial: where Escape takes the focus back to */
 const ggRad = d => d * Math.PI / 180;
 const ggF = n => (Math.round(n * 10) / 10).toString();
 const ggSign = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
@@ -263,8 +264,30 @@ function ggNewsTile(w) {
    for today scrolling, which you should"); it holds still only under the pointer or the keyboard's focus, and with
    reduced motion it wraps instead. A click anywhere on the line opens the list with each event's headline and source. */
 const GG_TICK_PX_S = 40;        /* pixels a second: a headline takes about ten seconds to pass a point (code.TRADE's, not ruled) */
-let ggAlertSig = '', ggAlertWatch = null;
-function ggAlertRun(alerts, copy) {
+const GG_TICK_NEWS = 6, GG_STILL_NEWS = 2, GG_TURN_PX = 40;         /* today's headlines that follow the events on the line (code.TRADE's, not ruled) */
+let ggAlertSig = '', ggAlertEv = '', ggAlertWatch = null;
+let ggWatchDrawn = '';      /* the news watch's state and level as the dials last showed them */
+const ggWatchKey = w => w.state + '|' + w.level;
+let ggAlertLate = false;   /* newer headlines are waiting for the pass now on the line to end */
+/* Today's headlines for the line (the owner, 2026-12-28: "I'm not seeing the top news for today scrolling, which you
+   should"; read by the coordinator as today's headlines running after the threats). They are the News panel's own
+   rows, newest first as it lists them, dated today on the Pacific calendar, six at most (so the events come round
+   again within about a minute and a half). None while a topic search is in force (those rows answer the search, not
+   the day), and none in live mode from a row with no date. They are headlines, not threats: each wears its source's
+   name in plain ink, after a "Today's headlines" mark. The reading and the six are not ruled. */
+function ggHeadlines() {
+  if (typeof DESK === 'undefined' || !DESK.data || !Array.isArray(DESK.data.news) || DESK.data.newsTopic) return [];
+  const today = ptDateKey(new Date()), out = [];
+  for (const n of DESK.data.news) {
+    if (!n || !n.h) continue;
+    const d = n.ts ? new Date(n.ts) : null;
+    if (d ? isNaN(d.getTime()) || ptDateKey(d) !== today : DESK.mode !== 'demo') continue;
+    out.push({ src: String(n.src || ''), what: String(n.h) });   /* no source named: the headline alone, under the tag every headline has */
+    if (out.length === GG_TICK_NEWS) break;
+  }
+  return out;
+}
+function ggAlertRun(alerts, copy, news) {
   const run = el('span', 'gg-alert-run');
   if (copy) run.setAttribute('aria-hidden', 'true');   /* the second copy only closes the loop: readers and tests read the first */
   for (const a of alerts) {
@@ -272,7 +295,55 @@ function ggAlertRun(alerts, copy) {
     it.append(el('b', '', a.whenWord), ' ' + a.what);
     run.appendChild(it);
   }
+  if (news && news.length) {
+    if (alerts.length) run.appendChild(el('span', 'gg-alert-sep', 'Today\u2019s headlines'));   /* where the events end: what follows is news, not a threat */
+    for (const [i, n] of news.entries()) {
+      /* a still line (reduced motion) wraps onto the page, so it shows the first GG_STILL_NEWS headlines only (styles); the News panel has them all */
+      const it = el('span', 'gg-alert-hl' + (i >= GG_STILL_NEWS ? ' gg-alert-hl--more' : ''));
+      it.append(...(n.src ? [el('b', '', n.src), ' ' + n.what] : [n.what]));
+      run.appendChild(it);
+    }
+  }
   return run;
+}
+/* The News panel has new rows, or (`turn`) the Pacific date turned or a pass on the line came round: the line takes
+   today's headlines from the News panel. This runs at every refresh of that panel, so it draws ONLY the line: no dial
+   is built again and an open list is left as it is, with whatever is focused or selected in it. The one exception
+   is a reading that has passed its two hours since the dials were drawn (`ggWatchDrawn`): the whole panel is then
+   drawn again, as after a reply of the news watch, so the News watch dial and the line never disagree. If the line's
+   button was replaced under a list opened from it, that list gets its way back (to the new button, or to the dial). */
+function ggNewsLanded(turn) {
+  const bar = document.getElementById('ggAlert');
+  if (!ggData || !bar) return;
+  const w = ggWatchModel();
+  if (ggWatchKey(w) !== ggWatchDrawn) { ggRedraw(); return; }
+  const was = bar.querySelector('.gg-alert-btn');
+  ggPaintAlert(w, turn === true);
+  if (ggOpen === 'news' && bar.querySelector('.gg-alert-btn') !== was) ggDetailRebind();   /* wherever it was opened from: the line can be the way back for a list opened from a dial that lost its button */
+}
+function ggRedraw() {
+  /* a dial's button under the keyboard is drawn anew with every dial: the focus goes to its successor, not to the page */
+  const held = document.activeElement, key = held && held.classList && held.classList.contains('gg-open') && held.closest('#gaugesPanel') ? held.dataset.open : null;
+  const body = document.getElementById('ggDetailBody'), at = body && held && body.contains(held) && held.getAttribute ? held.getAttribute('href') : null;
+  renderGauges();
+  const next = key && !held.isConnected ? document.querySelector('#gaugesPanel .gg-open[data-open="' + key + '"]') : null;
+  if (next) next.focus({ preventScroll: true });
+  if (ggOpen && (ggOpen !== 'news' || ggDetailFill('news'))) {
+    /* the news list was filled again: a headline's link under the keyboard hands the focus to the same link in the new list */
+    const link = at ? [...body.querySelectorAll('a[href]')].find(a => a.getAttribute('href') === at) : null;
+    if (link) link.focus({ preventScroll: true });
+    ggDetailRebind();
+  }
+}
+/* The pass on the line has come round: headlines that arrived during it go on now, at the start of the next pass.
+   A real turn finds the line at its start, give or take a late frame (`GG_TURN_PX`, a second of travel). The browser
+   also reports a turn in the MIDDLE of a pass when the pass's length changes under it (the window resized, so
+   `ggAlertFit` set another duration): that is none, and the rows go on waiting for a real one. */
+function ggAlertTurn() {
+  if (!ggAlertLate) return;
+  const track = document.querySelector('#ggAlert .gg-alert-track'), run = track && track.firstElementChild;
+  if (!run || track.parentNode.getBoundingClientRect().left - run.getBoundingClientRect().left > GG_TURN_PX) return;
+  ggNewsLanded(true);
 }
 function ggAlertFit() {
   const bar = document.getElementById('ggAlert'), view = bar && bar.querySelector('.gg-alert-view'), track = view && view.firstElementChild, run = track && track.firstElementChild;
@@ -287,34 +358,75 @@ function ggAlertFit() {
   const flag = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? '0' : '1';
   if (bar.dataset.scroll !== flag) bar.dataset.scroll = flag;
   if (track.style.getPropertyValue('--gg-tick-s') !== secs) track.style.setProperty('--gg-tick-s', secs);   /* one copy's width at the fixed speed: a longer list takes longer, never runs faster */
+  /* a line stopped by reduced motion has no pass to end: headlines that were waiting for one go on now (last, so
+     that what this drew is not measured again above) */
+  if (flag === '0' && ggAlertLate) ggAlertTurn();
 }
-function ggPaintAlert(w) {
+function ggPaintAlert(w, turn) {
   const bar = document.getElementById('ggAlert');
   if (!bar) return;
-  const show = w.on && !w.stale && w.alerts.length > 0, say = show ? null : w.line;
+  /* a list of events, or, with the watch on and nothing listed, today's headlines alone; never headlines where the
+     watch has no list that counts (off, too old, or failed with nothing kept) and the line has to say that instead.
+     A request that failed while a list under two hours old is kept leaves that list standing, quiet or not, and the
+     news watch's own list says the last request failed. */
+  const events = w.on && !w.stale && w.alerts.length > 0, news = w.on && !w.stale ? ggHeadlines() : [];
+  const show = events || news.length > 0, say = show ? null : w.line;
+  const held = bar.contains(document.activeElement);   /* the keyboard is on the line: a button drawn anew takes the focus over, so it is not dropped */
   bar.hidden = !show && !say;
-  bar.dataset.level = show ? String(w.level) : '';
+  bar.dataset.level = events ? String(w.level) : show ? '0' : '';
   bar.dataset.state = show ? 'list' : say ? say.kind : '';
-  if (!show) { ggAlertSig = ''; delete bar.dataset.scroll; if (ggAlertWatch) ggAlertWatch.disconnect(); }
-  if (!show && !say) { bar.replaceChildren(); return; }
+  if (!show) { ggAlertSig = ggAlertEv = ''; ggAlertLate = false; delete bar.dataset.scroll; if (ggAlertWatch) ggAlertWatch.disconnect(); }
+  if (!show && !say) {   /* nothing to show: the line goes, and a keyboard that was on it moves to the news watch's own dial, not to the page */
+    bar.replaceChildren();
+    const dial = held ? document.querySelector('#gaugesPanel .gg-tile[data-k="news"] .gg-open') : null;
+    if (dial) dial.focus({ preventScroll: true });
+    return;
+  }
   const btn = el('button', 'gg-alert-btn');
   btn.type = 'button'; btn.dataset.open = 'news';
   btn.setAttribute('aria-haspopup', 'dialog');
   if (say) {   /* no list to show: the line says why (reading now, failed, too old) and never goes blank, which would read as "no threats" */
     btn.append(el('span', 'gg-w gg-w--zero', GG_NEWS.name), el('span', 'gg-alert-list gg-alert-list--say', say.text), ...(say.kind === 'wait' ? [] : [el('span', 'gg-alert-more', 'see why')]));
     bar.replaceChildren(btn);
+    if (held) btn.focus({ preventScroll: true });
     return;
   }
   /* the same events as on the line already: leave it running. A redraw of the panel must not send the ticker back to its start. */
-  const sig = JSON.stringify([w.level, w.threats, w.alerts.map(a => [a.whenWord, a.what, !!a.threat])]);
-  if (sig === ggAlertSig && bar.querySelector('.gg-alert-track')) { ggAlertFit(); return; }
-  ggAlertSig = sig;
+  const ev = JSON.stringify([w.level, w.threats, w.alerts.map(a => [a.whenWord, a.what, !!a.threat])]), sig = ev + JSON.stringify(news);
+  const old = bar.querySelector('.gg-alert-track');
+  if (sig === ggAlertSig && old) { ggAlertLate = false; ggAlertFit(); return; }   /* the line says just this: nothing is waiting */
+  /* Only the headlines changed, which the News panel's own refresh does many times a day. The line's text NEVER changes
+     in the middle of a pass: the newer headlines wait (`ggAlertLate`) until the pass comes round (`ggAlertTurn`, on the
+     track's `animationiteration`) and go on at the start of the next one, so what is being read, moving or held under a
+     pointer, stays as it is, the line is never sent back to its start for a headline, and the newest one is not put
+     on behind the reader's back. This holds for as long as the line is held still (a pointer on it, or the keyboard):
+     a reader's text is not changed under them. Headlines that leave for a topic search wait the same way, while a
+     line left with nothing to show goes at once. The ONE change that does not wait is the Pacific date turning
+     (`retickNewsDate` passes `turn`): a row of yesterday never stays under "Today's headlines". The button stays, and the keyboard's focus with it. A line that is not under way
+     (still holding at its start, or standing still under reduced motion) takes them at once. New EVENTS do not wait:
+     they start the line afresh, so a new danger is read first. */
+  if (ev === ggAlertEv && old && old.firstElementChild) {
+    const view = old.parentNode, under = view.getBoundingClientRect().left - old.firstElementChild.getBoundingClientRect().left > 0.5;   /* a pass is under way */
+    if (under && !turn) { ggAlertLate = true; return; }
+    ggAlertSig = sig; ggAlertLate = false;
+    old.replaceChildren(ggAlertRun(w.alerts, false, news), ggAlertRun(w.alerts, true, news));
+    ggAlertFit();
+    /* the new list is another width, so a pass takes another time: a line past its hold starts this pass at its start.
+       That is where it is when a pass has just ended; the date's turn, once a day, sends it there. */
+    const anim = typeof old.getAnimations === 'function' ? old.getAnimations()[0] : null, t = anim && anim.effect && anim.effect.getComputedTiming();
+    if (t && typeof anim.currentTime === 'number' && anim.currentTime > t.delay) anim.currentTime = t.delay;
+    if (ggAlertWatch) { ggAlertWatch.disconnect(); ggAlertWatch.observe(view); ggAlertWatch.observe(old.firstElementChild); }
+    return;
+  }
+  ggAlertSig = sig; ggAlertEv = ev; ggAlertLate = false;
   const view = el('span', 'gg-alert-view'), track = el('span', 'gg-alert-track');
-  btn.title = 'Open the list: each event with its headline and source';
-  track.append(ggAlertRun(w.alerts, false), ggAlertRun(w.alerts, true));
+  btn.title = events ? 'Open the list: each event with its headline and source' : 'No event is listed. Open the news watch for its sources';
+  track.append(ggAlertRun(w.alerts, false, news), ggAlertRun(w.alerts, true, news));
+  track.addEventListener('animationiteration', ggAlertTurn);
   view.appendChild(track);
-  btn.append(el('span', 'gg-w ' + (w.level === 2 ? 'gg-w--alarm' : 'gg-w--short'), w.level === 2 ? (w.threats === 1 ? 'Threat' : w.threats + ' threats') : 'Events ahead'), view);
+  btn.append(el('span', 'gg-w ' + (!events ? 'gg-w--zero' : w.level === 2 ? 'gg-w--alarm' : 'gg-w--short'), !events ? 'Headlines' : w.level === 2 ? (w.threats === 1 ? 'Threat' : w.threats + ' threats') : 'Events ahead'), view);
   bar.replaceChildren(btn);
+  if (held) btn.focus({ preventScroll: true });
   ggAlertFit();
   if (typeof ResizeObserver === 'function') {   /* the window's width, or the font arriving, changes whether it fits */
     /* on the next frame, never inside the observer's own delivery: what ggAlertFit sets can change a size it watches
@@ -417,6 +529,7 @@ function renderGauges() {
   };
   /* the event alarm leads the second row, right beside the big gauge it can hold */
   const watch = ggWatchModel();
+  ggWatchDrawn = ggWatchKey(watch);
   rows.replaceChildren(rowOf(groups.slice(0, 2), 'gg-row--1'), rowOf([[GG_EVENTS_GROUP, [ggEventTile(d), ggNewsTile(watch)]], ...groups.slice(2)], 'gg-row--2'));
   ggPaintAlert(watch);
 }
@@ -450,9 +563,7 @@ function ggTakeWatch(out) {
   }
   else ggWatchFail = !out ? 'error' : w && typeof w.state === 'string' ? w.state : 'old';   /* no `watch` in the answer: the function on the server predates it */
   if (!ggData) return;
-  renderGauges();
-  /* every dial was drawn again, so whichever list is open gets its way back to the new button; the news list also shows the new events */
-  if (ggOpen && (ggOpen !== 'news' || ggDetailFill('news'))) ggDetailRebind();
+  ggRedraw();   /* every dial was drawn again, so whichever list is open gets its way back to the new button; the news list also shows the new events */
 }
 /* Ask the server (live only, and only once the watch's switch is on). A hidden tab waits until it is looked at.
    Each answer sets the one timer for the next request, counted from the reading's own time (layersNewsNext). */
@@ -556,14 +667,17 @@ function ggDetailFill(k) {
    opened again where it stands (openModal's own re-open), with the focus left where it is. */
 function ggDetailRebind() {
   const back = document.getElementById('ggDetailBackdrop'), held = document.activeElement;
-  const btn = document.querySelector('#gaugesPanel [data-open="' + ggOpen + '"]');
+  /* back to where it was opened from: the dial's own button, or the news line's when the list was opened there and
+     the line still stands (the line's button comes first in the panel, so the dial's is asked for by its class) */
+  const line = document.querySelector('#ggAlert [data-open="' + ggOpen + '"]');   /* also the way back when the dial has no button left (a watch gone off, its line still saying why) */
+  const btn = (ggOpenLine && line) || document.querySelector('#gaugesPanel .gg-open[data-open="' + ggOpen + '"]') || line;
   if (!back || back.hidden || !btn) return;
   openModal(back, { initialFocus: back.contains(held) ? held : document.getElementById('ggDetailClose'), restoreFocusTo: btn, onDismiss: closeGaugeDetail });
 }
 function closeGaugeDetail() { ggOpen = null; closeModal(document.getElementById('ggDetailBackdrop')); }
 function openGaugeDetail(k, opener) {
   if (!ggDetailFill(k)) return;
-  ggOpen = k;
+  ggOpen = k; ggOpenLine = !!(opener && opener.closest && opener.closest('#ggAlert'));
   openModal(document.getElementById('ggDetailBackdrop'), { initialFocus: document.getElementById('ggDetailClose'), restoreFocusTo: opener, onDismiss: closeGaugeDetail });
 }
 /* One listener for the panel: the dial's own button, or a click anywhere on its tile or on the big gauge. */
