@@ -53,6 +53,37 @@ test('S5: demo mode shows DEMO lamps on every panel', async ({ page, renderWitne
     'every other lamp is a Demo lamp').toEqual([]);
 });
 
+// S94 — The browser tab's icon (owner, 2026-12-28: "Everyone has an icon. Why don't we have an icon for this tab?").
+// The tab itself is outside the page, so each icon the page names is loaded and painted at the size it is shown at:
+// 16px on a tab, 60px on a phone's home screen.
+test('S94: the page names a browser tab icon, and every icon it names loads and shows brass candles on black', async ({ page, renderWitness }) => {
+  renderWitness();
+  await page.goto('./?demo=1');
+  const icons = await page.evaluate(() => Promise.all([...document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')].map(async (l) => {
+    const img = new Image();
+    img.src = l.href;
+    const ok = await img.decode().then(() => true, () => false);
+    const c = document.createElement('canvas');
+    const px = c.width = c.height = l.rel === 'icon' ? 16 : 60;
+    const g = c.getContext('2d');
+    if (ok) g.drawImage(img, 0, 0, px, px);
+    const d = g.getImageData(0, 0, px, px).data;
+    let brass = 0, black = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 200) continue;
+      if (d[i] > 180 && d[i + 1] > 130 && d[i + 2] < 120) brass++;
+      else if (d[i] < 40 && d[i + 1] < 40 && d[i + 2] < 40) black++;
+    }
+    return { rel: l.rel, href: l.getAttribute('href'), ok, brass: brass / (px * px), black: black / (px * px) };
+  })));
+  expect(icons.map(i => i.rel).sort(), 'two tab icons (sharp and fallback) and the home-screen one').toEqual(['apple-touch-icon', 'icon', 'icon']);
+  for (const i of icons) {
+    expect(i.ok, `${i.href} loads as a picture`).toBe(true);
+    expect(i.brass, `${i.href} shows its candles`).toBeGreaterThan(0.12);
+    expect(i.black, `${i.href} sits on the charts' black`).toBeGreaterThan(0.4);
+  }
+});
+
 // S10 — Locked → login → render (needs backend + TEST_AUTH_CREDENTIAL).
 test('S10: valid PIN unlocks the desk (live only)', async ({ page, renderWitness }) => {
   renderWitness();

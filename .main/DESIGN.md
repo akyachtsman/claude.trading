@@ -28,6 +28,8 @@
 - `DESIGN-GAPS.md` — where each panel still breaks the house standard, one line per panel and group.
 - Reference page: `index.html` on demo data (`specs/multi-account-trading-dashboard/design.md`, "Daylight desk ledger").
 - The dark Stochastic charts panel has its own token scope on `.area-charts`.
+- The browser tab icon (`icons/`): three brass candles on the one black, never green or red (P&L only). `icon.svg` is the
+  master; a change to it re-renders `icon-32.png` and `apple-touch-icon.png` (full square: iOS rounds it) in the same PR.
 - One black (owner, 2026-12-28): every dark panel and its pop-ups (`.ly-scope`, `.gg-scope`, the Heatmap's mosaic) uses
   the charts' canvas `#020305`, raised surface `#0d141d` and border `#1e2c3b`. A change to one changes all;
   `tools/unit/layers.test.mjs` holds it.

@@ -7,7 +7,7 @@ Symbol → file table: `docs/architecture/README.md`. When behaviour changes, up
 ## Page shell
 | Part | Topic file |
 |---|---|
-| `index.html` — markup (one `<main>`), the IBM Plex link, 4 stylesheets (`tokens.css`, house `components.css`, `legacy.css`, `layout.css`) and the scripts in layer order (below); one `?v=` token | `page-and-config.md` |
+| `index.html` — markup (one `<main>`), the IBM Plex link, the tab icons (`icons/`), 4 stylesheets (`tokens.css`, house `components.css`, `legacy.css`, `layout.css`) and the scripts in layer order (below); one `?v=` token | `page-and-config.md` |
 | `scripts/config.js` — `DESK_ACCOUNTS`, `DESK_DB` (empty url ⇒ demo), the live switches `DESK_LAYERS_LIVE`, `DESK_OPTIONS_LIVE`, `DESK_SIM_LIVE` | `page-and-config.md` |
 | `scripts/data.js` — formatters, demo generator, trading-day calendar, mode, `deskFeed()`, lamps, stamps, `DESK_TZ`, `NYSE_HOLIDAYS` | `data-and-clocks.md` |
 | `scripts/core/` — helpers that know no panel: `dom.js` (`el`, `svgEl`, `sparkline`), `modal.js` (`openModal` / `closeModal`), `state.js` (`DESK`), `tables.js` (`makeSortable`), `stamps.js` (`applyStamp`) | `page-and-config.md` |
