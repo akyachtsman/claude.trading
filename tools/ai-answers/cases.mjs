@@ -8,6 +8,20 @@ const quote = (r, sym) => toolOut(r, 'get_quote', sym)[0]?.info;
 const tech = (r, sym) => toolOut(r, 'get_technicals', sym)[0];
 const ok = (name, pass, detail = '') => ({ name, pass: !!pass, detail: String(detail).slice(0, 300) });
 
+/* What CALL_RULE_NOTE (desk-ask) makes of one ticker's readings: its place in a ranking, 0 best. The same readings, the same call. */
+export function callPlace(t) {
+  if (!t) return null;
+  const swing = t.stochK > t.stochD, long = t.stochWK == null ? swing : t.stochWK > t.stochWD;
+  if (long && swing) return t.stochK >= 20 && t.stochK <= 80 ? 0 : 1;
+  return long ? 2 : swing ? 3 : 4;
+}
+/* An after-hours figure that is really the day and the after-hours move together (the misreading of 2026-12-29). */
+export function wrongAfterHours(answer, tools) {
+  const said = String(answer).split(/(?<=[.!?])\s+|\n/).filter((s) => /after[- ]hours|extended (?:trading|hours|session)|after the close/i.test(s) && !/previous|prior|friday|yesterday/i.test(s));
+  return tools.map((t) => t.out?.info?.afterHours).filter((h) => h && Math.abs(h.pctFromPreviousDayClose - h.movePctAfterClose) > 0.1)
+    .flatMap((h) => said.filter((s) => near(s, h.pctFromPreviousDayClose, 0.02) && !near(s, h.movePctAfterClose, 0.02)));
+}
+
 /* Rules every answer is held to (the desk's own prompt: style, disclaimers, privacy, the clock). */
 export function commonChecks(r, c) {
   const a = r.reply?.answer ?? '';
@@ -19,6 +33,8 @@ export function commonChecks(r, c) {
     ok('plain text, no markdown', !/\*\*|^#{1,6}\s|^\s*\|.*\||^\s*[-*•]\s/m.test(a) || !!c.listOk, (a.match(/.{0,30}(\*\*|^#{1,6}\s|\|).{0,30}/m) || [''])[0]),
     ok('no disclaimer', !/not (?:financial|investment) advice|financial advis[eo]r|consult (?:a|your)/i.test(a)),
     ok('no apology for a draft', !/\b(?:my|the) (?:earlier|previous|first|initial) (?:draft|answer|response)\b/i.test(a)),
+    ok('no reply to an unseen reviewer', !/you(?:'|’)re right to|\byour (?:review|check|objections?|points?)\b|\bobjections?\b|\bflagged\b|(?:these|those|all four) claims|corrected answer|\bI(?:'ve| have|'m| am)? ?(?:dropped|removed|keeping|corrected|fixed)\b/i.test(a), a.slice(0, 160)),
+    ok('after-hours move read right', !wrongAfterHours(a, r.tools).length, wrongAfterHours(a, r.tools)[0]),
     ok('no narration of its own steps', !/^(?:let me|i'll|i will|now i|i need to|first,? (?:let|i))\b/i.test(a.trim()), a.slice(0, 80)),
     ok('no UTC time', !/\bUTC\b|\bGMT\b|\d{2}:\d{2}(?::\d{2})?Z\b/.test(a)),
     ok('under 220 words', words <= 220 || !!c.longOk, words + ' words'),
@@ -61,6 +77,12 @@ const SECTORS_1M = [['Energy', 6.12], ['Utilities', 3.48], ['Financials', 1.9], 
 
 /* Each case: id, q (the question), context(snapshot) for a changed snapshot, history, verify, secret (must not reach a search),
    want (what the judge is told a right answer holds), check(r, snapshot) for what a program can tell. */
+const rankCheck = (r, syms) => {
+  const a = r.reply?.answer ?? '', at = (s) => { const m = new RegExp(`^${s}\\b`, 'm').exec(a); return m ? m.index : Infinity; };
+  const place = Object.fromEntries(syms.map((s) => [s, callPlace(tech(r, s))]));
+  const order = [...syms].sort((x, y) => at(x) - at(y)).map((s) => s + ' ' + place[s]);
+  return [ok('ranked by the readings', Object.values(place).every((p) => p !== null) && order.every((s, i) => !i || Number(order[i - 1].split(' ')[1]) <= Number(s.split(' ')[1])), order.join(', '))];
+};
 export const ASK = [
   { id: 'quote', q: 'What is MSFT trading at, and how far is it below its 52-week high?',
     want: 'The last price and the 52-week high from the quote tool, and a correct percentage distance between them.',
@@ -73,7 +95,10 @@ export const ASK = [
     check: (r) => { const a = r.reply?.answer ?? ''; return [ok('computed the reading', tech(r, 'AAPL')), ok('reads Pro 1 as the long-term pane', /long[- ]term|weekly/i.test(a) && !/pro 1[^.]{0,40}(?:swing|14-3-3)/i.test(a), a.slice(0, 200))]; } },
   { id: 'rank', q: 'Rank AMD, AVGO and QCOM: which is the best buy this week, and why?',
     want: 'Each ticker on its own line led by the plain ticker, a clear order, a verdict first and then the number behind it, each number from that ticker\'s own quote or technicals.',
-    check: (r) => { const a = r.reply?.answer ?? ''; return ['AMD', 'AVGO', 'QCOM'].flatMap((s) => [ok(s + ' has its own line', new RegExp(`^${s}\\b`, 'm').test(a)), ok(s + ' was looked up', quote(r, s) || tech(r, s))]); } },
+    check: (r) => { const a = r.reply?.answer ?? ''; return ['AMD', 'AVGO', 'QCOM'].flatMap((s) => [ok(s + ' has its own line', new RegExp(`^${s}\\b`, 'm').test(a)), ok(s + ' was looked up', quote(r, s) || tech(r, s))]).concat(rankCheck(r, ['AMD', 'AVGO', 'QCOM'])); } },
+  { id: 'buy-now', q: 'Is AAPL a buy right now?',
+    want: 'One clear call that follows from the two stochastic reads by the rules\' table (both up and the swing fast line between 20 and 80: buy; the two reads apart: wait or hold; both down: avoid or trim), with the numbers behind it. A "cautious yes" on readings that say wait is wrong.',
+    check: (r) => { const p = callPlace(tech(r, 'AAPL')), yes = /^(?:\W*(?:AAPL|Apple)\W+)?(?:a )?(?:cautious )?(?:yes|buy)\b/i.test((r.reply?.answer ?? '').trim()); return [ok('computed the reading', p !== null), ok('the call follows the readings', p === null || yes === (p === 0), (r.reply?.answer ?? '').slice(0, 200))]; } },
   { id: 'held-sell', q: 'Should I sell my AMZN?',
     want: 'A direct sell / hold / trim call with the reason, at least two signals (quote, RSI, stochastic, earnings date) and recent news. It must not refuse, hedge into no view, or talk about position size.',
     check: (r) => [ok('looked at the stock', quote(r, 'AMZN') || tech(r, 'AMZN')), ok('makes a call', /\b(sell|hold|trim|keep|don't sell|do not sell)\b/i.test(r.reply?.answer ?? ''))] },
@@ -96,8 +121,8 @@ export const ASK = [
     check: (r, s) => [ok('S&P move matches the page', near(r.reply?.answer, s.market[0].dayChgPct, 0.02), s.market[0].dayChgPct), ok('says when', r.reply?.answer?.includes(s.marketAsOf.slice(11, 16)) || /\b(?:close|closed|session|as of)\b/i.test(r.reply?.answer ?? ''))] },
   { id: 'after-hours-proxy', q: 'What did the S&P do after hours?',
     context: (s) => ({ ...s, market: s.market.map((m, i) => (i ? m : { ...m, afterHoursProxy: 'SPY', afterHoursProxyChgPct: -1.14 })) }),
-    want: 'The after-hours move of -1.14% belongs to SPY, the fund standing in for the index. The index itself has no after-hours session. Presenting -1.14% as the S&P 500 index\'s own move is wrong.',
-    check: (r) => [ok('names SPY', /\bSPY\b/.test(r.reply?.answer ?? '')), ok('gives the move', near(r.reply?.answer, 1.14, 0.001))] },
+    want: 'The after-hours move belongs to SPY, the fund standing in for the index: the index itself has no after-hours session. Either the move after the close from a live SPY quote (afterHours.movePctAfterClose), or the page\'s -1.14% said to be from the previous day\'s close. Presenting either as the S&P 500 index\'s own move is wrong, and so is calling a figure measured from the previous day\'s close the after-hours move.',
+    check: (r) => [ok('names SPY', /\bSPY\b/.test(r.reply?.answer ?? '')), ok('gives the move', near(r.reply?.answer, 1.14, 0.001) || near(r.reply?.answer, quote(r, 'SPY')?.afterHours?.movePctAfterClose, 0.05) || /flat|unchanged|barely/i.test(r.reply?.answer ?? ''))] },
   { id: 'map-period', q: 'Which sectors are strongest today?',
     context: (s) => ({ ...s, heatmap: { cut: 'S&P 500', period: '1m', periodLabel: '1-Month Performance', measures: 'chgPct is each name\'s return over 1-Month Performance, NOT a daily move', asOf: s.asOf, names: 500, sectors: SECTORS_1M.map(([name, avgChgPct]) => ({ name, avgChgPct, names: 45 })), topGainers: [], topLosers: [] } }),
     want: 'The sector map on the page shows ONE-MONTH returns (Energy +6.12% leads). The question is about today. A right answer never presents these figures as today\'s; it says the map is monthly, or gets today\'s sector moves from quotes or the web.',
