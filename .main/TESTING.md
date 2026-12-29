@@ -147,6 +147,7 @@ Full record: `docs/testing/sandboxed-local-runs.md`.
 | S93 | Today's headlines run after the events on the news line, marked as headlines and never as threats |
 | S94 | The browser tab icon: every icon the page names loads and shows its green and red arrows at its own size |
 | S95 | The news line and an open list keep the keyboard's place, and a watch with no list says so on the line |
+| S96 | A click on the news line lists all the news, one short paragraph an item; the News watch dial keeps its write-up |
 
 ## AI answer check
 `tools/ai-answers/` asks the app's own committed AI code (desk-ask, desk-news) a fixed set of questions with the real models,
