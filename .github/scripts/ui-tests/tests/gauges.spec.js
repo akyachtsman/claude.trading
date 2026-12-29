@@ -840,29 +840,56 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   const same = await page.evaluate(() => { const run = () => document.querySelector('#ggAlert .gg-alert-run').getBoundingClientRect().left, a = run(); renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); return [a, run()]; });
   expect(Math.abs(same[1] - same[0]), 'the same rows leave the ticker where it was: ' + same).toBeLessThan(1.5);
   expect(same[0], 'and it had left its start').toBeLessThan(x0 - 30);
-  /* NEW rows, the same events (the News panel's own refresh, many times a day): the line keeps its button, the
-     keyboard's focus and its place; it is never sent back to its start for a headline */
+  /* NEW rows, the same events (the News panel's own refresh, many times a day). The line's text never changes in the
+     middle of a pass: the newer headlines wait until the pass comes round and go on at the start of the next one. So
+     what is being read stays as it is, the line is never sent back to its start for a headline, and the button and
+     the keyboard's focus stay. */
   const kept = await page.evaluate(() => { const bar = document.getElementById('ggAlert'), btn = bar.querySelector('.gg-alert-btn'), run = () => bar.querySelector('.gg-alert-run').getBoundingClientRect().left;
-    /* six long headlines, wider than the line, so that a new row changes the list's width and with it the loop's length */
-    DESK.data.news = buildDemoData().news; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
-    const w0 = bar.querySelector('.gg-alert-run').getBoundingClientRect().width;
-    /* on a LATER pass of the loop, where a longer list would otherwise land the line somewhere else: the clock is moved
-       to one pass and four tenths before the row arrives */
+    const hls = () => [...bar.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-hl')].map(h => h.textContent);
+    DESK.data.news = buildDemoData().news; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });   /* a pass is under way, so these six wait too */
+    const waited = [hls().length, ggAlertLate];
+    /* a later pass, four tenths in: the clock is moved there, and the row arrives */
     const anim = bar.querySelector('.gg-alert-track').getAnimations()[0], tm = anim.effect.getComputedTiming(); anim.currentTime = tm.delay + 1.4 * tm.duration;
-    btn.focus(); const a = run();
-    /* the headline being read: the first one still on the line. It must stay where it is, though a newer one goes in ahead of it */
-    const edge = bar.querySelector('.gg-alert-view').getBoundingClientRect().left, hls = () => [...bar.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-hl')];
-    const read = hls().find(h => h.getBoundingClientRect().right > edge + 1), readText = read.textContent, readAt = read.getBoundingClientRect().left, readNth = hls().indexOf(read);
+    btn.focus(); btn.dataset.mark = 'kept'; const before = hls(), a = run();
     DESK.data.news = [{ t: '09:30', src: 'Demo wire', h: 'A second demo headline, newly arrived' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
-    const now = hls().find(h => h.textContent === readText);
-    const out = { sameBtn: bar.querySelector('.gg-alert-btn') === btn, focus: document.activeElement === btn, a, b: run(), readNth, readMoved: now ? Math.abs(now.getBoundingClientRect().left - readAt) : null, first: bar.querySelector('.gg-alert-hl').textContent, copies: [...bar.querySelectorAll('.gg-alert-run')].map(r => r.querySelectorAll('.gg-alert-hl').length),
-      wider: Math.abs(bar.querySelector('.gg-alert-run').getBoundingClientRect().width - w0) > 20 && w0 > bar.querySelector('.gg-alert-view').clientWidth + 20 };
-    btn.blur(); return out; });
-  expect([kept.sameBtn, kept.focus, kept.first, kept.copies], 'a new headline: the same button, still focused, the new row on both copies').toEqual([true, true, 'Demo wire A second demo headline, newly arrived', [6, 6]]);
-  expect(kept.wider, 'the list was wider than the line and changed its width, so the loop\'s length changed').toBe(true);
-  expect([kept.readNth > 0 && kept.readNth < 5, kept.readMoved != null && kept.readMoved < 1.5], 'the headline being read (an older one, still listed) stays where it was: ' + [kept.readNth, kept.readMoved]).toEqual([true, true]);
-  expect(kept.a - kept.b, 'so the list itself slid left by the new headline\'s width: ' + [kept.a, kept.b]).toBeGreaterThan(40);
-  expect(kept.a, 'well past its start').toBeLessThan(x0 - 100);
+    const out = { waited, sameBtn: bar.querySelector('.gg-alert-btn') === btn, focus: document.activeElement === btn, a, b: run(), same: JSON.stringify(hls()) === JSON.stringify(before), late: ggAlertLate, n: before.length,
+      secs: parseFloat(getComputedStyle(bar.querySelector('.gg-alert-track')).animationDuration) };
+    /* the pass comes round (the clock is moved to a hair before its end; the browser itself says when it has turned).
+       The keyboard leaves the line first: a line under the keyboard holds still, so its pass would not end. */
+    btn.blur(); anim.currentTime = tm.delay + 2 * tm.duration - 60;
+    return out; });
+  expect(kept.waited, 'rows that arrive during a pass wait: the two rows stay on the line').toEqual([2, true]);
+  expect([kept.sameBtn, kept.focus, kept.same, kept.late, kept.n], 'a new headline in the middle of a pass: the same button, still focused, the same text on the line, the new row waiting').toEqual([true, true, true, true, 2]);
+  expect(Math.abs(kept.a - kept.b), 'and the line is where it was: ' + [kept.a, kept.b]).toBeLessThan(1.5);
+  expect(kept.a, 'well past its start').toBeLessThan(x0 - 30);
+  await expect.poll(() => alertBar.evaluate(b => b.querySelector('.gg-alert-hl').textContent), { timeout: 5000, message: 'the pass ends, and the newest headline leads the next one' }).toBe('Demo wire A second demo headline, newly arrived');
+  const turnedOn = await alertBar.evaluate((b, start) => { const btn = b.querySelector('.gg-alert-btn'), track = b.querySelector('.gg-alert-track'), cs = getComputedStyle(track);
+    const out = { sameBtn: btn.dataset.mark === 'kept', copies: [...b.querySelectorAll('.gg-alert-run')].map(r => r.querySelectorAll('.gg-alert-hl').length), late: ggAlertLate, state: cs.animationPlayState,
+      fromStart: b.querySelector('.gg-alert-view').getBoundingClientRect().left - b.querySelector('.gg-alert-run').getBoundingClientRect().left,
+      secs: parseFloat(cs.animationDuration), runW: b.querySelector('.gg-alert-run').getBoundingClientRect().width, viewW: b.querySelector('.gg-alert-view').clientWidth };
+    return out; });
+  expect([turnedOn.sameBtn, turnedOn.copies, turnedOn.late, turnedOn.state], 'at the turn: the same button, both copies carry the six, nothing is left waiting, and it runs on').toEqual([true, [6, 6], false, 'running']);
+  expect(turnedOn.fromStart, 'the new pass starts at its start, with no jump: ' + turnedOn.fromStart.toFixed(1) + 'px in').toBeLessThan(120);
+  expect(turnedOn.fromStart).toBeGreaterThanOrEqual(-0.5);
+  expect(turnedOn.runW, 'six long headlines are wider than the line, so the pass takes longer than the two rows did').toBeGreaterThan(turnedOn.viewW + 20);
+  expect([turnedOn.secs > kept.secs + 0.3, Math.abs(turnedOn.runW / turnedOn.secs - 40) < 1], 'and the speed is the same 40 px a second: ' + [kept.secs, turnedOn.secs, turnedOn.runW]).toEqual([true, true]);
+  /* a line still holding at its start takes newer headlines at once, and keeps its two-second hold: the newest row is
+     never put on behind the reader. So does a line that stands still under reduced motion. */
+  const atStart = await page.evaluate(() => { const bar = document.getElementById('ggAlert'), first = () => bar.querySelector('.gg-alert-hl').textContent;
+    ggWatchGood = layersDemoWatch(Date.now()); renderGauges();   /* events where there were none: a new line, holding at its start */
+    const btn = bar.querySelector('.gg-alert-btn'), anim = bar.querySelector('.gg-alert-track').getAnimations()[0], tm = anim.effect.getComputedTiming(), t0 = anim.currentTime;
+    DESK.data.news = [{ t: '09:40', src: 'Demo wire', h: 'Arrived during the hold' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
+    return { first: first(), late: ggAlertLate, sameBtn: bar.querySelector('.gg-alert-btn') === btn, hold: tm.delay, t0, t1: bar.querySelector('.gg-alert-track').getAnimations()[0].currentTime,
+      x: bar.querySelector('.gg-alert-view').getBoundingClientRect().left - bar.querySelector('.gg-alert-run').getBoundingClientRect().left }; });
+  expect([atStart.first, atStart.late, atStart.sameBtn], 'during the hold: on the line at once, nothing waiting, the same button').toEqual(['Demo wire Arrived during the hold', false, true]);
+  expect([atStart.hold, atStart.t0 < 500, atStart.t1 < 500, Math.abs(atStart.x) < 0.6], 'and the two-second hold is kept, the line still at its start: ' + [atStart.t0, atStart.t1, atStart.x]).toEqual([2000, true, true, true]);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(() => alertBar.evaluate(b => b.dataset.scroll), { message: 'reduced motion: the line stands still' }).toBe('0');
+  const stillLine = await page.evaluate(() => { DESK.data.news = [{ t: '09:50', src: 'Demo wire', h: 'Arrived on a still line' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
+    return [document.querySelector('#ggAlert .gg-alert-hl').textContent, ggAlertLate]; });
+  expect(stillLine, 'a still line takes it at once').toEqual(['Demo wire Arrived on a still line', false]);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect.poll(() => alertBar.evaluate(b => b.dataset.scroll)).toBe('1');
   /* new EVENTS start it afresh, so a new danger is read first; the keyboard's focus moves to the new button */
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); renderGauges(); });
   const s0 = (await lineOf()).x;
@@ -882,7 +909,7 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   expect(turned, 'a row of an earlier day leaves the line as the date turns').toEqual([1, 1, 0]);
   /* Escape returns the focus to where the list was opened from. From the DIAL, with a headline landing meanwhile: the
      dial, not the line. From the LINE, with a headline landing: the line. */
-  for (const [from, sel] of [['dial', '.gg-tile[data-k="news"] .gg-open'], ['line', '#ggAlert .gg-alert-btn']]) {
+  for (const [from, sel] of [['dial', '.gg-tile[data-k="news"] .gg-open'], ['line', '#ggAlert .gg-alert-btn'], ['VIX dial', '.gg-tile[data-k="vix"] .gg-open']]) {
     await page.locator('#gaugesPanel ' + sel.replace('#ggAlert ', '')).first().click();
     await expect(page.locator('#ggDetailBackdrop')).toBeVisible();
     await page.evaluate(() => { DESK.data.news = [{ t: '09:45', src: 'Demo wire', h: 'Landed while the list was open ' + DESK.data.news.length + Math.random() }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); });
@@ -908,10 +935,34 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
     DESK.data.newsTopic = 'tariffs'; const topic = ggHeadlines().length; DESK.data.newsTopic = '';
     DESK.data.news = keep[0]; DESK.mode = keep[1]; return { liveOut, demoOut, cap, topic }; });
   expect(live, 'today only; no date counts in the demo alone; six at most; none while a topic search is in force').toEqual({ liveOut: ['now'], demoOut: ['now', 'no date'], cap: 6, topic: 0 });
-  /* a watch that failed, is too old or is off says so on the line, and no headline runs under it */
+  /* a headline landing draws every dial again (below: the dial and the line must agree): a dial under the keyboard keeps the focus */
+  expect(await page.evaluate(() => { const b = document.querySelector('#gaugesPanel .gg-tile[data-k="vix"] .gg-open'); b.focus();
+    DESK.data.news = [{ t: '09:55', src: 'Demo wire', h: 'Landed with a dial under the keyboard' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
+    const a = document.activeElement, out = [b.isConnected, a.isConnected, a.dataset.open, !!a.closest('.gg-tile[data-k="vix"]')]; a.blur(); return out; }), 'the VIX dial was drawn anew and its new button has the focus').toEqual([false, true, 'vix', true]);
+  /* a watch with no list that counts (failed with nothing kept, too old, off) says so on the line, and no headline runs under it */
   await page.evaluate(() => { DESK.data.news = buildDemoData().news; ggWatchGood = null; ggWatchFail = 'error'; renderGauges(); });
   const failed = await lineOf();
-  expect([failed.hidden, failed.state, failed.hl.length, failed.order], 'a failed watch: its own words, no headlines').toEqual([false, 'none', 0, '']);
+  expect([failed.hidden, failed.state, failed.hl.length, failed.order], 'a failed watch with nothing kept: its own words, no headlines').toEqual([false, 'none', 0, '']);
+  /* a request that failed while a quiet list under two hours old is kept: that list stands, as a list with events
+     does, so the headlines run; the news watch's own list, one click away, says the last request failed */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.alerts = []; ggWatchFail = 'error'; renderGauges(); });
+  const keptQuiet = await lineOf();
+  expect([keptQuiet.hidden, keptQuiet.state, keptQuiet.level, keptQuiet.chip, keptQuiet.hl.length], 'a kept quiet list with a failed request: the headlines run').toEqual([false, 'list', '0', 'Headlines', 6]);
+  await alertBar.locator('.gg-alert-btn').click();
+  await expect(page.locator('#ggDetailBody'), 'and the list it opens says the last request failed').toContainText('The last reading of the news failed. The list below is the last one read, at ');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#ggDetailBackdrop')).toBeHidden();
+  /* the dial and the line never disagree: a reading that passes its two hours between two replies of the watch turns
+     BOTH at the next headline or date tick, not the line alone */
+  const agree = await page.evaluate(() => { const tile = () => document.querySelector('#gaugesPanel .gg-tile[data-k="news"]').dataset.state, line = () => document.getElementById('ggAlert').dataset.state;
+    ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; renderGauges(); const a = [tile(), line()];
+    ggWatchGood.at = new Date(Date.now() - 3 * 3600000).toISOString();   /* time passes: nothing is drawn yet */
+    const b = [tile(), line()];
+    renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); const c = [tile(), line()];
+    ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.at = new Date(Date.now() - 3 * 3600000).toISOString(); ggWatchGood = layersDemoWatch(Date.now()); renderGauges();
+    ggWatchGood.at = new Date(Date.now() - 3 * 3600000).toISOString(); lastPtDate = 'another day'; retickNewsDate(); const d = [tile(), line()];
+    return [a, b, c, d]; });
+  expect(agree, 'fresh; then too old on the dial and the line together, at a headline and at the date tick').toEqual([['ok', 'list'], ['ok', 'list'], ['stale', 'none'], ['stale', 'none']]);
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now() - 3 * 3600000); ggWatchFail = null; renderGauges(); });
   const old = await lineOf();
   expect([old.state, old.hl.length], 'a list too old to count: its own words, no headlines').toEqual(['none', 0]);

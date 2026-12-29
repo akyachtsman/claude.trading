@@ -266,6 +266,7 @@ function ggNewsTile(w) {
 const GG_TICK_PX_S = 40;        /* pixels a second: a headline takes about ten seconds to pass a point (code.TRADE's, not ruled) */
 const GG_TICK_NEWS = 6;         /* today's headlines that follow the events on the line (code.TRADE's, not ruled) */
 let ggAlertSig = '', ggAlertEv = '', ggAlertWatch = null;
+let ggAlertLate = false;   /* newer headlines are waiting for the pass now on the line to end */
 /* Today's headlines for the line (the owner, 2026-12-28: "I'm not seeing the top news for today scrolling, which you
    should"; read by the coordinator as today's headlines running after the threats). They are the News panel's own
    rows, newest first as it lists them, dated today on the Pacific calendar, six at most (so the events come round
@@ -302,12 +303,26 @@ function ggAlertRun(alerts, copy, news) {
   }
   return run;
 }
-/* The News panel has new rows, or the Pacific date turned: the line takes today's headlines from them (a list that did
-   not change stays running). The line's button may be a new one after this, so an open news list gets its way back. */
+/* The News panel has new rows, or the Pacific date turned: the line takes today's headlines from them. The whole panel
+   is drawn again, as after a reply of the news watch, so the line and the News watch dial never disagree (a reading can
+   pass its two hours between two replies), and whichever list is open gets its way back to its new button. */
 function ggNewsLanded() {
   if (!ggData || !document.getElementById('ggAlert')) return;
-  ggPaintAlert(ggWatchModel());
-  if (ggOpen === 'news' && ggOpenLine) ggDetailRebind();   /* opened from the dial: its button is untouched by this */
+  ggRedraw();
+}
+function ggRedraw() {
+  /* a dial's button under the keyboard is drawn anew with every dial: the focus goes to its successor, not to the page */
+  const held = document.activeElement, key = held && held.classList && held.classList.contains('gg-open') && held.closest('#gaugesPanel') ? held.dataset.open : null;
+  renderGauges();
+  const next = key && !held.isConnected ? document.querySelector('#gaugesPanel .gg-open[data-open="' + key + '"]') : null;
+  if (next) next.focus({ preventScroll: true });
+  if (ggOpen && (ggOpen !== 'news' || ggDetailFill('news'))) ggDetailRebind();
+}
+/* The pass on the line has come round: headlines that arrived during it go on now, at the start of the next pass. */
+function ggAlertTurn() {
+  if (!ggAlertLate) return;
+  ggAlertLate = false;
+  if (ggData) ggPaintAlert(ggWatchModel(), true);
 }
 function ggAlertFit() {
   const bar = document.getElementById('ggAlert'), view = bar && bar.querySelector('.gg-alert-view'), track = view && view.firstElementChild, run = track && track.firstElementChild;
@@ -323,18 +338,20 @@ function ggAlertFit() {
   if (bar.dataset.scroll !== flag) bar.dataset.scroll = flag;
   if (track.style.getPropertyValue('--gg-tick-s') !== secs) track.style.setProperty('--gg-tick-s', secs);   /* one copy's width at the fixed speed: a longer list takes longer, never runs faster */
 }
-function ggPaintAlert(w) {
+function ggPaintAlert(w, turn) {
   const bar = document.getElementById('ggAlert');
   if (!bar) return;
-  /* a list of events, or, with the watch on and nothing listed, today's headlines alone; never headlines under a
-     watch that is off, failed or too old, where the line has to say that instead */
+  /* a list of events, or, with the watch on and nothing listed, today's headlines alone; never headlines where the
+     watch has no list that counts (off, too old, or failed with nothing kept) and the line has to say that instead.
+     A request that failed while a list under two hours old is kept leaves that list standing, quiet or not, and the
+     news watch's own list says the last request failed. */
   const events = w.on && !w.stale && w.alerts.length > 0, news = w.on && !w.stale ? ggHeadlines() : [];
   const show = events || news.length > 0, say = show ? null : w.line;
   const held = bar.contains(document.activeElement);   /* the keyboard is on the line: a button drawn anew takes the focus over, so it is not dropped */
   bar.hidden = !show && !say;
   bar.dataset.level = events ? String(w.level) : show ? '0' : '';
   bar.dataset.state = show ? 'list' : say ? say.kind : '';
-  if (!show) { ggAlertSig = ggAlertEv = ''; delete bar.dataset.scroll; if (ggAlertWatch) ggAlertWatch.disconnect(); }
+  if (!show) { ggAlertSig = ggAlertEv = ''; ggAlertLate = false; delete bar.dataset.scroll; if (ggAlertWatch) ggAlertWatch.disconnect(); }
   if (!show && !say) { bar.replaceChildren(); return; }
   const btn = el('button', 'gg-alert-btn');
   btn.type = 'button'; btn.dataset.open = 'news';
@@ -349,30 +366,30 @@ function ggPaintAlert(w) {
   const ev = JSON.stringify([w.level, w.threats, w.alerts.map(a => [a.whenWord, a.what, !!a.threat])]), sig = ev + JSON.stringify(news);
   const old = bar.querySelector('.gg-alert-track');
   if (sig === ggAlertSig && old) { ggAlertFit(); return; }
-  /* Only the headlines changed, which the News panel's own refresh does many times a day: the line keeps its button
-     (and the keyboard's focus with it) and its place. The two copies are swapped inside the moving track, and the
-     animation's clock is set so that the item being read stays where it was: the first item still on the line keeps
-     its spot, though a newer headline was put in ahead of it; if that item left the list, as many pixels have passed
-     as before. A rebuild here would send the ticker back to its start at every refresh and the later items would
-     seldom come round. New EVENTS still start it afresh, so a new danger is read first. */
+  /* Only the headlines changed, which the News panel's own refresh does many times a day. The line's text NEVER changes
+     in the middle of a pass: the newer headlines wait (`ggAlertLate`) until the pass comes round (`ggAlertTurn`, on the
+     track's `animationiteration`) and go on at the start of the next one, so what is being read, moving or held under a
+     pointer, stays as it is, the line is never sent back to its start for a headline, and the newest one is not put
+     on behind the reader's back. The button stays, and the keyboard's focus with it. A line that is not under way
+     (still holding at its start, or standing still under reduced motion) takes them at once. New EVENTS do not wait:
+     they start the line afresh, so a new danger is read first. */
   if (ev === ggAlertEv && old && old.firstElementChild) {
-    const edge = old.parentNode.getBoundingClientRect().left, passed = edge - old.firstElementChild.getBoundingClientRect().left;
-    const seen = [...old.firstElementChild.children].find(c => !c.classList.contains('gg-alert-sep') && c.getBoundingClientRect().right > edge + 1);
-    const mark = seen ? { text: seen.textContent, at: seen.getBoundingClientRect().left - edge } : null;
-    ggAlertSig = sig;
+    const view = old.parentNode, under = bar.dataset.scroll === '1' && view.getBoundingClientRect().left - old.firstElementChild.getBoundingClientRect().left > 0.5;
+    if (under && !turn) { ggAlertLate = true; return; }
+    ggAlertSig = sig; ggAlertLate = false;
     old.replaceChildren(ggAlertRun(w.alerts, false, news), ggAlertRun(w.alerts, true, news));
     ggAlertFit();
-    const run = old.firstElementChild, anim = typeof old.getAnimations === 'function' ? old.getAnimations()[0] : null, t = anim && anim.effect && anim.effect.getComputedTiming(), runW = run.getBoundingClientRect().width;
-    const same = mark && [...run.children].find(c => !c.classList.contains('gg-alert-sep') && c.textContent === mark.text);
-    const want = same ? Math.max(0, same.getBoundingClientRect().left - run.getBoundingClientRect().left - mark.at) : Math.max(0, passed);
-    if (t && runW > 0 && typeof t.duration === 'number' && (want > 0 || passed > 0)) anim.currentTime = t.delay + (want % runW) / runW * t.duration;   /* not while it still holds at its start */
-    if (ggAlertWatch) { ggAlertWatch.disconnect(); ggAlertWatch.observe(old.parentNode); ggAlertWatch.observe(old.firstElementChild); }
+    /* the new list is another width, so a pass takes another time: a line past its hold starts this pass at its start, where it is */
+    const anim = typeof old.getAnimations === 'function' ? old.getAnimations()[0] : null, t = anim && anim.effect && anim.effect.getComputedTiming();
+    if (t && typeof anim.currentTime === 'number' && anim.currentTime > t.delay) anim.currentTime = t.delay;
+    if (ggAlertWatch) { ggAlertWatch.disconnect(); ggAlertWatch.observe(view); ggAlertWatch.observe(old.firstElementChild); }
     return;
   }
-  ggAlertSig = sig; ggAlertEv = ev;
+  ggAlertSig = sig; ggAlertEv = ev; ggAlertLate = false;
   const view = el('span', 'gg-alert-view'), track = el('span', 'gg-alert-track');
   btn.title = events ? 'Open the list: each event with its headline and source' : 'No event is listed. Open the news watch for its sources';
   track.append(ggAlertRun(w.alerts, false, news), ggAlertRun(w.alerts, true, news));
+  track.addEventListener('animationiteration', ggAlertTurn);
   view.appendChild(track);
   btn.append(el('span', 'gg-w ' + (!events ? 'gg-w--zero' : w.level === 2 ? 'gg-w--alarm' : 'gg-w--short'), !events ? 'Headlines' : w.level === 2 ? (w.threats === 1 ? 'Threat' : w.threats + ' threats') : 'Events ahead'), view);
   bar.replaceChildren(btn);
@@ -512,9 +529,7 @@ function ggTakeWatch(out) {
   }
   else ggWatchFail = !out ? 'error' : w && typeof w.state === 'string' ? w.state : 'old';   /* no `watch` in the answer: the function on the server predates it */
   if (!ggData) return;
-  renderGauges();
-  /* every dial was drawn again, so whichever list is open gets its way back to the new button; the news list also shows the new events */
-  if (ggOpen && (ggOpen !== 'news' || ggDetailFill('news'))) ggDetailRebind();
+  ggRedraw();   /* every dial was drawn again, so whichever list is open gets its way back to the new button; the news list also shows the new events */
 }
 /* Ask the server (live only, and only once the watch's switch is on). A hidden tab waits until it is looked at.
    Each answer sets the one timer for the next request, counted from the reading's own time (layersNewsNext). */
