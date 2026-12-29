@@ -1,5 +1,5 @@
 /* Unit tests for the gauges (scripts/layers.js: LAYERS_GAUGES, LAYERS_GAUGES_RECORD, layersGaugeNeedle,
-   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v39).
+   layersGaugeZone, layersGaugeReadings, layersGauges; owner ruling U, rules v40).
    Run: `node --test tools/unit/`.
 
    The rules are specs/layers-heat-map/LAYERS_HEAT_MAP.md, section 4, "The gauges"; every expected number here is
@@ -25,7 +25,7 @@ const inputOf = ({ vix, fg, was = 100, now = 100, fgAt = '2026-12-24', cyc = 0 }
 
 test('the gauge tables: nine gauges in three groups, every scale from one end to the other through 0, buy shares of 100, frozen', () => {
   const d = load(), G = d.LAYERS_GAUGES;
-  assert.equal(d.LAYERS_RULES.version, 'v39');
+  assert.equal(d.LAYERS_RULES.version, 'v40');
   assert.equal(G.status, 'proposed', 'the weights are a proposal until the owner rules on them');
   assert.ok(Object.isFrozen(G) && Object.isFrozen(G.list) && Object.isFrozen(G.buy) && Object.isFrozen(G.zones));
   assert.deepEqual(J_(G.list.map(x => x.k)), ['vix', 'breadth', 'fearGreed', 'stoch', 'spx200', 'cross', 'year', 'junk', 'cyclicals']);
@@ -641,6 +641,50 @@ test('a mark on the large dial drops its idle zeros and nothing else', () => {
   const m = load().layersGaugeMark;
   assert.deepEqual(['10.0', '18.0', '−10.00%', '+2.50%', '+0.00%', '0.00%', '−40.0', '0.0', '95%', '100', '+7.25%', '1.20', '−0.50%'].map(m),
     ['10', '18', '−10%', '+2.5%', '0%', '0%', '−40', '0', '95%', '100', '+7.25%', '1.2', '−0.5%']);
+});
+
+/* v40 (the owner, 2026-12-28, on the large Fear & Greed dial: "Put some more info on the gauge itself. Tell me what
+   these numbers mean." and "You could just use one word, say greed on one side, and then say fear on the other side.
+   And then the highest number, just say max next to that number."): every large dial carries one word for each side,
+   says max at its highest number and min at its lowest, and has one sentence on what its numbers are. */
+test('every large dial says what its numbers mean: one word a side, max at its highest number, min at its lowest, and one sentence', () => {
+  const d = load(), G = d.LAYERS_GAUGES, input = inputOf({ vix: 30, fg: 20, was: 100, now: 90 });
+  const keys = ['big', ...G.list.map(g => g.k), 'events', 'news'];
+  assert.deepEqual(Object.keys(d.LAYERS_GAUGE_SAY).sort(), keys.slice().sort(), 'one entry per dial, none left over');
+  const PLAIN = /\bspells?\b|\bsessions?\b|[Nn]eedle past|any day|\bhalves\b|rose \d+%|since 2010|\d{4} to \d{4}/;
+  for (const k of keys) {
+    const dl = (k === 'news' ? d.layersNewsDetail(d.layersNewsWatch(null, null, NOW)) : d.layersGaugeDetail(k, input, 30)).dial, say = dl.say;
+    assert.deepEqual(J_(say), J_(d.layersGaugeSay(k)), k);
+    assert.ok(typeof say.note === 'string' && say.note.length >= 40 && say.note.length <= 200 && /\.$/.test(say.note), k + ': ' + say.note);
+    assert.doesNotMatch(say.note + ' ' + say.words.map(w => w[1]).join(' '), PLAIN, k);
+    /* ONE word a side: a single word each, short enough for the top of the dial, left before right */
+    assert.ok(say.words.length <= 2 && say.words.every(w => /^[A-Z][a-z]+$/.test(w[1]) && w[1].length <= 10), k + ': ' + say.words.map(w => w[1]));
+    assert.deepEqual(J_(say.words.map(w => w[0])), [-50, 50].slice(0, say.words.length), k);
+    /* max stands beside the HIGHEST number, one end of the scale, so only a dial that prints numbers says it (the
+       needle position of that number), and its note says what max is */
+    const nums = k === 'big' || k === 'news' ? null : (k === 'events' ? G.events.scale : G.list.find(x => x.k === k).scale);
+    assert.equal(say.max, nums ? nums.find(p => p[0] === Math.max(...nums.map(q => q[0])))[1] : null, k);
+    assert.ok(say.max === null || Math.abs(say.max) === 100, k + ': the highest number is an end of the scale');
+    /* min stands beside the LOWEST number where that is the other end of the scale (the event alarm's lowest stands
+       in the middle: no min there) */
+    const low = nums ? nums.find(p => p[0] === Math.min(...nums.map(q => q[0])))[1] : null;
+    assert.equal(say.min, low != null && Math.abs(low) === 100 ? low : null, k);
+    assert.ok(say.min === null || say.min === -say.max, k + ': min stands at the end opposite max');
+    assert.equal(/Max marks the highest number on the dial and min the lowest: the needle stops at each\.$/.test(say.note), say.min !== null, k);
+    assert.equal(/Max marks the highest number on the dial: the needle stops there\.$/.test(say.note), say.max !== null && say.min === null, k);
+  }
+  const words = k => d.layersGaugeSay(k).words.map(w => w[1]);
+  assert.deepEqual(J_(words('fearGreed')), ['Greed', 'Fear'], 'the owner\'s own two words, greed on the short side');
+  assert.deepEqual(J_([words('vix'), words('breadth'), words('stoch'), words('spx200'), words('cross'), words('year'), words('junk'), words('cyclicals')]),
+    [['Calm', 'Fear'], ['Strong', 'Weak'], ['Overbought', 'Oversold'], ['Below', 'Above'], ['Below', 'Above'], ['Loss', 'Gain'], ['Leading', 'Lagging'], ['Outflow', 'Inflow']]);
+  /* every small gauge names both sides; the event alarm never leans buy and names only its left; the news dial's
+     positions are words already; the big gauge names its two ends */
+  for (const g of G.list) assert.equal(words(g.k).length, 2, g.k);
+  assert.deepEqual(J_([words('events'), words('news'), words('big')]), [['Alarm'], [], ['Short', 'Buy']]);
+  /* where the highest number stands: Fear & Greed's 95 and the Stochastic's 100 at the left end, the VIX's 40 at the right */
+  assert.deepEqual(['fearGreed', 'stoch', 'breadth', 'junk', 'events', 'vix', 'spx200', 'cross', 'year', 'cyclicals'].map(k => d.layersGaugeSay(k).max), [-100, -100, -100, -100, -100, 100, 100, 100, 100, 100]);
+  assert.deepEqual(['fearGreed', 'stoch', 'breadth', 'junk', 'events', 'vix', 'spx200', 'cross', 'year', 'cyclicals', 'big', 'news'].map(k => d.layersGaugeSay(k).min), [100, 100, 100, 100, null, -100, -100, -100, -100, -100, null, null]);
+  assert.deepEqual(J_(d.layersGaugeSay('nothing')), { words: [], max: null, min: null, note: null });
 });
 
 test('every list carries its gauge for a large drawing: the needle, the scale\'s own values, the reading, the label', () => {

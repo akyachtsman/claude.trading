@@ -1779,9 +1779,21 @@
 /* a gauge's detail: numbered lines, what on the left and the figure on the right */
 .modal-panel.gg-detail { max-width: 760px; }
 /* the clicked gauge, drawn large, on the gauges' own dark face whatever the dialog's theme */
-.gg-dfig { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3) var(--space-5); padding: var(--space-3) var(--space-4); border: 1px solid var(--gg-line); border-radius: var(--radius-lg, 10px);
+.gg-dfig { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3) var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid var(--gg-line); border-radius: var(--radius-lg, 10px);
   background: var(--gg-surface); color: var(--gg-ink); }
-.gg-dfig .gg-fan { flex: 0 1 400px; width: 400px; min-width: 0; margin: 0; }
+.gg-dfig-dial { flex: 0 1 400px; min-width: 0; display: grid; justify-items: center; gap: 4px; }
+.gg-dfig .gg-fan { width: 400px; min-width: 0; margin: 0; }
+.gg-dfig-note { margin: 0; max-width: 400px; text-align: center; font: 400 var(--font-xs)/1.4 var(--font-sans); color: var(--gg-ink-2); }   /* what the dial's numbers are */
+/* a large dial's two words, round the top: each side's own light shade, the side the needle leans to in its full one;
+   and "max" beside the dial's highest number, "min" beside its lowest */
+.gg-say { font-family: var(--font-sans); font-weight: 600; letter-spacing: .14em; text-anchor: middle; }
+.gg-say--short { fill: var(--gg-r1); }
+.gg-say--buy { fill: var(--gg-g1); }
+.gg-say--short.is-on { font-weight: 700; fill: var(--gg-r2); }
+.gg-say--buy.is-on { font-weight: 700; fill: var(--gg-g2); }
+.gg-t.gg-max { font-weight: 600; letter-spacing: .08em; }
+.gg-t.gg-max--short { fill: var(--gg-r1); }
+.gg-t.gg-max--buy { fill: var(--gg-g1); }
 .gg-dfig-side { flex: 1 1 180px; display: grid; justify-items: start; gap: 6px; min-width: 0; }
 .gg-dfig-unit { font: 600 var(--font-xs)/1.3 var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--gg-ink-2); }
 .gg-dfig-at { font: 600 var(--font-sm)/1.3 var(--font-mono); color: var(--gg-ink); }

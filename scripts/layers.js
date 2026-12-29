@@ -97,7 +97,7 @@
        excluded: [{ sym, name, why }] }                                left out before scoring (funds, indexes, …) */
 
 const LAYERS_RULES = Object.freeze({
-  version: 'v39',                 /* the rules file version these numbers come from */
+  version: 'v40',                 /* the rules file version these numbers come from */
   lookback: 21,                   /* "21 sessions ago" */
   minSessions: 120,               /* a stock with fewer sessions is left out */
   max: { A: 5, B: 5, C: 8, D: 7, E: 5, F: 10, G: 20, H: 10, I: 10, J: 10, K: 10 },
@@ -1622,6 +1622,43 @@ function layersGaugeReadings(input, breadth, G = LAYERS_GAUGES) {
 /* Where each number comes from, as the detail list names it: [the number, its source] in the order a reader meets
    them (the owner, 2026-12-27: "which sources did you use to obtain which numbers"). */
 const LY_GG_OURS = 'Worked out by this dashboard from those prices';
+/* What a large dial says on its own face (rules v40; the owner, 2026-12-28, with a picture of the large Fear & Greed
+   dial and its bare 95, 85, 75 ... 5: "Put some more info on the gauge itself. Tell me what these numbers mean." and,
+   offered "Extreme greed" and "Extreme fear" at the ends: "You could just use one word, say greed on one side, and
+   then say fear on the other side. And then the highest number, just say max next to that number.").
+   `short` and `buy` are the ONE word for each side, written round the top of the dial over that half; `max` puts the
+   word "max" beside the HIGHEST number on the dial and "min" beside the LOWEST (the owner: "the fear factor goes
+   down, opposite of greed. So therefore you have to put a min."), each where that number is an end of the scale (the
+   needle stops there: Fear & Greed's dial runs 95 to 5 though CNN's index runs 100 to 0); `note` is one sentence under the dial saying what the
+   numbers ARE. The big gauge prints points and has no end number; the news dial's positions are words already. No
+   track record in any of it. The words other than Greed and Fear, and the sentences, are PROPOSED, not ruled. */
+const LAYERS_GAUGE_SAY = Object.freeze({
+  vix: { short: 'Calm', buy: 'Fear', max: true, note: 'The numbers are levels of the VIX index: the higher it is, the more fear in the market.' },
+  breadth: { short: 'Strong', buy: 'Weak', max: true, note: 'The numbers are the percent of S&P 500 stocks standing above their own 50-day average.' },
+  fearGreed: { short: 'Greed', buy: 'Fear', max: true, note: 'The numbers are CNN\'s Fear & Greed index: 0 is extreme fear, 50 is neutral, 100 is extreme greed.' },
+  stoch: { short: 'Overbought', buy: 'Oversold', max: true, note: 'The numbers are where SPY stands in its range of the last 13 weeks: 0 is the bottom, 100 is the top.' },
+  spx200: { short: 'Below', buy: 'Above', max: true, note: 'The numbers are how far SPY stands above (+) or below (−) its 200-day average, in percent.' },
+  cross: { short: 'Below', buy: 'Above', max: true, note: 'The numbers are how far SPY\'s 50-day average stands above (+) or below (−) its 200-day average, in percent.' },
+  year: { short: 'Loss', buy: 'Gain', max: true, note: 'The numbers are SPY\'s return over the last 12 months, in percent.' },
+  junk: { short: 'Leading', buy: 'Lagging', max: true, note: 'The numbers are the junk-bond fund\'s (HYG) return over a month minus the Treasury fund\'s (IEF), in points.' },
+  cyclicals: { short: 'Outflow', buy: 'Inflow', max: true, note: 'The numbers are XLY\'s money flow minus XLP\'s over the last month, in points: minus means money favours staples.' },
+  events: { short: 'Alarm', buy: null, max: true, note: 'The numbers are the VIX divided by its 3-month version: above 1.00, trouble is priced in right now.' },
+  news: { short: null, buy: null, max: false, note: 'The dial has three positions, named on its face. The number in the window is how many events are listed.' },
+  big: { short: 'Short', buy: 'Buy', max: false, note: 'The numbers are points, from 0 in the middle to 100 at either end. They are not a percent chance.' },
+});
+const LAYERS_GAUGE_SAY_MAX = 'Max marks the highest number on the dial: the needle stops there.';
+const LAYERS_GAUGE_SAY_ENDS = 'Max marks the highest number on the dial and min the lowest: the needle stops at each.';
+/* A dial's words ([needle, word]: each over the middle of its half); the needle positions of its highest number
+   (`max`) and its lowest (`min`) where that number is an end of the scale (−100 or +100; null for none: the event
+   alarm's lowest number stands in the middle, so it says max only); and its note. */
+function layersGaugeSay(k) {
+  const S = LAYERS_GAUGE_SAY[k], G = LAYERS_GAUGES;
+  if (!S) return { words: [], max: null, min: null, note: null };
+  const sc = S.max ? (k === 'events' ? G.events.scale : G.list.find(g => g.k === k).scale) : null;
+  const end = p => (Math.abs(p[1]) === 100 ? p[1] : null);
+  const max = sc ? end(sc.reduce((a, p) => (p[0] > a[0] ? p : a))) : null, min = sc ? end(sc.reduce((a, p) => (p[0] < a[0] ? p : a))) : null;
+  return { words: [[-50, S.short], [50, S.buy]].filter(w => w[1]), max, min, note: S.note + (max != null && min != null ? ' ' + LAYERS_GAUGE_SAY_ENDS : max != null ? ' ' + LAYERS_GAUGE_SAY_MAX : '') };
+}
 const LAYERS_GAUGE_SRC = Object.freeze({
   vix: [['The VIX close', 'Yahoo Finance, ^VIX, daily close (the index itself is published by Cboe)']],
   breadth: [['Each S&P 500 stock\'s daily closes', 'Yahoo Finance'], ['The share standing above their 50-day average', 'Counted by this dashboard over the S&P 500\'s members']],
@@ -1778,7 +1815,7 @@ function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GA
       ...LAYERS_GAUGE_SRC.events.slice(1).map(([what, from]) => ({ k: 'Event alarm: ' + what.charAt(0).toLowerCase() + what.slice(1), v: from })),
       { k: 'Each small needle, the two sides and the big needle', v: 'Worked out by this dashboard, as the lines above show' }] });
     return { k, name: 'Buy or short', asOf: g.asOf, sections,
-      dial: { v: g.big, kind: 'both', marks: null, text: has ? sign(g.big) : '—', word: has ? g.word : 'No reading', why: has ? 'Buy side ' + g.buy + ' minus short side ' + g.short + (g.held ? ', held by the event alarm.' : '.') : null, counts: null, face: 'S&P 500' } };
+      dial: { v: g.big, kind: 'both', marks: null, text: has ? sign(g.big) : '—', word: has ? g.word : 'No reading', why: has ? 'Buy side ' + g.buy + ' minus short side ' + g.short + (g.held ? ', held by the event alarm.' : '.') : null, counts: null, face: 'S&P 500', say: layersGaugeSay('big') } };
   }
   if (k === 'events') {
     const ev = g.events, E = G.events, sc = E.scale, f2 = v => v.toFixed(2);
@@ -1788,7 +1825,7 @@ function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GA
     else { const i = sc.findIndex(p => ev.ratio <= p[0]); where = { k: 'Today\'s ' + ev.text + ' falls between ' + f2(sc[i - 1][0]) + ' (marked ' + sign(sc[i - 1][1]) + ' on the dial) and ' + f2(sc[i][0]) + ' (marked ' + sign(sc[i][1]) + ')', v: 'needle at ' + sign(ev.needle) }; }
     const hold = g.held ? 'holding: ' + sign(g.sum) + ' shown as ' + sign(g.big) : ev.level === 2 ? 'on, nothing to hold' : ev.level == null ? '—' : 'not holding today';
     return { k, name: 'Event alarm', asOf: g.asOf,
-      dial: { v: ev.needle, kind: 'warn', marks: sc.map(p => [p[1], f2(p[0])]), text: ev.text, word: ev.word || 'No reading', why: ev.why || null, counts: g.cap, face: 'VIX / 3-month VIX' },
+      dial: { v: ev.needle, kind: 'warn', marks: sc.map(p => [p[1], f2(p[0])]), text: ev.text, word: ev.word || 'No reading', why: ev.why || null, counts: g.cap, face: 'VIX / 3-month VIX', say: layersGaugeSay('events') },
       sections: [
       { h: 'What it is', rows: [note(A.what)] },
       { h: 'The idea behind it', rows: [note(A.idea)] },
@@ -1815,7 +1852,7 @@ function layersGaugeDetail(k, input, breadth, G = LAYERS_GAUGES, REC = LAYERS_GA
   const part = t.side ? g.parts[t.side].find(p => p.k === k) : null;
   const lean = t.needle == null ? null : t.needle > G.zones[4] ? 'buy' : t.needle < G.zones[3] ? 'short' : 'flat';
   return { k, name: d.name, asOf: g.asOf,
-    dial: { v: t.needle, kind: 'both', marks: sc.map(p => [p[1], layersGaugeMark(txt(p[0]))]), text: t.text, word: lean == null ? 'No reading' : lean === 'buy' ? 'Leans buy' : lean === 'short' ? 'Leans short' : 'No lean', why: t.why || null, counts: t.counts, face: d.unit },
+    dial: { v: t.needle, kind: 'both', marks: sc.map(p => [p[1], layersGaugeMark(txt(p[0]))]), text: t.text, word: lean == null ? 'No reading' : lean === 'buy' ? 'Leans buy' : lean === 'short' ? 'Leans short' : 'No lean', why: t.why || null, counts: t.counts, face: d.unit, say: layersGaugeSay(k) },
     sections: [
     { h: 'What it is', rows: [note(A.what)] },
     { h: 'The idea behind it', rows: [note(A.idea)] },
@@ -1967,7 +2004,7 @@ function layersNewsDetail(w, N = LAYERS_NEWS) {
   src.push({ k: 'Each headline, its source and its time', v: 'The news feed\'s own; the link opens the story' }, { k: 'Which events are listed, and the one line that names each', v: 'An AI model (Claude) reading those headlines. It can miss an event or misjudge one, so open the headline before acting on it' });
   sections.push({ h: 'Where each thing comes from', src: true, rows: src });
   return { k: 'news', name: 'News watch', asOf: null, sections,
-    dial: { v: w.needle, kind: w.level == null ? 'none' : 'warn', marks: N.needle.map((n, i) => [n, N.words[i].split(' ')[0]]), text: w.text, word: w.level == null ? 'No reading' : w.word, why: w.why || null, counts: { text: 'counts 0%', tone: 'zero', why: 'It warns only. It never moves the big needle.' }, face: 'Events listed' } };
+    dial: { v: w.needle, kind: w.level == null ? 'none' : 'warn', marks: N.needle.map((n, i) => [n, N.words[i].split(' ')[0]]), text: w.text, word: w.level == null ? 'No reading' : w.word, why: w.why || null, counts: { text: 'counts 0%', tone: 'zero', why: 'It warns only. It never moves the big needle.' }, face: 'Events listed', say: layersGaugeSay('news') } };
 }
 /* The demo's watch: made-up events on a made-up wire (no links), dated from the demo's own day. */
 function layersDemoWatch(nowMs) {
