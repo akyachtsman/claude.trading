@@ -330,7 +330,8 @@ test('desk-heatmap: the small-cap map is built from Yahoo\'s screener alone, nev
 test('desk-heatmap: a screener page that fails once is asked again; one that keeps failing fails the read and leaves the last map', async () => {
   let h = heat({ fetch: screenerStub((off, n) => (off === 500 && n === 1 ? json({}, 503) : null)).fetch });
   assert.equal((await h.refreshR2k()).count, 2000);
-  for (const bad of [() => json({}, 429), () => json({ finance: { result: [{ quotes: [scr('ONE')] }] } })]) {
+  const rows = (n) => json({ finance: { result: [{ quotes: Array.from({ length: n }, (_, i) => scr(`P${i}`)) }] } });
+  for (const bad of [() => json({}, 429), () => rows(0), () => rows(249)]) {
     h = heat({ fetch: screenerStub((off) => (off === 500 ? bad() : null)).fetch });
     const kept = { at: 1, body: { kept: true }, roster: [] };
     h.payloadCache.set('r2k', kept);

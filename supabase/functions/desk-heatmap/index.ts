@@ -387,7 +387,7 @@ async function yahooScreener(auth: { cookie: string; crumb: string }): Promise<M
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     // deno-lint-ignore no-explicit-any
     const rows = ((await res.json()) as any)?.finance?.result?.[0]?.quotes;
-    if (!Array.isArray(rows) || rows.length < SCREENER_PAGE * 0.9) throw new Error('short page');
+    if (!Array.isArray(rows) || rows.length < SCREENER_PAGE) throw new Error('short page');
     return rows;
   };
   const pages: unknown[][] = [];
