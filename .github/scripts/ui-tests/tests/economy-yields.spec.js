@@ -1246,6 +1246,13 @@ test('S65: 1W — five sessions of bars for the futures and the yields, a daily 
   expect(R.ust2y.title, 'the tooltip names the reason').toContain('5-day chart unavailable (HTTP 403): showing the daily closes');
   expect(R.ust2y.aria, 'the chart is named as the daily readings it is').toMatch(/readings over 1W$/);
   expect(FUT.map((id) => [R[id].note, R[id].verts > 100]), 'the futures keep their bars: their week never depended on CNBC').toEqual(FUT.map(() => [null, true]));
+  const short = await page.evaluate(() => {   // a holiday week: the daily line is the 6 latest, and the caption still says why there is one
+    const r = econState.shown.rows.find((x) => x.id === 'ust10y'), cap = () => document.querySelector('#econList .econ-row[data-id="ust10y"] .econ-note').textContent;
+    r.pointsNote = 'daily - 6 latest'; renderEcon(econState.shown); const held = cap();
+    delete r.pointsNote; renderEcon(econState.shown);
+    return [held, cap()];
+  });
+  expect(short, 'a short week adds to the note').toEqual(['daily closes - 6 latest', 'daily closes']);
   expect(MONTHLY.map((id) => R[id].note), 'and the monthly rows keep their own note, not ours').toEqual(MONTHLY.map(() => 'monthly - 6 latest'));
   // the bars come back
   await page.evaluate(() => { window.__bfn = (sym) => window.__five(window.__base[sym]); return econBarsFetch(true); });

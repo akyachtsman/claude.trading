@@ -84,7 +84,7 @@ function econBigAged(row) {
 function econBigData() {
   const { id, tf } = econBig, now = Date.now(), demo = DESK.mode === 'demo', fut = Object.hasOwn(ECON_CRUDE, id);
   const clean = pts => (Array.isArray(pts) ? pts : []).filter(p => Array.isArray(p) && Number.isFinite(fmtToNum(p[1])));
-  let note = '', aged = '';
+  let note = '', aged = '', none = '';   /* none: why this span has no chart at all, when the daily readings cannot stand in */
   /* a futures row that has aged out (econCrudeRows) takes its chart with it, on every span */
   const held = fut && !demo ? econCrudeRows(now, tf).find(r => r.id === id) : null;
   if (fut && !demo && (!held || held.status === 'missing')) return { pts: [], why: held ? 'No chart: ' + held.why + '.' : 'Loading…' };
@@ -95,6 +95,7 @@ function econBigData() {
     if (e && e.pts.length >= 2) return { pts: e.pts, bars: true, note: e.why ? 'The last refresh failed (' + e.detail + '); these are the last good prices.' : '' };
     if (!wk) return { pts: [], why: e ? 'No 1-day chart: ' + e.detail + '.' : 'Loading…' };
     note = e ? 'Daily closes: the 5-day prices are unavailable (' + e.detail + ').' : 'Daily closes while the 5-day prices load.';
+    if (e) none = 'No 1-week chart: the 5-day prices are unavailable (' + e.detail + '), and there are no daily readings to show instead.';
   }
   let row = null;
   if (held) {
@@ -106,9 +107,9 @@ function econBigData() {
     if (r) { row = econLiveRow(r, now); if (!demo) aged = econBigAged(r); }
   }
   const pts = clean(row && row.points);
-  if (pts.length < 2) return { pts: [], why: aged && held ? aged : 'There are no readings to draw for this span.' };
-  if (row.pointsNote) note = 'Shows ' + String(row.pointsNote).replace(' - ', ', ') + '.';
-  return { pts, bars: false, note: [note, aged].filter(Boolean).join(' ') };
+  if (pts.length < 2) return { pts: [], why: [none, held && aged].filter(Boolean).join(' ') || 'There are no readings to draw for this span.' };
+  const few = row.pointsNote ? 'Shows ' + String(row.pointsNote).replace(' - ', ', ') + '.' : '';   /* added to why there are no bars, never in its place */
+  return { pts, bars: false, note: [note, few, aged].filter(Boolean).join(' ') };
 }
 /* One reading's date, in full: a bar carries its Pacific clock, a monthly reading names its month. */
 function econBigWhen(key) {
