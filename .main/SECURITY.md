@@ -9,7 +9,11 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
   (`desk-ask-and-cron.md` → *Load-bearing rules*).
 - Server keys (`SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, IBKR token and query id, `CRON_SECRET`)
   live only in edge-function secrets; `cron_secret` / `anon_key` also in Vault for pg_cron. Never
-  client-side, never committed. GitHub keeps only `TEST_AUTH_CREDENTIAL`.
+  client-side, never committed. GitHub keeps only `TEST_AUTH_CREDENTIAL`
+  and `RULES_TEST_API_KEY` (a separate key for the AI answer check; never the app's own).
+- `ai-answers.yml` is the only workflow that names `RULES_TEST_API_KEY`: `workflow_dispatch` only, run by the
+  repository's owner from `main`, results sealed (its logs and artifacts are public). Never add a trigger to it, delete one
+  of its runs (their titles carry the spending total) or print an answer, a mark or a cost in its log.
 - `CRON_SECRET` also unlocks `desk-ask` as the user (scheduled runs): treat it like the PIN.
 - Never send a browser-shaped `user-agent` on an edge function's own Supabase REST call: the `sb_secret_…`
   key is then refused (`401 Forbidden use of secret API key in browser`), and a `.catch(() => null)`
