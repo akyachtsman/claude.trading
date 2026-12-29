@@ -474,11 +474,13 @@ test('ibkr accountKeyMap: IBKR_ACCOUNT_MAP when set, else 1-based sorted order',
   assert.deepEqual(['U1234567', 'U7654321', 'BAD', 'NOEQ', 'U0'].map(mapped), [2, 1, null, null, null]);
 });
 
-test('ibkr upstreamSymbol: OCC padding stripped, the underlying never substituted', () => {
+test('ibkr upstreamSymbol: OCC padding stripped, a share class in Yahoo\'s spelling, the underlying never substituted', () => {
   assert.equal(I.upstreamSymbol('XYZ   261218C00195000'), 'XYZ261218C00195000');
   assert.equal(I.upstreamSymbol('XXXX  261002C00180000'), 'XXXX261002C00180000');
   assert.equal(I.upstreamSymbol('AAPL'), 'AAPL');
-  assert.equal(I.upstreamSymbol(' BRK B '), 'BRKB');
+  assert.equal(I.upstreamSymbol(' BRK B '), 'BRK-B');
+  assert.equal(I.upstreamSymbol('BRK.B'), 'BRK-B');
+  assert.equal(I.upstreamSymbol('BRKB  261218C00500000'), 'BRKB261218C00500000');
 });
 
 // Yahoo chart reply builder. `days` are ET dates of daily bars; `quoteDay` is the ET date of the quote.

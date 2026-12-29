@@ -180,13 +180,13 @@ test('quote-proxy handler: an upstream THROW is a 502 JSON with CORS, not a bare
   assert.doesNotMatch(r.text, /socket hang up/, 'the upstream error text is not echoed');
 });
 
-test('quote-proxy handler: an upstream 5xx / junk body is a 404 JSON with CORS', async () => {
+test('quote-proxy handler: a junk body is a 404 JSON with CORS, an upstream 5xx a 502', async () => {
   const e = qp({ fetch: () => Promise.resolve(new Response('<html>challenge</html>', { status: 200 })) });
   const r = await call(e, qpReq({ symbol: 'AAPL' }));
   assert.equal(r.status, 404); isJsonWithCors(r, true);
   const e2 = qp({ fetch: () => Promise.resolve(new Response('', { status: 503 })) });
   const r2 = await call(e2, qpReq({ symbol: 'MSFT', kind: 'info' }));
-  assert.equal(r2.status, 404); isJsonWithCors(r2, true);
+  assert.equal(r2.status, 502); isJsonWithCors(r2, true);
 });
 
 test('quote-proxy handler: a daily lookup symbol is upper-cased and BRK.B goes to Yahoo as BRK-B', async () => {
@@ -333,7 +333,8 @@ test('quote-proxy handler: prepost with NO tradingPeriods retries regular-only i
 
 test('quote-proxy handler: a negative (404) result is cached only 30 s, a hit for the full TTL; force skips the cache', async () => {
   let n = 0;
-  const e = qp({ now: ET('2026-10-17T12:00:00-04:00'), fetch: () => { n++; return Promise.resolve(new Response('', { status: 404 })); } });
+  const e = qp({ now: ET('2026-10-17T12:00:00-04:00'), fetch: (u) => { n++;
+    return Promise.resolve(/fc\.yahoo/.test(u) ? new Response('', { status: 404, headers: { 'set-cookie': 'A3=x' } }) : /getcrumb/.test(u) ? new Response('crumb1') : new Response('', { status: 404 })); } });
   await call(e, qpReq({ symbol: 'ZZZZ', kind: 'info' }));
   const before = n;
   await call(e, qpReq({ symbol: 'ZZZZ', kind: 'info' }));
@@ -689,4 +690,31 @@ test('desk-market handler: every core index failing is a 502 JSON with no cache 
   assert.equal(r.status, 502);
   const b = await r.json();
   assert.equal(b.ok, false);
+});
+
+// ═══ the 2026-12-29 review ══════════════════════════════════════════════════
+test('quote-proxy: Yahoo refusing to answer is a 502 that is never kept, not "check the ticker"; an unknown symbol is still a 404', async () => {
+  const ask = async (yahoo, kind) => {
+    let n = 0;
+    const p = loadEdge('quote-proxy', [], { fetch: async (u) => {
+      const url = String(u); n++;
+      if (url.includes('fc.yahoo.com')) return new Response('', { status: 404, headers: { 'set-cookie': 'A3=x; path=/' } });
+      if (url.includes('getcrumb')) return yahoo.crumb ? new Response('Too Many Requests', { status: yahoo.crumb }) : new Response('crumb1');
+      if (url.includes('stooq')) return new Response('<html>', { status: 200 });
+      return yahoo.body ? Response.json(yahoo.body, { status: yahoo.status }) : new Response('x', { status: yahoo.status });
+    } });
+    const call = () => p.handler(new Request('https://f/', { method: 'POST', headers: { origin: 'https://akyachtsman.github.io' }, body: JSON.stringify({ symbol: 'ZZZZ', kind }) }));
+    const a = await call(), first = n, b = await call();
+    return [a.status, b.status, n > first, (await a.json()).error];
+  };
+  for (const kind of ['daily', 'intraday', 'info']) {
+    for (const status of [429, 503, 403]) {
+      const r = await ask({ status }, kind);
+      assert.deepEqual(r.slice(0, 3), [502, 502, true], `${kind} ${status}: asked again, not kept`);
+      assert.doesNotMatch(r[3], /ticker|no info/);
+    }
+    assert.deepEqual((await ask({ status: 404 }, kind)).slice(0, 3), [404, 404, false], `${kind}: unknown, and kept`);
+  }
+  assert.equal((await ask({ status: 200, crumb: 429 }, 'info'))[0], 502, 'no crumb');
+  assert.equal((await ask({ status: 200, body: { quoteResponse: { result: [] } } }, 'info'))[0], 404, 'an empty answer is an unknown symbol');
 });

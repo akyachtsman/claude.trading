@@ -303,6 +303,9 @@ async function stooqDayPct(symbol: string): Promise<number | null> {
    reporting the stock's percentage against a contract would be a wrong number
    wearing a plausible face. */
 function upstreamSymbol(symbol: string): string {
+  // A share class: IBKR writes `BRK B`, Yahoo `BRK-B`.
+  const cls = /^\s*([A-Z]{1,5})[\s.]+([A-Z])\s*$/.exec(symbol);
+  if (cls) return `${cls[1]}-${cls[2]}`;
   return symbol.replace(/\s+/g, '');
 }
 async function dayPctFor(raw: string): Promise<number | null> {

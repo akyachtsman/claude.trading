@@ -56,3 +56,6 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   counts the prices not refreshed (Codex P2, PR #432).
 - A size limit is read on the holding across every account (`simRealAgg`), an exit on the row's own cost.
 - A new limit or threshold is a number in `LAYERS_RULES.limits`, changed with the rules file (the scoring master), never a literal in the panel.
+- A trade's "Today" is the session its price belongs to (`simPriceDay`): until the next opening bell that is the last session, so a trade
+  opened in it is measured from its entry, never from the close before it (2026-12-29).
+- A class share is `BRK.B` on the page (`deskClassShare`, applied where the accounts enter and where a symbol is typed), `BRK-B` at Yahoo.

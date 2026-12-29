@@ -18,7 +18,7 @@ const SIM_PERIODS = Object.freeze([['day', 'Today'], ['week', 'Week'], ['month',
    OCC symbol pasted from a broker (`AMD   261218C00195000`) is read the same as the compact form. An option whose
    month or day cannot exist is not an option (and, being too long for a ticker, nothing). */
 function simParseSym(raw) {
-  const s = String(raw == null ? '' : raw).replace(/\s+/g, '').toUpperCase();
+  const s = String(raw == null ? '' : deskClassShare(raw)).replace(/\s+/g, '').toUpperCase();
   if (!s) return null;
   const m = SIM_OCC_RE.exec(s);
   if (m) {
@@ -71,15 +71,24 @@ function simPeriodStarts(nyDate) {
   return { day: nyDate, week: mon.toISOString().slice(0, 10), month: nyDate.slice(0, 8) + '01', year: nyDate.slice(0, 5) + '01-01' };
 }
 
+/* The session a stock's price at `now` belongs to: today once its opening bell has rung, else the session before. */
+function simPriceDay(now = new Date()) {
+  const c = etClock(now), [y, m, d] = c.date.split('-').map(Number);
+  return isTradingDay(new Date(y, m - 1, d)) && c.minutes >= 9 * 60 + 30 ? c.date : prevSessionDay(c.date);
+}
+
 /* One trade's numbers. `tr`: { side 'buy'|'sell', qty, mult, entry, openedDay (NY date it was opened), closedDay
    and exit when closed }. `q`: { price (now), prev (the previous close, for Today), series (daily bars) }. `nyDate`:
    today in New York.
    For a period that starts on S the trade's result is  sign × qty × mult × (end − base), where
      base = the entry price if the trade was opened on or after S, else the close before S (Today: the previous close),
      end  = the exit price once the trade is closed, else the price now,
+   `priceDay`: the session the price now belongs to (simPriceDay). Today is THAT session: on a weekend, or before the
+   bell, the price is still the last session's and `prev` is the close before it, so a trade opened in that session is
+   measured from its entry, never from a close it was not open for.
    and a trade closed BEFORE S takes no part (null). The percent is that result over |base| × qty × mult, so a
    SELL that gains when the price falls reads positive. Unknown inputs give null, never 0. */
-function simTradeNumbers(tr, q, nyDate) {
+function simTradeNumbers(tr, q, nyDate, priceDay = nyDate) {
   const sign = tr.side === 'sell' ? -1 : 1, units = Number(tr.qty) * (Number(tr.mult) || 1);
   const entry = Number(tr.entry), closed = !!tr.closedDay;
   const now = closed ? Number(tr.exit) : Number(q && q.price);
@@ -91,7 +100,7 @@ function simTradeNumbers(tr, q, nyDate) {
     let base, inPeriod = true;
     if (k === 'all') base = entry;
     else {
-      const S = starts[k];
+      const S = k === 'day' ? priceDay : starts[k];
       if (closed && tr.closedDay < S) inPeriod = false;
       if (tr.openedDay >= S) base = entry;
       else if (k === 'day') base = Number(q && q.prev);

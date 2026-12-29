@@ -17,8 +17,8 @@ The anon-callable feed functions (`desk-market`, `desk-news`, `desk-heatmap`, `d
   about a position was the worse surprise; the owner's report (2026-08-17,
   typed one held ticker and saw three headlines for another above it) settled it the other way,
   because those rows are ranked holdings-first and so land at the TOP, leaving
-  the panel not showing what its own box says it shows. Held tickers are still
-  read, but only to CHIP a row that names one — `dedupeRank`'s `heldFirst` is
+  the panel not showing what its own box says it shows. The tickers held are
+  still marked, but only to CHIP a row that names one — `dedupeRank`'s `heldFirst` is
   false under a topic, so ordering is pure recency. Two things follow. A topic
   that matches nothing is a **successful empty result**, not a thrown error:
   throwing lamps the panel STALE and keeps the last good render, which would
@@ -28,6 +28,13 @@ The anon-callable feed functions (`desk-market`, `desk-news`, `desk-heatmap`, `d
   typed now. The topic is sanitised server-side (`cleanTopic`, 60 chars,
   bounded character set) before it reaches an upstream URL, and cache +
   single-flight are keyed by it, capped at 8 slots.
+  **The held tickers come from the caller (2026-12-29).** `desk-news` reads no account: a public reply
+  is never shaped by private data. The unlocked page sends its own
+  largest eight stocks as `tickers` (`newsHeldTickers`, only once the PIN door has answered with the accounts;
+  `newsHeldChanged` asks again then), honoured from the site's Origin only, never logged, and part of the cache key. A
+  request without them gets the general wires and no chip.
+  **`quote-proxy` tells a refusal from an unknown symbol (2026-12-29).** Yahoo's 404 or an empty answer is a 404 ("check
+  the ticker", kept 30 s); a 429, 401/403, 5xx or no crumb is a 502 ("try again", never kept).
   **`desk-heatmap` serves THREE universes** — `sp500` (default), `r2k`, and
   **`etf`** (added 2026-08-06). The ETF cut used to be assembled CLIENT-side by
   `buildEtfHeatmap()` out of the `desk-charts` payload, which meant an ETF got a

@@ -34,10 +34,12 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
   committed config; not open proxies); quota burn is bounded by session-aware caches + single-flight.
 - `quote-proxy` takes any ticker: its guard is an Origin allowlist (site origin) + an in-memory cache —
   a speed bump; a non-browser client can forge the Origin.
-- Service-key holders and what leaves them: `desk-news` (held tickers for ranking; only public headlines
-  and Stooq day-% leave), `desk-heatmap` (the `desk_feed_cache` table only), `desk-econ` (the
+- Service-key holders and what leaves them: `desk-news` (its AI counter only; it reads no account and marks only the
+  tickers the caller sent), `desk-heatmap` (the `desk_feed_cache` table only), `desk-econ` (the
   `desk_feed_cache` row `econ:treasury` only), `desk-layers` (tickers from `desk_watchlists`, regex-validated, ≤300,
-  no titles; `desk_feed_cache`).
+  no titles; `desk_feed_cache`; a name that is only on a watchlist leaves with the desk PIN alone), `desk-options` (PIN only).
+- Never mark, rank or list anything by the user's holdings or watchlists on a reply that needs no PIN.
+- A feed that refuses the tab's PIN locks the tab (`deskPinRefused`): never keep polling with a refused PIN.
 - `desk-layers`: a ~2 MB reply; while a day's sweep is behind, each request spends up to ~3.5 s of Yahoo
   fetches (bounded by the roster, ~600 symbols a day).
 - The News topic box: a visitor (or a forged Origin) can make `desk-news` call Haiku 5.5, up to

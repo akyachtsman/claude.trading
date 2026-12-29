@@ -766,6 +766,12 @@ function regularOnly(s) {
   return out;
 }
 
+/* A door refused the PIN this tab holds (401: the passphrase was changed elsewhere). The polls would ask with it again
+   and again, each a counted miss, and ten in an hour lock the desk for everyone: so the tab forgets it and locks. */
+function deskPinRefused() {
+  if (deskTabPin() && typeof deskLockNow === 'function') deskLockNow('The PIN this tab held is no longer right — enter it again.');
+}
+
 /* Watchlists (owner request 2026-07-29): batched quotes for the owner's
    rosters. The roster itself lives in desk_watchlists and is edited through
    the PIN RPCs; this feed resolves it server-side and returns rows already
@@ -777,6 +783,7 @@ async function deskWatchlist(force, range) {
   /* The PIN rides along since 2026-11-16: the reply carries the owner's list names and symbols, so desk-watchlist
      refuses a request without it (401, or 429 while the desk is locked). */
   const res = await deskPost('/functions/v1/desk-watchlist', { pin: deskTabPin(), force: force === true, range: range || '1d' });
+  if (res.status === 401) deskPinRefused();
   const out = await res.json().catch(() => null);
   if (!out) throw new Error('desk-watchlist → HTTP ' + res.status);
   return out; /* {ok, source, asOf, missing, lists:[{title, rows:[…]}]} */
@@ -1006,7 +1013,11 @@ async function deskLayers() { return deskGzFeed('desk-layers', 'x-layers-'); }
 async function deskOptions() { return deskGzFeed('desk-options', 'x-options-'); }
 /* The two daily sweep feeds share one reader: `name` is the function, `hdr` its header prefix. */
 async function deskGzFeed(name, hdr) {
-  const res = await deskPost('/functions/v1/' + name, {});
+  /* The tab's PIN rides along (2026-12-29): both replies name stocks that are only on the owner's watchlists. Without
+     it desk-layers answers the S&P 500 alone and desk-options refuses. */
+  const pin = deskTabPin();
+  const res = await deskPost('/functions/v1/' + name, pin ? { pin } : {});
+  if (pin && res.status === 401) deskPinRefused();
   if (!res.ok) throw new Error(name + ' → HTTP ' + res.status);
   const num = k => { const v = Number(res.headers.get(hdr + k)); return Number.isFinite(v) ? v : null; };
   // `failed`: the server could not move its sweep and served its LAST body anyway — shown, but STALE.
@@ -1584,6 +1595,12 @@ function liveLampFor(generatedAt, dataAsOf, priceBound, quoteAt, extAt) {
    mode builds). Equity series are aligned on dates present for EVERY
    account so the consolidated sum is well-defined. */
 const numOrNull = v => (v == null || v === '' ? null : Number(v));
+/* IBKR writes a share class with a space (BRK B); every quote source on this desk is asked for BRK.B. The one place a
+   real position's symbol enters the page, so every panel lists, charts and prices the same spelling. */
+function deskClassShare(sym) {
+  const m = /^\s*([A-Z]{1,5})\s+([A-Z])\s*$/i.exec(String(sym == null ? '' : sym));
+  return m ? (m[1] + '.' + m[2]).toUpperCase() : sym;
+}
 function mapDashboardPayload(payload) {
   const byDate = new Map();
   for (const row of payload.equity) {
@@ -1606,7 +1623,7 @@ function mapDashboardPayload(payload) {
        price this" day-% into a flat +0.00% before the renderer could dash it
        (and buildAskContext hands the assistant dayPct — a fabricated flat 0
        there reads as a real move of nothing). */
-    positions: (a.positions || []).map(p => ({ sym: p.sym, qty: p.qty, mkt: numOrNull(p.mkt), dayPct: numOrNull(p.dayPct), unrl: numOrNull(p.unrl) })),
+    positions: (a.positions || []).map(p => ({ sym: deskClassShare(p.sym), qty: p.qty, mkt: numOrNull(p.mkt), dayPct: numOrNull(p.dayPct), unrl: numOrNull(p.unrl) })),
     equity: dates.map(d => byDate.get(d)[a.account_key]),
     asOf: a.as_of,
     syncedAt: a.created_at || null,   /* when the sync wrote this snapshot (desk_007) */

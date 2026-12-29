@@ -45,7 +45,7 @@
   other 10; at 20 items it was only half, which is why the list grew. Weekdays should run higher. It is NOT a guarantee, for two reasons.
   (1) Rows for HELD STOCK tickers (`perTicker`, up to 3 per symbol from Yahoo/Google News) sort AHEAD of every general feed (`heldFirst`) and take
   slots before `maxItems` applies, so an account holding six to eight stocks would leave only 6-12 of 30 slots to the general feeds (Codex, PR #322).
-  Today there are none: a forced live sweep on 2026-10-11 returned 20 rows with no chip, because the held names are options and the held-ticker
+  (Since 2026-12-29 those tickers are the ones the unlocked page sends, not read by the function.) On 2026-10-11 there were none: a forced live sweep returned 20 rows with no chip, because the held names are options and the held-ticker
   pattern (`/^[A-Z.]{1,6}$/`) skips an OCC symbol. (2) The mix follows what each source publishes. A hard share needs a per-source cap or a reserved
   slot count in `desk-news` (a function change and deploy, owner approval); setting `perTicker.enabled` to `false` would also do it, at the cost
   of the held-name news. `desk-news` keeps at most 8 general feeds (7 are used).

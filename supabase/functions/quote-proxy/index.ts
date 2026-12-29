@@ -186,6 +186,13 @@ function isOccSymbol(s: string): boolean {
   return mo >= 1 && mo <= 12 && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d && Number(m[4]) > 0;
 }
 
+/* Yahoo answers a symbol it does not know with a 404 (or an empty 200). Any other refusal (429, 401/403, 5xx) says
+   nothing about the symbol, so it must not become "check the ticker": it throws, and the handler answers a 502
+   ("try again") that is never cached. */
+function refusedBy(status: number): void {
+  if (status !== 404 && status !== 400 && status !== 422) throw new Error(`Yahoo HTTP ${status}`);
+}
+
 // Yahoo v8 chart: primary daily source and the only intraday source.
 // `prepost` widens an intraday fetch to the 4:00am–8:00pm ET extended session
 // (owner request 2026-07-29). Indices carry `hasPrePostMarketData:false` — an
@@ -195,7 +202,7 @@ function isOccSymbol(s: string): boolean {
 async function yahooChart(symbol: string, range: string, interval: string, intraday: boolean, prepost = false): Promise<Series | null> {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(toYahoo(symbol))}?range=${range}&interval=${interval}&includePrePost=${prepost ? 'true' : 'false'}`;
   const res = await tfetch(url, { headers: UA });
-  if (!res.ok) return null;
+  if (!res.ok) { refusedBy(res.status); return null; }
   const json = await res.json().catch(() => null);
   const r = json?.chart?.result?.[0];
   const q = r?.indicators?.quote?.[0];
@@ -314,14 +321,14 @@ async function yahooInfo(symbol: string): Promise<Info | null> {
   const quoteUrl = (crumb: string) =>
     `https://query1.finance.yahoo.com/v7/finance/quote?symbols=${encodeURIComponent(ysym)}&crumb=${encodeURIComponent(crumb)}`;
   let auth = await yahooAuth();
-  if (!auth) return null;
+  if (!auth) throw new Error('Yahoo gave no crumb');
   let res = await tfetch(quoteUrl(auth.crumb), { headers: { ...UA, Cookie: auth.cookie } });
   if (res.status === 401) { // stale crumb → refresh once
     auth = await yahooAuth(true);
-    if (!auth) return null;
+    if (!auth) throw new Error('Yahoo gave no crumb');
     res = await tfetch(quoteUrl(auth.crumb), { headers: { ...UA, Cookie: auth.cookie } });
   }
-  if (!res.ok) return null;
+  if (!res.ok) { refusedBy(res.status); return null; }
   const json = await res.json().catch(() => null);
   // deno-lint-ignore no-explicit-any
   const q = (json as any)?.quoteResponse?.result?.[0];
@@ -423,10 +430,12 @@ async function handle(req: Request, allowed: boolean, cors: Record<string, strin
     // report 2026-07-28): Stooq answers with an HTML JS-challenge page served
     // as HTTP 200, so stooqDaily's shape checks reject it and every daily
     // request paid for that round-trip before reaching Yahoo anyway.
-    series = await yahooChart(symbol, '5y', '1d', false);
+    let refused: unknown = null;
+    series = await yahooChart(symbol, '5y', '1d', false).catch((e) => { refused = e; return null; });
     // Fallback only: its failure must not turn a plain not-found into a 502.
     // Stooq carries no options, so a contract is never sent there.
     if (!series && !option) series = await stooqDaily(symbol).catch(() => null);
+    if (!series && refused) throw refused;   // Yahoo never said whether the symbol exists
   }
   if (!series) {
     const body = { ok: false, error: `no ${kind} data found for ${symbol} — check the ticker` };

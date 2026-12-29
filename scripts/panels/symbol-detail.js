@@ -218,7 +218,7 @@ function renderWlDetail() {
     }
   }
 
-  renderWlDetailQuote(info, bars);
+  renderWlDetailQuote(info, bars, wlDetail.tf === '1d');
   renderWlDetailStats(info, demo);
 
   const svg = document.getElementById('wlDetailChart');
@@ -236,7 +236,7 @@ function renderWlDetail() {
   if (ready) drawWlDetailChart(bars);
 }
 
-function renderWlDetailQuote(info, bars) {
+function renderWlDetailQuote(info, bars, intraday) {
   const box = document.getElementById('wlDetailQuote');
   if (!box) return;
   box.textContent = '';
@@ -245,8 +245,9 @@ function renderWlDetailQuote(info, bars) {
     last = info.price; chg = info.change; pct = info.changePct;
   } else if (bars && bars.c.length > 1) {
     const n = bars.c.length;
-    last = bars.c[n - 1]; chg = bars.c[n - 1] - bars.c[n - 2];
-    pct = (bars.c[n - 1] / bars.c[n - 2] - 1) * 100;
+    last = bars.c[n - 1];
+    /* two DAILY bars are a day's change; on 1D the bars are five minutes apart, and the day's change is not known */
+    if (!intraday) { chg = bars.c[n - 1] - bars.c[n - 2]; pct = (bars.c[n - 1] / bars.c[n - 2] - 1) * 100; }
   }
   if (last == null) return;
   box.appendChild(el('span', 'wl-detail-last', fmtPrice(last)));

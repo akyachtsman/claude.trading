@@ -297,8 +297,9 @@ function pinEnd(raw, target) {
    the page loaded with while pinEnd() re-tilted that frozen path onto the ticking tile
    — by afternoon the drawn shape was fabricated. Now: while the session is open (or in
    the close-settle grace), or while a leg is still missing, each market poll re-pulls
-   the INTRADAY leg only; the daily leg is fetched once and reused, and a failed leg
+   the INTRADAY leg, and the daily one when it is half an hour old (its last bar is today's); a failed leg
    keeps its last good series rather than blanking. */
+const MKT_DAILY_TTL_MS = 30 * 60_000;
 async function fetchMktSeries() {
   if (mktSeriesPending || DESK.mode === 'demo' || !DESK_DB.url) return;
   const live = marketSessionOpen() || withinCloseSettleGrace();
@@ -309,12 +310,13 @@ async function fetchMktSeries() {
     const per = await Promise.all(MKT_INDEX.map(async ix => {
       const prev = (mktPer || []).find(p => p.key === ix.key);
       const [daily, intra] = await Promise.all([
-        prev && prev.daily ? null : deskQuote(ix.proxy, 'daily').catch(() => null),
+        prev && prev.daily && Date.now() - prev.dailyAt < MKT_DAILY_TTL_MS ? null : deskQuote(ix.proxy, 'daily').catch(() => null),
         deskQuote(ix.proxy, 'intraday').catch(() => null),
       ]);
       return {
         key: ix.key,
         daily: daily && daily.ok ? daily.series : (prev ? prev.daily : null),
+        dailyAt: daily && daily.ok ? Date.now() : (prev ? prev.dailyAt : 0),
         intra: intra && intra.ok ? intra.series : (prev ? prev.intra : null),
       };
     }));

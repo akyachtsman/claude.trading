@@ -102,6 +102,8 @@ const NYSE_HOLIDAYS = new Set([
   '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31',
   '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24',
 ]);
+// The days the session ends at 1 PM ET, as on the page (scripts/data.js NYSE_EARLY_CLOSES): refresh with the holidays.
+const NYSE_EARLY_CLOSES = new Set(['2026-11-27', '2026-12-24', '2027-11-26']);
 export function marketSessionOpen(now = new Date()): boolean {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'America/New_York', weekday: 'short',
@@ -114,7 +116,7 @@ export function marketSessionOpen(now = new Date()): boolean {
   const date = `${get('year')}-${get('month')}-${get('day')}`;
   if (NYSE_HOLIDAYS.has(date)) return false;
   const minutes = Number(get('hour')) * 60 + Number(get('minute'));
-  return minutes >= 9 * 60 + 30 && minutes < 16 * 60;
+  return minutes >= 9 * 60 + 30 && minutes < (NYSE_EARLY_CLOSES.has(date) ? 13 : 16) * 60;
 }
 // Owner report 2026-07-27: Stooq/Yahoo's final settle print doesn't always
 // land at the exact 4:00pm ET closing bell — a few minutes' lag is common.
@@ -127,13 +129,15 @@ export function marketSessionOpen(now = new Date()): boolean {
 const CLOSE_SETTLE_GRACE_MIN = 15;
 function withinCloseSettleGrace(now = new Date()): boolean {
   const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    timeZone: 'America/New_York', weekday: 'short',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(now);
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
   const dow = get('weekday');
   if (dow === 'Sat' || dow === 'Sun') return false;
   const minutes = Number(get('hour')) * 60 + Number(get('minute'));
-  const closeMin = 16 * 60;
+  const closeMin = (NYSE_EARLY_CLOSES.has(`${get('year')}-${get('month')}-${get('day')}`) ? 13 : 16) * 60;
   return minutes >= closeMin && minutes < closeMin + CLOSE_SETTLE_GRACE_MIN;
 }
 // Open-session TTL cut 5 min → 1 min (owner report 2026-07-28: the tiles read
@@ -163,7 +167,8 @@ function withinPostMarket(now = new Date()): boolean {
   if (dow === 'Sat' || dow === 'Sun') return false;
   if (NYSE_HOLIDAYS.has(`${get('year')}-${get('month')}-${get('day')}`)) return false;
   const minutes = Number(get('hour')) * 60 + Number(get('minute'));
-  return minutes >= 16 * 60 && minutes < 20 * 60;
+  const closeMin = (NYSE_EARLY_CLOSES.has(`${get('year')}-${get('month')}-${get('day')}`) ? 13 : 16) * 60;   // the post-market is the 4 hours after the bell
+  return minutes >= closeMin && minutes < closeMin + 4 * 60;
 }
 const ttlMs = () =>
   (marketSessionOpen() || withinCloseSettleGrace() || withinPostMarket() ? OPEN_TTL_MS : CLOSED_TTL_MS);
