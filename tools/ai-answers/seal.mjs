@@ -1,7 +1,7 @@
 /* The results leave a public repository's runner only sealed: gzip, then AES-256-GCM under a fresh key, itself wrapped with an RSA public key
    given to the run. The private key never leaves the machine that asked for the run.
 
-     node tools/ai-answers/seal.mjs keygen <dir>              writes private.pem (mode 600) and prints the public key to pass as `seal_to`
+     node tools/ai-answers/seal.mjs keygen <dir>              writes private.pem (mode 600) and pub, the public key to pass as `seal_to`, and prints pub
      node tools/ai-answers/seal.mjs open <private.pem> <file>  prints the report sealed in <file> (the parts' text, joined in order) */
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { constants, createCipheriv, createDecipheriv, createPrivateKey, createPublicKey, generateKeyPairSync, privateDecrypt, publicEncrypt, randomBytes } from 'node:crypto';
@@ -45,6 +45,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (cmd === 'keygen' && a) {
     const k = newKeys();
     writeFileSync(path.join(a, 'private.pem'), k.privatePem, { mode: 0o600, flag: 'wx' });
+    writeFileSync(path.join(a, 'pub'), k.publicB64);   // always the partner of the private key beside it: a stale pub seals results nobody can open
     console.log(k.publicB64);
   } else if (cmd === 'open' && a && b) {
     console.log(JSON.stringify(open(readFileSync(b, 'utf8'), createPrivateKey(readFileSync(a))), null, 1));

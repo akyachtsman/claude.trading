@@ -999,6 +999,13 @@ async function handle(req: Request): Promise<Response> {
     // 400 above.
     if (msg.container?.id) containerId = msg.container.id;
     if (msg.stop_reason === 'refusal') return reply(200, { ok: false, error: 'The model declined this question.', ...adminProof(msg.model) });
+    /* Cut off at a length limit (MAX_ANSWER_TOKENS, thinking included, or the context window): whatever is in hand — a draft, a tool call, a
+       rewrite — is half of one. It used to fall through to the terminal path and be shown, and saved, as a finished answer. Rejected like
+       every other unfinished turn: nothing is stored. */
+    if (msg.stop_reason === 'max_tokens' || msg.stop_reason === 'model_context_window_exceeded') {
+      console.error(`desk-ask: reply cut off (${msg.stop_reason}) on model call`, usage.calls, '; nothing stored');
+      return reply(502, { ok: false, error: 'the answer was cut off before it was finished — ask again, or ask for less at once', ...adminProof(msg.model) });
+    }
 
     // collect web sources from any search-result blocks
     for (const b of msg.content ?? []) {
