@@ -264,7 +264,7 @@ function ggNewsTile(w) {
    for today scrolling, which you should"); it holds still only under the pointer or the keyboard's focus, and with
    reduced motion it wraps instead. A click anywhere on the line opens the list with each event's headline and source. */
 const GG_TICK_PX_S = 40;        /* pixels a second: a headline takes about ten seconds to pass a point (code.TRADE's, not ruled) */
-const GG_TICK_NEWS = 6, GG_STILL_NEWS = 2;         /* today's headlines that follow the events on the line (code.TRADE's, not ruled) */
+const GG_TICK_NEWS = 6, GG_STILL_NEWS = 2, GG_TURN_PX = 40;         /* today's headlines that follow the events on the line (code.TRADE's, not ruled) */
 let ggAlertSig = '', ggAlertEv = '', ggAlertWatch = null;
 let ggWatchDrawn = '';      /* the news watch's state and level as the dials last showed them */
 const ggWatchKey = w => w.state + '|' + w.level;
@@ -319,7 +319,7 @@ function ggNewsLanded(turn) {
   if (ggWatchKey(w) !== ggWatchDrawn) { ggRedraw(); return; }
   const was = bar.querySelector('.gg-alert-btn');
   ggPaintAlert(w, turn === true);
-  if (ggOpen === 'news' && ggOpenLine && bar.querySelector('.gg-alert-btn') !== was) ggDetailRebind();
+  if (ggOpen === 'news' && bar.querySelector('.gg-alert-btn') !== was) ggDetailRebind();   /* wherever it was opened from: the line can be the way back for a list opened from a dial that lost its button */
 }
 function ggRedraw() {
   /* a dial's button under the keyboard is drawn anew with every dial: the focus goes to its successor, not to the page */
@@ -335,9 +335,15 @@ function ggRedraw() {
     ggDetailRebind();
   }
 }
-/* The pass on the line has come round: headlines that arrived during it go on now, at the start of the next pass. */
+/* The pass on the line has come round: headlines that arrived during it go on now, at the start of the next pass.
+   A real turn finds the line at its start, give or take a late frame (`GG_TURN_PX`, a second of travel). The browser
+   also reports a turn in the MIDDLE of a pass when the pass's length changes under it (the window resized, so
+   `ggAlertFit` set another duration): that is none, and the rows go on waiting for a real one. */
 function ggAlertTurn() {
-  if (ggAlertLate) ggNewsLanded(true);
+  if (!ggAlertLate) return;
+  const track = document.querySelector('#ggAlert .gg-alert-track'), run = track && track.firstElementChild;
+  if (!run || track.parentNode.getBoundingClientRect().left - run.getBoundingClientRect().left > GG_TURN_PX) return;
+  ggNewsLanded(true);
 }
 function ggAlertFit() {
   const bar = document.getElementById('ggAlert'), view = bar && bar.querySelector('.gg-alert-view'), track = view && view.firstElementChild, run = track && track.firstElementChild;

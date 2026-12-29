@@ -880,14 +880,30 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   expect(turnedOn.fromStart).toBeGreaterThanOrEqual(-0.5);
   expect(turnedOn.runW, 'six long headlines are wider than the line, so the pass takes longer than the two rows did').toBeGreaterThan(turnedOn.viewW + 20);
   expect([turnedOn.secs > kept.secs + 0.3, Math.abs(turnedOn.runW / turnedOn.secs - 40) < 1], 'and the speed is the same 40 px a second: ' + [kept.secs, turnedOn.secs, turnedOn.runW]).toEqual([true, true]);
-  /* the browser's word that the pass has turned is enough: the waiting rows go on even when the frame that brings it
-     finds the line a pixel into its next pass (a second look at the line's place would leave them waiting a whole pass more) */
-  const late = await page.evaluate(() => { const bar = document.getElementById('ggAlert'), anim = bar.querySelector('.gg-alert-track').getAnimations()[0], tm = anim.effect.getComputedTiming();
-    anim.currentTime = tm.delay + 0.5 * tm.duration;   /* stands for that pixel, writ large */
+  /* what counts as a turn. The browser also reports one in the MIDDLE of a pass when the pass's length changes under it
+     (the window resized): that is none, and the rows wait on. A real one finds the line at its start, give or take a
+     late frame, and puts them on without a second look at the line's exact place. */
+  const late = await page.evaluate(() => { const bar = document.getElementById('ggAlert'), anim = bar.querySelector('.gg-alert-track').getAnimations()[0], tm = anim.effect.getComputedTiming(), first = () => bar.querySelector('.gg-alert-hl').textContent;
+    anim.currentTime = tm.delay + 0.5 * tm.duration;
     DESK.data.news = [{ t: '09:35', src: 'Demo wire', h: 'Waiting for the turn' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
-    const a = [bar.querySelector('.gg-alert-hl').textContent, ggAlertLate]; ggAlertTurn();
-    return [a, [bar.querySelector('.gg-alert-hl').textContent, ggAlertLate]]; });
-  expect(late, 'waiting, then on at the turn').toEqual([['Demo wire A second demo headline, newly arrived', true], ['Demo wire Waiting for the turn', false]]);
+    const a = [first(), ggAlertLate]; ggAlertTurn(); const mid = [first(), ggAlertLate];   /* reported in the middle of a pass */
+    anim.currentTime = tm.delay + 3 * tm.duration + 250; ggAlertTurn();   /* a quarter of a second into a later pass: ten pixels, a late frame */
+    return [a, mid, [first(), ggAlertLate]]; });
+  expect(late, 'waiting; still waiting after a turn reported mid-pass; on at a real one').toEqual([['Demo wire A second demo headline, newly arrived', true], ['Demo wire A second demo headline, newly arrived', true], ['Demo wire Waiting for the turn', false]]);
+  /* and so in the browser itself: a narrower line gives the pass another length, and rows waiting on a later pass stay waiting */
+  const refit = await page.evaluate(async () => { const bar = document.getElementById('ggAlert'), view = bar.querySelector('.gg-alert-view'), track = bar.querySelector('.gg-alert-track'), keep = [DESK.data.news, ggWatchGood.alerts];
+    let turns = 0; const count = () => { turns++; }; track.addEventListener('animationiteration', count);
+    const frames = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
+    ggWatchGood.alerts = []; DESK.data.news = [{ t: '09:00', src: 'Demo wire', h: 'One short row' }]; renderGauges();   /* a short list: its pass is as long as the line is wide */
+    const tk = bar.querySelector('.gg-alert-track'); tk.addEventListener('animationiteration', count);
+    const anim = tk.getAnimations()[0], tm = anim.effect.getComputedTiming(); anim.currentTime = tm.delay + 3.6 * tm.duration; await frames(3);
+    DESK.data.news = [{ t: '09:10', src: 'Demo wire', h: 'Waiting while the line is resized' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
+    const before = [ggAlertLate, parseFloat(getComputedStyle(tk).animationDuration)], t0 = turns;
+    view.style.flex = 'none'; view.style.width = Math.round(view.clientWidth * 0.6) + 'px'; ggAlertFit(); await frames(6);
+    const out = { before, after: [ggAlertLate, parseFloat(getComputedStyle(tk).animationDuration), bar.querySelector('.gg-alert-hl').textContent], reported: turns - t0 };
+    view.style.flex = ''; view.style.width = ''; tk.removeEventListener('animationiteration', count); DESK.data.news = keep[0]; ggWatchGood.alerts = keep[1]; renderGauges(); return out; });
+  expect([refit.before[0], refit.after[0], refit.after[2]], 'a row waiting, and still waiting after the resize, the old row on the line').toEqual([true, true, 'Demo wire One short row']);
+  expect([refit.after[1] < refit.before[1] - 1, refit.reported > 0], 'the pass did change its length, and the browser did report a turn for it: ' + JSON.stringify(refit)).toEqual([true, true]);
   /* a line still holding at its start takes newer headlines at once, and keeps its two-second hold: the newest row is
      never put on behind the reader. So does a line that stands still under reduced motion. */
   const atStart = await page.evaluate(() => { const bar = document.getElementById('ggAlert'), first = () => bar.querySelector('.gg-alert-hl').textContent;
@@ -958,6 +974,8 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   await expect(page.locator('#ggDetailBackdrop')).toBeVisible();
   await page.evaluate(() => { ggWatchGood = null; ggTakeWatch({ ok: true, watch: { state: 'off' } }); });
   expect(await page.evaluate(() => [!!document.querySelector('#gaugesPanel .gg-tile[data-k="news"] .gg-open'), !!document.querySelector('#ggAlert .gg-alert-btn')]), 'no button on the dial, one on the line').toEqual([false, true]);
+  /* and a refresh of the News panel draws that line's button anew: the way back follows it */
+  expect(await page.evaluate(() => { const was = document.querySelector('#ggAlert .gg-alert-btn'); renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); return was.isConnected; }), 'the line\'s button is a new one').toBe(false);
   await page.keyboard.press('Escape');
   await expect(page.locator('#ggDetailBackdrop')).toBeHidden();
   expect(await page.evaluate(() => document.activeElement === document.querySelector('#ggAlert .gg-alert-btn')), 'the focus returns to the line').toBe(true);
