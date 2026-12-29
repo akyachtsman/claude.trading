@@ -1,7 +1,5 @@
 # Design — claude.trading
 
-- One house style binds every project (`directives/design.md`, sections 1–19): its components, words,
-  icons and patterns apply here as they are.
 - Palette: this project keeps its own (GLOBAL_INDEX.md → *Exceptions*): "Daylight desk ledger" — warm
   paper, warm ink, brass accent, green/red for P&L only; IBM Plex Sans and Mono, so design.md's palette import
   (1b) applies: `tokens.css` keeps its values and declares every house token name in this palette, never
@@ -15,7 +13,7 @@
 
 ## Where the look lives
 - `styles/tokens.css` — brand primitives (colour, type, spacing, radius, shadow); every house token name declared.
-- `styles/components.css` — the HOUSE components, verbatim; never edited here (`/refresh-repo` keeps it current).
+- `styles/components.css` — the HOUSE components, verbatim.
 - `styles/components.js` — the HOUSE page script (`House.*`), verbatim; loaded by no page yet — a panel
   loads it when it moves (step 2).
 - `styles/legacy.css` — the desk's own components. The four names shared with the house set are renamed

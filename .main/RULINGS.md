@@ -28,7 +28,6 @@ The user's standing rulings, the rule alone. Panel-specific rulings live with th
 - Dropped and paused: the morning emails (all three, 2026-11-12; the task is kept paused — never
   re-enable without asking), the 10 AM trading-signal push (2026-11-17), `desk-cron-ask`'s pg_cron job
   (2026-12-09; resume with `active := true` once a schedule is saved).
-- Merge your own PRs per `git.md` → *Conditional Auto-Merge on Green*; never wait for the user to merge.
 
 ## Page
 - Never `overscroll-behavior: contain` (the shorthand) or any `-y` form on this page.

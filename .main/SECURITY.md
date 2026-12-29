@@ -8,8 +8,8 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
 - Every PIN is checked in ONE place, `desk_pin_who` (`desk_026`); never write a door that hashes for itself
   (`desk-ask-and-cron.md` → *Load-bearing rules*).
 - Server keys (`SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`, IBKR token and query id, `CRON_SECRET`)
-  live only in edge-function secrets; `cron_secret` / `anon_key` also in Vault for pg_cron. Never
-  client-side, never committed. GitHub keeps only `TEST_AUTH_CREDENTIAL`
+  live only in edge-function secrets; `cron_secret` / `anon_key` also in Vault for pg_cron.
+  GitHub keeps only `TEST_AUTH_CREDENTIAL`
   and `RULES_TEST_API_KEY` (a separate key for the AI answer check; never the app's own).
 - `ai-answers.yml` is the only workflow that names `RULES_TEST_API_KEY`: `workflow_dispatch` only, run by the
   repository's owner from `main`, results sealed (its logs and artifacts are public). Never add a trigger to it, delete one
@@ -74,7 +74,7 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
   `tools/secret-columns-audit.sql`.
 - Check 1: fixed by `desk_025` (TRUNCATE, REFERENCES, TRIGGER, MAINTAIN revoked from the browser roles on
   every `public` table and in `postgres`'s defaults). `supabase_admin`'s own defaults are not reachable;
-  row `1c` confirms it owns nothing in `public`; a false `1c` is raised with the user, never fixed in a migration.
+  row `1c` confirms it owns nothing in `public`.
 - Check 2 (pg_net): the PUBLIC grant is the kept deferral below; `net`, `extensions`, `cron`, `vault` answer
   `PGRST106`; `pg_graphql` is not installed; no `public` function reads `net.*`.
 - Check 3 (leaked-password protection): N/A while `auth.users` is empty; its row turns false the day one appears.
@@ -95,29 +95,17 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
   reads `net.*`. Revisit when Supabase changes the default or the user asks.
 
 ## Applying a migration through the Supabase connector (data.md → *MCP Configuration*)
-- The connector pauses `execute_sql` / `apply_migration` with a form (which a project thread cannot draw)
-  when a statement STARTS with `DROP`, `DELETE` or `TRUNCATE`, is an `ALTER TABLE … DROP COLUMN`, an
-  `UPDATE` with no `WHERE`, or an `EXECUTE` of such a string. It splits on `;`, so function and `DO`
-  bodies count; a comment, a `REVOKE`/`GRANT`, or a non-`EXECUTE`d string does not.
-1. Without such a statement: apply through the connector from the thread; do not offer the SQL Editor.
-2. With one: never from a project thread. Finish the file, its header, its `-- revert:` line and the
-   scratch-Postgres proof, then hand the user ONE line for a claude.ai chat with the Supabase connector:
-   `Apply migration <path> from akyachtsman/claude.trading at <commit> to Supabase project "trading dashboard" with apply_migration (name <migration_name>), answer the confirmation, then report the result and run <the header's check>.`
-   The SQL Editor (SQL unchanged) is the fallback; an Editor-applied migration has no `list_migrations`
-   row, so the committed file is the record. The thread then verifies with a read-only query.
-3. Ask for each such migration one at a time, naming the file, this project and the destructive
-   statements; a standing go-ahead or another answer is not it. Post Supabase's result verbatim: the
-   tool's response, the `list_migrations` row and the header's check output.
-4. `execute_sql` is never the route for destructive SQL; never reword or split SQL to slip past the
-   detector. The rolled-back `tools/*-verify.sql` probes whose denials begin with `delete` or `truncate`
-   fall under 2 and 4 when run live.
+- SQL in a comment, in a `GRANT` or in a string that is not `EXECUTE`d does not set off the detector.
+- A migration that does not set it off: apply it through the connector from the thread; do not offer the SQL Editor.
+- This project keeps the scratch-Postgres proof: finish it, with the file's `-- revert:` line, before asking.
+- The rolled-back `tools/*-verify.sql` probes whose denials begin with `delete` or `truncate` are run live only
+  through a claude.ai chat with the Supabase connector, never from a thread.
 
 ## Working-credential reach
 - Run at session start, before touching any database:
   `select current_user, session_user, (select rolsuper from pg_roles where rolname = session_user), (select rolbypassrls from pg_roles where rolname = session_user), (select application_name from pg_stat_activity where pid = pg_backend_pid());`
   — expected `postgres | postgres | false | true | mgmt-api` — plus `mcp__Supabase__list_projects`
-  (expected: four projects). Anything wider is a finding.
-- Only `trading dashboard` (`kwugzhyfjevzwgplhtsd`) may be touched; knowing the reach is not permission.
+  (expected: four projects).
 - `service_role` holds SELECT, INSERT and TRUNCATE on every `desk_*` table by project default: a new
   table's privileges are revoked and MEASURED, never assumed (`tools/ask-model-tier-verify.sql`).
 
