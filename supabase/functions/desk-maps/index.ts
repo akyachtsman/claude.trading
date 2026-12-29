@@ -3,7 +3,7 @@
 // World heatmap cuts from Yahoo's crumbless v8 spark batch, fetched
 // server-side on demand (owner ruling 2026-07-13: no nightly batch for these
 // — delayed quotes on page load). Supabase egress is not IP-throttled the way
-// GitHub's runners are (the quote-proxy proves this path daily for Pro 3).
+// GitHub's runners are (the quote-proxy proves this path daily for the Daily stochastic chart).
 //
 // Deliberately NOT PIN-gated: the quotes are public market data and the
 // symbol roster is fixed server-side (config/map-filters.json on the Pages

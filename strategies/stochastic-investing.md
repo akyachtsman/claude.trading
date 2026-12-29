@@ -19,31 +19,26 @@ The strategy runs at three horizons simultaneously — the three workspace
 panes in the source platform are not just layouts, they are the tiers
 (owner, 2026-07-12):
 
-| Tier | Pane | Horizon | Pane setup (from the reference screenshot) |
-|---|---|---|---|
-| **Pro 1** | left | **Short-term trading** | Daily candles, moving average, R/S ladder (R3/R1/S1/S3), volume + stochastic |
-| **Pro 2** | middle | **Long-term trading** | Daily candles over a longer window, volume + stochastic strips |
-| **Pro 3** | right | **Day trading** | Intraday bars with Bollinger-style bands, volume |
+| Tier | On our desk | Horizon | Pane setup (from the reference screenshot) | The course calls it |
+|---|---|---|---|---|
+| **Short stochastic** | middle | **Short-term trading** | Daily candles, moving average, R/S ladder (R3/R1/S1/S3), volume + stochastic | Pro 1 |
+| **Long stochastic** | left | **Long-term trading** | Daily candles over a longer window, volume + stochastic strips | Pro 2 |
+| **Daily stochastic** | right | **Day trading** | Intraday bars with Bollinger-style bands, volume | Pro 3 |
 
-> **This table describes the SOURCE platform, and our desk no longer matches its
-> left-to-right order.** Since 2026-08-25 the workbench renders **long-term,
-> swing, day trading** and numbers the panes by POSITION, so on our screen
-> `PRO 1` is the LONG-TERM pane and `PRO 2` the swing/short-term one — the
-> inverse of the rows above (owner request; the panes were reordered, the tiers
-> were not). The tier names here are the course's own and stay as written; it is
-> only the pane column that has moved. Identify a tier by its DOCTRINE NAME, and
-> read `docs/architecture/charts-panes-and-stochastics.md` (indexed from `CLAUDE.md`) for how the config keys (`cfg.p1` is still SWING) deliberately
-> did not move with the numbering.
+> **Names (owner, 2026-12-29):** the three are the Long, Short and Daily stochastic, here and on the dashboard.
+> The course's own numbers appear only in the lesson list above and in the last column, so a lesson can be found.
+> **"Daily stochastic" is the day-trading tier**; the course's "daily stochastic" on daily bars is the **Short**
+> one, and its "weekly" is the **Long** one. "Short stochastic" names a chart, never a short sale.
+> Details: `docs/architecture/charts-panes-and-stochastics.md`.
 
-Workbench coverage: our panel serves the Pro 1/Pro 2 tiers today (EOD daily
-+ weekly data); the Pro 3 day-trading tier requires intraday data — the
-quote-proxy backend, which is its own approval-gated phase.
+Workbench coverage: the panel serves all three; the Daily stochastic draws intraday bars from the
+quote-proxy backend, with an end-of-day fallback.
 
 ## Core idea
 
 Time entries and exits with a **slow stochastic oscillator read on two
-timeframes at once**: the **daily** stochastic gives the short-term move, the
-**weekly** stochastic gives the long-term trend. Trade in the direction the
+timeframes at once**: the **daily** one (our Short stochastic) gives the short-term move, the
+**weekly** one (our Long stochastic) gives the long-term trend. Trade in the direction the
 weekly allows; use the daily for timing. Price levels come from a ladder of
 support/resistance lines; risk is managed with stops and hard hygiene rules
 (volume floor, earnings avoidance).
@@ -63,11 +58,11 @@ support/resistance lines; risk is managed with stops and hard hygiene rules
 - Historical note: the source course charts ran 10-3 and the owner's spoken
   convention was "13 weeks"; the workbench rendered 13-3-3 until the terminal
   fit showed the terminal itself computes 14-3-3 / 92-15-15.
-- **Pro 3 intraday — fitted 2026-07-22** from the owner's terminal Pro 3 hover
+- **Daily stochastic (15-minute bars) — fitted 2026-07-22** from the hover of the owner's terminal's day-trading pane
   (INTC, bar Jul 21 10:00 ET): the terminal runs **15-minute bars** (its hover
   OHLC matched our 5-min feed aggregated to 15-min exactly) with a **10-3-3
   slow** stochastic (`ISTOCH`) — which is precisely the course deck's original
-  "slow smooth K-10 D-3". The desk's Pro 3 now displays 15-min bars with
+  "slow smooth K-10 D-3". The desk's Daily stochastic now displays 15-min bars with
   10-3-3. **Confirmed on a second independent anchor** (Jul 21 12:15 ET:
   terminal %K 82.62/%D 82.44 — ours computes 82.62/82.44 exactly, same-bar
   OHLC identical to the cent). Known benign residual: per-bar VOLUME differs
@@ -241,22 +236,22 @@ and Thor's Hammer (long tail, body boxed at the top — bullish at a low; the
 inverted version bearish at a high). A doji AT a stochastic extreme or a
 level is the reversal candidate; mid-range dojis are noise.
 
-### PRO 2 Snapback Pattern
-A long-term-tier (Pro 2) buy setup: in a name whose WEEKLY stochastic is in
+### Long Stochastic Snapback Pattern
+A long-term-tier buy setup: in a name whose WEEKLY stochastic is in
 an established climb, a sharp multi-day drop against that rising weekly is
 the setup — price "snaps back" to the trend rather than breaking it. The
 demo (ANF): circled consolidation, a violent dip marked off, then the snap
 back up, all while the weekly stochastic's ascent stays intact. The dip
 against a healthy weekly is the entry, not the exit.
 
-### PRO 2 Quick Lesson
+### Long Stochastic Quick Lesson
 The two stochastics as nested waves, drawn on one chart (weekly in orange,
 daily in blue): the daily cycles several times INSIDE each weekly wave. The
 weekly is the governing tide — its bottom-hook caught the entire multi-month
 run in the demo — and the daily's repeated cycles within it are the entry
 opportunities. The boxed moments where a daily bottom-cross happens WHILE
 the weekly is rising are the highest-quality entries (the same
-dual-timeframe rule as the cycle anatomy, seen from the Pro 2 chair).
+dual-timeframe rule as the cycle anatomy, seen from the Long stochastic's chair).
 
 ### Broken Stair Step
 An uptrend is a staircase: each pullback low is a step that holds above the
@@ -275,15 +270,15 @@ are spoken, not drawn — owner should confirm/refine this one's definition.
 
 ## Advanced lessons
 
-### Short Pro 2
+### Shorting on the Long Stochastic
 The short side of the long-term tier (older course name: "Shorting MV2"):
 the WEEKLY stochastic topping and rolling out of the overbought band is the
 short trigger — the exact mirror of the snapback/bottom-hook buy. Expressed
 long-only via inverse ETFs per the desk rules. The weekly roll is the
 regime-scale signal; it outranks anything the daily is doing.
 
-### Short Pro 1
-The daily-tier short ("Shorting MV1"): the DAILY stochastic's top-roll out
+### Shorting on the Short Stochastic
+The short-term-tier short ("Shorting MV1"): the SHORT stochastic's top-roll out
 of the overbought band, taken only when the weekly regime is already
 bearish — the mirror of "daily entries in the direction the weekly
 permits." Boxed demos pair the daily roll with the price breakdown.
@@ -296,26 +291,26 @@ ones maps the decline's depth. The MA zone is also where failed bounces
 stall (see Brothers Grimm) — making the stack the natural placement guide
 for stops and short entries.
 
-### Daily Stochastic Pro 1
-A full year of SPY's daily stochastic annotated signal-by-signal: every
+### A Year of the Short Stochastic
+A full year of SPY's Short stochastic annotated signal-by-signal: every
 bottom-cross circled as a buy, every top-roll circled as a sell, plus a
 third marked class for filtered/failed signals. The lesson's point is
 repetition — the SAME two signals fire all year long; the skill is taking
 them mechanically in the weekly's direction and skipping the filtered
 class. (This is precisely the marker overlay planned for the workbench.)
 
-### Phil's Pro 2 and Pro 3 lesson
+### Phil's Long and Daily Stochastic lesson
 The applied review routine, run across many names in sequence: for each
 candidate read the WEEKLY stochastic's position first (the per-name %K/%D
 readout), then drop to the daily and intraday tiers for timing and
 execution. Same rhythm, name after name — the tiers are one funnel:
 weekly state → daily signal → intraday entry.
 
-### Pro 3 Basics
+### Daily Stochastic Basics
 The day-trading pane's setup and read (older name: MV3): the intraday chart
 carries its own session boundaries, bar series, and stochastic strip — the
 same cycle anatomy compressed into the trading day, always read with the
-daily panes beside it for context. Demoed on JPM: session window
+Short and Long panes beside it for context. Demoed on JPM: session window
 highlighted, intraday signals taken inside it.
 
 ### 50% Rule
@@ -326,11 +321,11 @@ recovery is corrective (stalls at half) or real (takes the level back),
 and a sanity check before chasing. Demoed by drawing the move's endpoints
 and the midline on a beaten-down name.
 
-### Advanced Pro 2
+### Advanced Long Stochastic
 The weekly-tier position trade end-to-end (demoed on a long base): the
 weekly stochastic bottoms and hooks (circled), the recovery leg rides a
 drawn channel, and the position is held through the channel with periodic
-weekly %K/%D checks until the breakout leg. The Pro 2 chair's job is
+weekly %K/%D checks until the breakout leg. The Long stochastic's job is
 patience — one weekly cycle can span months and one entry.
 
 ### Dog Stocks
@@ -359,9 +354,9 @@ with SDS for the inverse expression):
 
 ### Swing Trade vs Position Trade
 The capstone distinction, and it maps exactly onto the tiers: a **swing
-trade** lives on the DAILY stochastic — one cycle from bottom-cross to
+trade** lives on the SHORT stochastic — one cycle from bottom-cross to
 top-roll, days to a few weeks, several opportunities per quarter in the
-same name. A **position trade** lives on the WEEKLY stochastic — one cycle
+same name. A **position trade** lives on the LONG (weekly-scale) stochastic — one cycle
 can run months, entered at the weekly bottom-hook and held through the
 daily's intermediate wobbles until the weekly itself tops. Same anatomy,
 different clock: the choice of which stochastic governs the exit IS the
@@ -383,7 +378,7 @@ in isolation.
 
 | Method element | Panel feature (as of PR #32) |
 |---|---|
-| Daily + weekly stochastic, side by side | Two strips: `STOCH 14-3-3 · DAILY` and `STOCH 92-15-15 · WEEKLY SCALE` with 80/20 guides (weekly band 30/80 + 65 trigger) |
+| Short + Long stochastic, side by side | Two strips: `STOCH 14-3-3 · DAILY BARS` and `STOCH 92-15-15 · WEEKLY SCALE` with 80/20 guides (weekly band 30/80 + 65 trigger) |
 | Level ladder | Monthly pivots R3…S3, dashed + labeled |
 | OHLC per bar | Candles + crosshair readout (O/H/L/C, day %, volume) |
 | Volume floor check | Volume sub-pane per bar |
@@ -399,7 +394,7 @@ hammer auto-marking.
 - [x] ~~Owner ruling: stochastic lookback **10 vs 13**~~ — superseded 2026-07-22:
       the reference terminal was measured directly (daily **14-3-3**, weekly
       **92-15-15** on daily bars); the terminal is the source of truth
-- [x] ~~Fit Pro 3's intraday stochastic~~ — done 2026-07-22: terminal Pro 3 =
+- [x] ~~Fit the Daily stochastic's intraday setting~~ — done 2026-07-22: the terminal's day-trading pane =
       **15-min bars, 10-3-3 slow** — CONFIRMED on a second independent anchor
       the same day (12:15 ET bar: 82.62/82.44 exact, OHLC to the cent)
 - [ ] Confirm which timeframe pairs matter beyond daily/weekly (their pro

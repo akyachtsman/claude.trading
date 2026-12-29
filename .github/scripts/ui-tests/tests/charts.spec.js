@@ -3,7 +3,7 @@
 
 import { test, expect, gotoDemo, installFakeRoster } from './lib/desk.js';
 
-/** Installs `window.__pane(titleRe)`, shared by S25/S34 (both colour-check the long-term candles): the PRO pane whose title matches — by DOCTRINE name, never the positional number — as `{ inPane, rects }` (its x band from its own title to the next, and its candle rects with the volume bars removed: they share ONE baseline and stay price-coloured), or `{ err }` when no title matches. */
+/** Installs `window.__pane(titleRe)`, shared by S25/S34 (both colour-check the long-term candles): the chart pane whose title matches — as `{ inPane, rects }` (its x band from its own title to the next, and its candle rects with the volume bars removed: they share ONE baseline and stay price-coloured), or `{ err }` when no title matches. */
 const installPaneProbe = (page) => page.evaluate(() => {
   window.__pane = (titleRe) => {
     const svg = document.getElementById('wbChart');
@@ -11,7 +11,7 @@ const installPaneProbe = (page) => page.evaluate(() => {
     /* Pane bounds come from the pane titles — each pane owns the x band from
        its own title to the next. Everything is scoped to that band; without it
        a lookup silently strays into a neighbouring pane. */
-    const titles = texts.filter(t => /^PRO \d/.test(t.textContent))
+    const titles = texts.filter(t => /^(LONG|SHORT|DAILY) STOCHASTIC/.test(t.textContent))
       .map(t => ({ t: t.textContent, x: +t.getAttribute('x') })).sort((a, c) => a.x - c.x);
     const ti = titles.findIndex(t => titleRe.test(t.t));
     if (ti < 0) return { err: 'pane title not found: ' + titleRe };
@@ -19,7 +19,7 @@ const installPaneProbe = (page) => page.evaluate(() => {
     const x1 = ti + 1 < titles.length ? titles[ti + 1].x - 10 : svg.viewBox.baseVal.width;
     const inPane = x => x >= x0 && x < x1;
     // candles sit above the pane's FIRST strip, never above a lower one
-    const topCapY = Math.min(...texts.filter(t => /STOCH|RSI/.test(t.textContent) && inPane(+t.getAttribute('x')))
+    const topCapY = Math.min(...texts.filter(t => /^(STOCH \d|RSI)/.test(t.textContent) && inPane(+t.getAttribute('x')))
       .map(t => +t.getAttribute('y')));
     let rects = [...svg.querySelectorAll('rect[shape-rendering=crispEdges]')]
       .map(r => ({ cx: +r.getAttribute('x') + +r.getAttribute('width') / 2, y: +r.getAttribute('y'), h: +r.getAttribute('height'), fill: r.getAttribute('fill') }))
@@ -44,15 +44,15 @@ test('S12: charts workbench renders panes and controls respond', async ({ page, 
   const chart = page.locator('#wbChart');
   await expect(chart.locator('rect').first()).toBeVisible({ timeout: 10000 });
 
-  // default split: all three pane captions (tier names per owner ruling
-  // 2026-07-22: Pro 1 = swing, Pro 2 = long-term), candles, stoch paths (k+d ×3)
-  for (const cap of ['PRO 1 · LONG-TERM', 'PRO 2 · SWING', 'PRO 3 · DAY TRADING']) {
+  // default split: all three pane captions (names per owner
+  // ruling 2026-12-29), candles, stoch paths (k+d ×3)
+  for (const cap of ['LONG STOCHASTIC', 'SHORT STOCHASTIC', 'DAILY STOCHASTIC']) {
     await expect(chart, `missing pane caption ${cap}`).toContainText(cap);
   }
   expect(await chart.locator('rect').count(), 'candle/volume rects must render').toBeGreaterThan(30);
   expect(await chart.locator('path').count(), 'stochastic %K/%D paths must render').toBeGreaterThanOrEqual(6);
 
-  // Pro 1 zoom seg: clicking 1M moves aria-pressed and redraws
+  // Short zoom seg: clicking 1M moves aria-pressed and redraws
   const before = await chart.locator('rect').count();
   const oneMonth = page.locator('#chartZoom button', { hasText: '1M' });
   await oneMonth.click();
@@ -83,98 +83,93 @@ test('S12: charts workbench renders panes and controls respond', async ({ page, 
      and gear mutate the config named by its ID, so a bar over the wrong chart
      silently retimes the wrong pane — and that is not hypothetical: reordering
      the panes without reordering these bars left the LEFT header driving the
-     SWING config while attached to the LONG-TERM chart (Codex P1). The previous
+     SWING config while attached to the Long chart (Codex P1). The previous
      S12 missed it because it only checked that clicking #chartZoom changed the
      chart's rect count, which is true whichever pane it retimed.
-     Asserted three ways: the visible tags read PRO 1/2/3 in DOM order; the FIRST
-     bar is the long-term one (id wbBar-p2, the deliberate label/id crossing);
-     and that first bar owns #chartZoom2, the control that drives the long-term
-     window — which is what actually proves the leftmost controls belong to the
+     Asserted three ways: the visible tags read LONG, SHORT, DAILY in DOM order; each
+     bar's id says the same; and the first bar owns #chartZoom2, the control that drives
+     the Long window — which is what actually proves the leftmost controls belong to the
      leftmost chart. */
   const bars = await page.evaluate(() => [...document.querySelectorAll('#wbPaneBars .wb-pane-bar')]
     .map(b => ({ id: b.id, tag: b.querySelector('.wb-seg-tag')?.textContent.trim(),
                  segs: [...b.querySelectorAll('.seg')].map(s => s.id) })));
-  expect(bars.map(b => b.tag), 'header bars are numbered left to right').toEqual(['PRO 1', 'PRO 2', 'PRO 3']);
-  expect(bars.map(b => b.id), 'the long-term bar (wbBar-p2) leads, matching the pane order')
-    .toEqual(['wbBar-p2', 'wbBar-p1', 'wbBar-p3']);
-  expect(bars[0].segs, 'the leftmost bar owns the LONG-TERM zoom control, not the swing one')
+  expect(bars.map(b => b.tag), 'header bars are named left to right').toEqual(['LONG', 'SHORT', 'DAILY']);
+  expect(bars.map(b => b.id), 'every bar id names the pane its tag names')
+    .toEqual(['wbBar-long', 'wbBar-short', 'wbBar-daily']);
+  expect(bars[0].segs, 'the leftmost bar owns the Long zoom control, not the Short one')
     .toContain('chartZoom2');
 
-  /* The seg label is POSITIONAL, so "Pro 2" maximises the SWING pane — which
-     is cfg.p1. That crossing is deliberate and lives in wireCharts; asserting
-     it here is what proves the seg follows the on-screen numbering rather than
-     the config key. */
-  await page.locator('#chartLayout button', { hasText: 'Pro 2' }).click();
-  await expect(chart).not.toContainText('PRO 1 · LONG-TERM');
-  await expect(chart).toContainText('PRO 2 · SWING');
+  /* A layout button maximises the pane it names, and says "stochastic" to a screen reader. */
+  await page.locator('#chartLayout').getByRole('button', { name: 'Short stochastic', exact: true }).click();
+  await expect(chart).not.toContainText('LONG STOCHASTIC');
+  await expect(chart).toContainText('SHORT STOCHASTIC');
   await page.locator('#chartLayout button', { hasText: 'Split' }).click();
-  await expect(chart).toContainText('PRO 1 · LONG-TERM');
+  await expect(chart).toContainText('LONG STOCHASTIC');
 
   // per-pane header bars: each gear opens its own popover above its pane.
-  // The weekly-stoch overlay toggle now lives on Pro 2 ALONE (owner ruling
-  // 2026-07-17); Pro 1/Pro 3 show only their native stochastic.
-  // Pro 1 = full set (bb, vol, stoch, 5 SMAs, 3 S/R = 11 boxes + 2 style
-  // radios); Pro 3 = slim day-trading panel (bb, vol, stoch) PLUS the
+  // The weekly-stoch overlay toggle now lives on Long ALONE (owner ruling
+  // 2026-07-17); Short/Daily show only their native stochastic.
+  // Short = full set (bb, vol, stoch, 5 SMAs, 3 S/R = 11 boxes + 2 style
+  // radios); Daily = slim day-trading panel (bb, vol, stoch) PLUS the
   // Session -> Extended hours toggle (owner request 2026-07-29) = 4 boxes.
-  // Pro 3 alone gets that toggle: it is the only intraday tier.
+  // Daily alone gets that toggle: it is the only intraday tier.
   // 16 -> 11 on 2026-08-08: the SMA price display group (5 boxes, a price tag
   // at each enabled SMA's right edge) was removed from all three panes by owner
   // request. The group's ABSENCE is asserted by name below, so a silent return
   // of the feature fails here rather than only moving a count nobody reads.
-  await page.locator('#wbGear-p1').click();
-  await expect(page.locator('#wbSettings-p1')).toBeVisible();
-  expect(await page.locator('#wbSettings-p1 input[type=radio]').count()).toBe(2);
-  expect(await page.locator('#wbSettings-p1 input[type=checkbox]').count()).toBe(12);
+  await page.locator('#wbGear-short').click();
+  await expect(page.locator('#wbSettings-short')).toBeVisible();
+  expect(await page.locator('#wbSettings-short input[type=radio]').count()).toBe(2);
+  expect(await page.locator('#wbSettings-short input[type=checkbox]').count()).toBe(12);
   /* 12 rather than 11 since "S/R from → Prior peaks & troughs" was added. The
      count alone is a magic number nobody reads, so the control is also
      asserted BY NAME and by default state: it must be OFF, because pivots
      measure better (+8.34 vs +6.58 like-for-like) and this is an opt-in for
      reading the chart the way the reference terminal frames it. A default
      flipped by accident would silently change what every S/R line means. */
-  const srSrc = page.locator('#wbSettings-p1 label', { hasText: 'Prior peaks & troughs' });
+  const srSrc = page.locator('#wbSettings-short label', { hasText: 'Prior peaks & troughs' });
   await expect(srSrc).toBeVisible();
   expect(await srSrc.locator('input[type=checkbox]').isChecked(),
     'prior-peaks S/R is opt-in — pivots remain the default').toBe(false);
   // the SMA LINES stay — only their price tags went
-  await expect(page.locator('#wbSettings-p1', { hasText: 'Moving averages' })).toBeVisible();
-  expect(await page.locator('#wbSettings-p1 .wb-set-group', { hasText: 'SMA price display' }).count(),
+  await expect(page.locator('#wbSettings-short', { hasText: 'Moving averages' })).toBeVisible();
+  expect(await page.locator('#wbSettings-short .wb-set-group', { hasText: 'SMA price display' }).count(),
     'SMA price display was removed from every pane').toBe(0);
-  /* "Pro 3 ALONE carries the Extended-hours toggle" is a claim about the other
-     two popovers as much as about Pro 3, and only Pro 3's was ever opened for it.
-     The SWING popover (wbGear-p1, captioned PRO 2) is open right now; the
-     LONG-TERM one (wbGear-p2, captioned PRO 1) was never opened at all. Titles
-     are read too, since the popover title map is one of the three places the
-     positional PRO number crosses the config key. */
+  /* "Daily ALONE carries the Extended-hours toggle" is a claim about the other
+     two popovers as much as about Daily, and only Daily's was ever opened for it.
+     The Short popover is open right now; the Long one was never opened at all.
+     Titles are read too: a title naming another pane would send the owner's
+     change to the wrong chart. */
   const noExt = async (id, why) => {
     expect(await page.locator(`#${id} label`, { hasText: /extended hours/i }).count(), `${why}: no Extended-hours toggle`).toBe(0);
     expect(await page.locator(`#${id} .wb-set-group`, { hasText: /^Session/ }).count(), `${why}: no Session group`).toBe(0);
   };
-  await expect(page.locator('#wbSettings-p1')).toContainText('PRO 2 · SWING');
-  await noExt('wbSettings-p1', 'SWING (Pro 2)');
-  expect(await page.locator('#wbSettings-p1 label', { hasText: 'Stochastic (weekly)' }).count(),
-    'the weekly overlay is the LONG-TERM pane\'s alone').toBe(0);
-  await page.locator('#wbGear-p2').click();
-  await expect(page.locator('#wbSettings-p2')).toBeVisible();
-  await expect(page.locator('#wbSettings-p1'), 'opening a second gear closes the first').toBeHidden();
-  await expect(page.locator('#wbSettings-p2')).toContainText('PRO 1 · LONG-TERM');
-  expect(await page.locator('#wbSettings-p2 input[type=radio]').count(), 'chart-style radios').toBe(2);
-  expect(await page.locator('#wbSettings-p2 input[type=checkbox]').count(), 'indicator, SMA, S/R and weekly-stochastic boxes').toBe(14);
-  await expect(page.locator('#wbSettings-p2 label', { hasText: 'Stochastic (weekly)' }),
-    'the weekly overlay toggle lives on the LONG-TERM pane').toBeVisible();
-  await noExt('wbSettings-p2', 'LONG-TERM (Pro 1)');
-  await page.locator('#wbGear-p3').click();
-  await expect(page.locator('#wbSettings-p2')).toBeHidden();
-  await expect(page.locator('#wbSettings-p3')).toContainText('PRO 3 · DAY TRADING');
-  expect(await page.locator('#wbSettings-p3 .wb-set-group', { hasText: /^Session/ }).count(),
-    'Pro 3 carries the Session group').toBe(1);
-  expect(await page.locator('#wbSettings-p3 input[type=checkbox]').count()).toBe(4);
+  await expect(page.locator('#wbSettings-short')).toContainText('SHORT STOCHASTIC');
+  await noExt('wbSettings-short', 'Short');
+  expect(await page.locator('#wbSettings-short label', { hasText: 'Stochastic (weekly)' }).count(),
+    'the weekly overlay is the Long pane\'s alone').toBe(0);
+  await page.locator('#wbGear-long').click();
+  await expect(page.locator('#wbSettings-long')).toBeVisible();
+  await expect(page.locator('#wbSettings-short'), 'opening a second gear closes the first').toBeHidden();
+  await expect(page.locator('#wbSettings-long')).toContainText('LONG STOCHASTIC');
+  expect(await page.locator('#wbSettings-long input[type=radio]').count(), 'chart-style radios').toBe(2);
+  expect(await page.locator('#wbSettings-long input[type=checkbox]').count(), 'indicator, SMA, S/R and weekly-stochastic boxes').toBe(14);
+  await expect(page.locator('#wbSettings-long label', { hasText: 'Stochastic (weekly)' }),
+    'the weekly overlay toggle lives on the Long pane').toBeVisible();
+  await noExt('wbSettings-long', 'Long');
+  await page.locator('#wbGear-daily').click();
+  await expect(page.locator('#wbSettings-long')).toBeHidden();
+  await expect(page.locator('#wbSettings-daily')).toContainText('DAILY STOCHASTIC');
+  expect(await page.locator('#wbSettings-daily .wb-set-group', { hasText: /^Session/ }).count(),
+    'Daily carries the Session group').toBe(1);
+  expect(await page.locator('#wbSettings-daily input[type=checkbox]').count()).toBe(4);
   // The extended-hours control is present, OFF by default, and actually toggles.
   // Off since 2026-08-20 — owner: "remove the off market candles, I just wanna
   // see open sessions candles in pro three". It was on from 2026-07-29 until
   // then, and this assertion carried that default; it is the default that
   // changed, not the control. Asserting the state in BOTH directions is what
   // makes this a test of the toggle rather than of whichever default is current.
-  const ext = page.locator('#wbSettings-p3 label', { hasText: 'Extended hours' });
+  const ext = page.locator('#wbSettings-daily label', { hasText: 'Extended hours' });
   await expect(ext).toBeVisible();
   const extBox = ext.locator('input[type=checkbox]');
   await expect(extBox, 'extended hours is off by default').not.toBeChecked();
@@ -185,22 +180,22 @@ test('S12: charts workbench renders panes and controls respond', async ({ page, 
   // stored `ext: true` UNMARKED and the next load's migration cleared it — the toggle held only
   // until the next reload, on every fresh browser.
   await page.reload();
-  await expect(page.locator('#wbChart')).toContainText('PRO 3 · DAY TRADING', { timeout: 15000 });
-  await page.locator('#wbGear-p3').click();
+  await expect(page.locator('#wbChart')).toContainText('DAILY STOCHASTIC', { timeout: 15000 });
+  await page.locator('#wbGear-daily').click();
   await expect(extBox, 'extended hours is still ON after a reload').toBeChecked();
   await extBox.uncheck();
   await expect(extBox, 'and off again').not.toBeChecked();
 });
 
-// S25 — Pro 2 colours candles by the WEEKLY STOCHASTIC CROSSOVER, not open/close
+// S25 — Long colours candles by the WEEKLY STOCHASTIC CROSSOVER, not open/close
 // and not the fast daily (owner ruling 2026-07-30): %K (red) above %D (yellow)
-// = green candle, below = red. Pro 1 keeps price colouring.
+// = green candle, below = red. Short keeps price colouring.
 //
 // Read off the rendered SVG rather than by comparing the two panes' colour
 // sequences to each other — the panes run different default windows (63 vs 126
-// bars), so "the sequences differ" would pass even with Pro 2 silently fallen
+// bars), so "the sequences differ" would pass even with Long silently fallen
 // back to price colouring, which is the exact regression at issue. Both the
-// daily strip and Pro 1 serve as negative controls: the rule must hold against
+// daily strip and Short serve as negative controls: the rule must hold against
 // the weekly series and visibly FAIL against the other two, or the check isn't
 // distinguishing which stochastic is in play.
 test('S25: long-term candles follow the weekly stochastic; swing follows open/close', async ({ page, renderWitness }) => {
@@ -251,14 +246,10 @@ test('S25: long-term candles follow the weekly stochastic; swing follows open/cl
       return { agree, disagree };
     };
     return {
-      /* Located by DOCTRINE NAME, never by the pane number. The number is
-         positional and the panes were reordered on 2026-08-25 (long-term first);
-         matching /^PRO 2/ silently pointed these probes at the wrong pane, which
-         is how a rule about the weekly stochastic came to be checked against the
-         swing pane. The doctrine name is the stable identity. */
-      weekly: read(/LONG-TERM/, /CANDLE COLOUR/),     // the rule
-      daily: read(/LONG-TERM/, /· DAILY$/),           // must NOT be what drives it
-      swing: read(/SWING/, /· DAILY$/),               // must still follow price
+      /* Located by the pane's name, never by its position. */
+      weekly: read(/^LONG STOCH/, /CANDLE COLOUR/),     // the rule
+      daily: read(/^LONG STOCH/, /· DAILY BARS$/),           // must NOT be what drives it
+      swing: read(/^SHORT STOCH/, /· DAILY BARS$/),               // must still follow price
     };
   });
 
@@ -266,7 +257,7 @@ test('S25: long-term candles follow the weekly stochastic; swing follows open/cl
   expect(probe.weekly.agree, 'long-term candles sampled').toBeGreaterThan(40);
   expect(probe.swing.agree + probe.swing.disagree, 'swing candles sampled').toBeGreaterThan(20);
 
-  // Pro 2: EVERY candle must match the WEEKLY crossover — no exceptions.
+  // Long: EVERY candle must match the WEEKLY crossover — no exceptions.
   expect(probe.weekly.disagree, 'every long-term candle matches the weekly %K vs %D').toBe(0);
 
   // ...and must NOT be explainable by the fast daily strip in the same pane —
@@ -274,7 +265,7 @@ test('S25: long-term candles follow the weekly stochastic; swing follows open/cl
   expect(probe.daily.disagree, 'long-term colour is the weekly series, not the daily one')
     .toBeGreaterThan(probe.daily.agree * 0.2);
 
-  // Pro 1 is the control: it follows open/close, so it must contradict its own
+  // Short is the control: it follows open/close, so it must contradict its own
   // stochastic on a real share of bars. Zero here would mean the rule leaked.
   expect(probe.swing.disagree, 'the swing pane still follows open/close, not the stochastic')
     .toBeGreaterThan(probe.swing.agree * 0.1);
@@ -382,7 +373,7 @@ test('S28: the charts quote cache is timestamped and its TTL is session-aware', 
   expect([60000, 900000], 'TTL must be one of the two session cadences').toContain(run.ttl);
 });
 
-// S34 — Pro 2 "steady" candle colour (owner ruling 2026-08-05). Steady mode
+// S34 — Long "steady" candle colour (owner ruling 2026-08-05). Steady mode
 // acts on a crossover INSIDE the 30–80 band and ignores one out in the
 // extremes, where the doctrine says the turn has not confirmed yet. Measured
 // over ~2y across the 25 charted symbols: 650 colour changes -> 413, with all
@@ -404,11 +395,11 @@ test('S34: steady mode repaints the long-term pane, and a bar keeps its colour a
   await gotoDemo(page, '#wbChart', 10000, 800);
   await installPaneProbe(page);
 
-  /* Colours of the RIGHTMOST candles in Pro 2, newest first. Keyed from the
+  /* Colours of the RIGHTMOST candles in Long, newest first. Keyed from the
      right edge on purpose: the last N bars are the same N bars at any zoom, so
      two reads stay comparable while every x-coordinate has moved. */
   const colours = n => page.evaluate(count => {
-    const pane = window.__pane(/LONG-TERM/);   // by doctrine, not by number
+    const pane = window.__pane(/^LONG STOCH/);
     if (pane.err) return pane;
     return pane.rects.sort((a, c) => c.cx - a.cx).slice(0, count).map(r => r.fill.includes('gain'));
   }, n);
@@ -429,7 +420,7 @@ test('S34: steady mode repaints the long-term pane, and a bar keeps its colour a
   /* Arm it through the gear popover's own checkbox rather than by poking
      wbState — the control is what the owner touches, and a state-only test
      would still pass if the checkbox were never wired to the redraw. */
-  await page.locator('#wbGear-p2').click();
+  await page.locator('#wbGear-long').click();
   await page.getByLabel(/Steady \(ignore crosses in the extremes\)/i).check();
   await page.waitForTimeout(400);
 
@@ -473,9 +464,9 @@ test('S34: steady mode repaints the long-term pane, and a bar keeps its colour a
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SCENARIO 36 — Pro 1 / Pro 2 spans are sticky (owner request 2026-08-09: they
+// SCENARIO 36 — Short / Long spans are sticky (owner request 2026-08-09: they
 // reset to 3M/6M on every refresh). Two things have to hold and only one is
-// obvious. The spans must survive a reload INDEPENDENTLY — restoring Pro 1 to
+// obvious. The spans must survive a reload INDEPENDENTLY — restoring one to
 // its own default would look like success while doing nothing — and a corrupt
 // stored value must fall back rather than size a window no preset matches,
 // which would leave every seg button unpressed and the pane at a width nothing
@@ -487,23 +478,23 @@ test('S36: the swing and long-term spans survive a reload, and a bad one falls b
   test.setTimeout(90_000);
   await gotoDemo(page, '#wbChart', 20000);
   const pressed = async () => page.evaluate(() => ({
-    p1: [...document.querySelectorAll('#chartZoom button')].find(b => b.getAttribute('aria-pressed') === 'true')?.textContent,
-    p2: [...document.querySelectorAll('#chartZoom2 button')].find(b => b.getAttribute('aria-pressed') === 'true')?.textContent,
+    short: [...document.querySelectorAll('#chartZoom button')].find(b => b.getAttribute('aria-pressed') === 'true')?.textContent,
+    long: [...document.querySelectorAll('#chartZoom2 button')].find(b => b.getAttribute('aria-pressed') === 'true')?.textContent,
   }));
   // defaults
-  expect(await pressed()).toEqual({ p1: '3M', p2: '6M' });
+  expect(await pressed()).toEqual({ short: '3M', long: '6M' });
 
   // pick spans that BOTH differ from the defaults, so a reload that silently
   // ignored the store could not accidentally match
   await page.locator('#chartZoom button', { hasText: '1M' }).click();
   await page.locator('#chartZoom2 button', { hasText: '1Y' }).click();
   await page.waitForTimeout(600);
-  expect(await pressed()).toEqual({ p1: '1M', p2: '1Y' });
+  expect(await pressed()).toEqual({ short: '1M', long: '1Y' });
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('#wbChart')).toBeVisible({ timeout: 20000 });
   await page.waitForTimeout(800);
-  expect(await pressed(), 'both spans restore, independently').toEqual({ p1: '1M', p2: '1Y' });
+  expect(await pressed(), 'both spans restore, independently').toEqual({ short: '1M', long: '1Y' });
 
   // a hand-edited / corrupt value is not trusted
   await page.evaluate(() => {
@@ -513,7 +504,26 @@ test('S36: the swing and long-term spans survive a reload, and a bad one falls b
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('#wbChart')).toBeVisible({ timeout: 20000 });
   await page.waitForTimeout(800);
-  expect(await pressed(), 'an unrecognised span falls back to the default').toEqual({ p1: '3M', p2: '6M' });
+  expect(await pressed(), 'an unrecognised span falls back to the default').toEqual({ short: '3M', long: '6M' });
+
+  /* Settings saved while the panes were numbered (wb_cfg_v3: p1 = Short, p2 = Long, p3 = Daily) reach the pane
+     they were made on, and the old entry is left as it was. Each pane gets a mark the other two lack. */
+  const v3 = await page.evaluate(() => {
+    const d = WB_CFG_DEFAULT();
+    const old = { p1: { ...d.short, type: 'line' }, p2: { ...d.long, stochSteady: true }, p3: { ...d.daily, ext: true }, extDefaultOff2026_08_20: true };
+    localStorage.removeItem('wb_cfg_v4');
+    localStorage.setItem('wb_cfg_v3', JSON.stringify(old));
+    return JSON.stringify(old);
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(page.locator('#wbChart')).toContainText('(STEADY)', { timeout: 20000 });
+  expect(await page.evaluate(() => {
+    const c = wbState.cfg;
+    return { types: [c.long.type, c.short.type, c.daily.type], steady: [c.long.stochSteady, !!c.short.stochSteady], ext: c.daily.ext, old: Object.keys(c).filter(k => /^p\d/.test(k)) };
+  }), 'each pane keeps the settings made on it').toEqual({ types: ['candle', 'line', 'candle'], steady: [true, false], ext: true, old: [] });
+  await page.locator('#wbLock-long').click();   // any change saves
+  expect(await page.evaluate(() => [localStorage.getItem('wb_cfg_v3'), JSON.parse(localStorage.getItem('wb_cfg_v4')).long.scrollLock]),
+    'saved under the new names, the old entry untouched').toEqual([v3, true]);
 });
 
 test('S37: every pane pins a last-price tab, and panning does not restate it', async ({ page, renderWitness }) => {
@@ -548,7 +558,7 @@ test('S37: every pane pins a last-price tab, and panning does not restate it', a
   });
 
   const before = await tabs();
-  expect(before.flags, 'one tab per pane — Pro 1, Pro 2, Pro 3').toBe(3);
+  expect(before.flags, 'one tab per pane — Long, Short, Daily').toBe(3);
   expect(before.labels).toHaveLength(3);
   // all three panes chart the same symbol, so they must agree on its price;
   // a per-pane number would mean the tab is reading the visible window
@@ -559,7 +569,7 @@ test('S37: every pane pins a last-price tab, and panning does not restate it', a
     expect(y).toBeLessThan(before.height);
   }
 
-  // Pan Pro 1 back through history. The newest bar leaves the viewport, but
+  // Pan the leftmost pane back through history. The newest bar leaves the viewport, but
   // "the last price" is a fact about now, not about the right edge — if the
   // tab were drawn from the last VISIBLE bar it would now label an old close
   // as the current price.
@@ -631,7 +641,7 @@ test('S39: every pane draws a volume average, spanning the full window', async (
   const ma = await page.evaluate(() => {
     const svg = document.getElementById('wbChart');
     const titles = [...svg.querySelectorAll('text')]
-      .filter(t => /^PRO \d/.test(t.textContent))
+      .filter(t => /^(LONG|SHORT|DAILY) STOCHASTIC/.test(t.textContent))
       .map(t => ({ t: t.textContent, x: t.getBBox().x }))
       .sort((a, b) => a.x - b.x);
     const bandOf = (x) => {
@@ -662,14 +672,14 @@ test('S39: every pane draws a volume average, spanning the full window', async (
   // Asserted as a SET, not by index: the panes were reordered on 2026-08-25 and
   // ma[0] silently became the long-term pane, so an index-based check was
   // measuring a different window than its own message claimed.
-  const byPane = Object.fromEntries(ma.filter(m => m.pane).map(m => [m.pane.replace(/ · .*/, '') + '|' + (/LONG-TERM/.test(m.pane) ? 'LONG' : /SWING/.test(m.pane) ? 'SWING' : 'DAY'), m.pts]));
+  const byPane = Object.fromEntries(ma.filter(m => m.pane).map(m => [m.pane.replace(/ · .*/, '') + '|' + (/^LONG STOCH/.test(m.pane) ? 'LONG' : /^SHORT STOCH/.test(m.pane) ? 'SHORT' : 'DAILY'), m.pts]));
   const ptsFor = (doc) => {
     const k = Object.keys(byPane).find(k => k.endsWith('|' + doc));
     return k ? byPane[k] : null;
   };
-  expect(ptsFor('LONG'), 'the LONG-TERM pane opens on 6M and its average covers all 126 bars '
+  expect(ptsFor('LONG'), 'the Long pane opens on 6M and its average covers all 126 bars '
     + '(computed from the visible window it would be 106, and the strip would start bare)').toBe(126);
-  expect(ptsFor('SWING'), 'the SWING pane opens on 3M and its average covers all 63 bars '
+  expect(ptsFor('SHORT'), 'the Short pane opens on 3M and its average covers all 63 bars '
     + '(computed from the visible window it would be 44)').toBe(63);
 });
 
@@ -692,11 +702,11 @@ test('S71: the SMA lines draw in distinct colours — the 100-day is no longer t
   const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   const MIN = 60;   // RGB distance below which two lines read as one colour (yellow vs the old 100 was 0)
 
-  // ── 1. the SWING pane with every average on, switched on through its own gear (not by poking the config) ──
-  await page.locator('#wbGear-p1').click();
-  await expect(page.locator('#wbSettings-p1')).toBeVisible();
+  // ── 1. the Short pane with every average on, switched on through its own gear (not by poking the config) ──
+  await page.locator('#wbGear-short').click();
+  await expect(page.locator('#wbSettings-short')).toBeVisible();
   for (const n of [1, 100, 200]) {
-    const box = page.locator('#wbSettings-p1 label', { hasText: `SMA (${n})` }).locator('input[type=checkbox]');
+    const box = page.locator('#wbSettings-short label', { hasText: `SMA (${n})` }).locator('input[type=checkbox]');
     await box.check();
   }
   await expect.poll(() => page.locator('#wbChart path[data-sma]').count(), { timeout: 8000, message: 'all five averages are drawn (25 and 50 are on by default)' }).toBe(5);
@@ -792,7 +802,7 @@ test('S74: a short-history strip draws a PARTIAL dashed line — the same formul
   expect(math.flat, 'a flat range reads 50, as in the real series').toBe(50);
   expect(math.tiny, 'fewer than ten bars give nothing to draw').toBe(true);
 
-  // ── helpers: put a short-history symbol on the chart, read what the LONG-TERM pane drew, hover it
+  // ── helpers: put a short-history symbol on the chart, read what the Long pane drew, hover it
   const inject = (sym, n) => page.evaluate(([sym, n]) => {
     const base = wbState.data.symbols['SPY'];
     const s = {}; for (const k of ['t', 'o', 'h', 'l', 'c', 'v']) s[k] = base[k].slice(-n);
@@ -802,9 +812,9 @@ test('S74: a short-history strip draws a PARTIAL dashed line — the same formul
   }, [sym, n]);
   const read = () => page.evaluate(() => {
     const svg = document.getElementById('wbChart');
-    const overlay = svg.querySelector('rect[style*="cursor: grab"]');            // the first pane drawn is the LONG-TERM one
+    const overlay = svg.querySelector('rect[style*="cursor: grab"]');            // the first pane drawn is the Long one
     const pts = (el) => (el.getAttribute('d').match(/[ML][-\d.]+[ ,][-\d.]+/g) || []).map((s) => s.slice(1).split(/[ ,]/).map(Number));
-    const pane = window.__pane(/LONG-TERM/);
+    const pane = window.__pane(/^LONG STOCH/);
     const texts = [...svg.querySelectorAll('text')];
     const cap = texts.find((t) => /CANDLE COLOUR/.test(t.textContent) && pane.inPane(+t.getAttribute('x')));
     const solid = [...svg.querySelectorAll('path[stroke]:not([data-partial])')].map((p) => ({ p, b: p.getBBox() }))
@@ -836,7 +846,7 @@ test('S74: a short-history strip draws a PARTIAL dashed line — the same formul
   };
   const noteFor = (plotW, n) => (plotW >= 230 ? `PARTIAL — ${n} OF 120 BARS · CANDLES BY PRICE` : `PARTIAL ${n}/120`);
 
-  // ── 2. 70 bars: NO real line at all. Two dashed dim lines in the LONG-TERM weekly strip, the note, no "insufficient", the candles still by price, the real series untouched
+  // ── 2. 70 bars: NO real line at all. Two dashed dim lines in the Long pane's weekly strip, the note, no "insufficient", the candles still by price, the real series untouched
   expect(await inject('NEWA', 70)).toBe(70);
   await page.waitForTimeout(900);
   const a = await read();
@@ -853,12 +863,12 @@ test('S74: a short-history strip draws a PARTIAL dashed line — the same formul
   expect(a.insufficient, 'no more INSUFFICIENT HISTORY').toBe(0);
   expect(await page.evaluate(() => { const w = weeklyStochOnDaily(wbState.data.symbols.NEWA); return [w.k.some((v) => v != null), w.d.some((v) => v != null)]; }), 'the REAL weekly series is still empty — the partial one is a picture only').toEqual([false, false]);
   const candles = await page.evaluate(() => {
-    const { rects } = window.__pane(/LONG-TERM/);
+    const { rects } = window.__pane(/^LONG STOCH/);
     const s = wbState.data.symbols.NEWA;
     const r = [...rects].sort((x, y) => x.cx - y.cx);
     return { n: r.length, bars: s.c.length, agree: r.filter((c, i) => c.fill.includes('gain') === (s.c[i] >= s.o[i])).length };
   });
-  expect(candles.n, 'every candle of the LONG-TERM pane is read').toBe(70);
+  expect(candles.n, 'every candle of the Long pane is read').toBe(70);
   expect(candles.agree, 'the candles are coloured by PRICE direction while there is no real %D (the note says so)').toBe(70);
   expect(await hover(0.5), 'the hover readout marks a partial value with ~').toMatch(/W~ \d+\/\d+/);
   expect(await hover(0.5), 'and never passes it off as the real W reading').not.toMatch(/\bW \d/);
@@ -901,7 +911,7 @@ test('S74: a short-history strip draws a PARTIAL dashed line — the same formul
 //
 // Each pane has a draggable bar above its VOLUME pane and above every stochastic strip, drawn as a faint line with a
 // 56x5 white pill centred on it. The pill above a strip used to share a 14px band with the strip's caption
-// (`STOCH 14-3-3 · DAILY`), which starts at the LEFT: any caption wider than about half the plot ran underneath the
+// (`STOCH 14-3-3 · DAILY BARS`), which starts at the LEFT: any caption wider than about half the plot ran underneath the
 // centred pill and lost its tail, and on a phone every strip caption did (owner 2026-10-19, "fix the resize grip
 // pills"). The band is now 20px and the pill has the upper half of it to itself.
 //
@@ -1004,9 +1014,9 @@ test('S76: the resize-grip pills never cover a strip caption, stay centred on th
 // S79 — Low-risk UI fixes from the 2026-10-24 browser test, read off the live layout at the project's OWN width:
 // a panel title beside a long live stamp keeps its whole word (it was "MARK…" / "N…"), the heatmap header wraps on a
 // phone instead of cutting its title or scrolling the page, the Markets tiles' after-hours line is small with its tag
-// set apart (it had no rule: 15px, "+0.40%after hrs"), the Pro 1 / Pro 2 span presets are ALL on screen (they scrolled
+// set apart (it had no rule: 15px, "+0.40%after hrs"), the Long / Short span presets are ALL on screen (they scrolled
 // sideways with no cue, only 1M and 3M showing on a phone), and no two numbers of a chart axis ladder overprint one
-// another (a phone's Pro 1 printed 17 price labels on top of each other).
+// another (a phone's first pane printed 17 price labels on top of each other).
 test('S79: panel titles stay whole, the after-hours line is small, every span preset shows, axis labels never overprint', async ({ page, renderWitness }) => {
   renderWitness();
   test.setTimeout(60_000);
@@ -1049,7 +1059,7 @@ test('S79: panel titles stay whole, the after-hours line is small, every span pr
     expect(x.h, `after-hours line ${i} takes at most two short lines`).toBeLessThanOrEqual(32);
   }
 
-  // ── 3. every span preset of Pro 1 and Pro 2 is on screen, none behind a sideways scroll
+  // ── 3. every span preset of Long and Short is on screen, none behind a sideways scroll
   for (const id of ['chartZoom2', 'chartZoom']) {
     const s = await page.evaluate((id) => {
       const g = document.getElementById(id), gb = g.getBoundingClientRect();

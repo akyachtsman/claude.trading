@@ -326,8 +326,8 @@ const CHART_BARS = 800; /* matches the feeds' KEEP_BARS: ~3y view + warmup */
      also why its weekly line is smooth and still updates daily. */
 const STOCH = { k: 14, kSmooth: 3, d: 3 };
 const WSTOCH = { k: 92, kSmooth: 15, d: 15 };
-/* Intraday (Pro 3) — fitted 2026-07-22 from the terminal's Pro 3 hover readout
-   (INTC, bar Jul 21 10:00 ET): the terminal's Pro 3 runs 15-MINUTE bars (its
+/* Intraday (the Daily stochastic pane) — fitted 2026-07-22 from the terminal's day-trading pane hover readout
+   (INTC, bar Jul 21 10:00 ET): the terminal's day-trading pane runs 15-MINUTE bars (its
    hover OHLC matched our 5-min feed aggregated to 15-min exactly, ±0.02), and
    the readout %K 79.21/%D 59.86 fits 10-3-3 slow (err 0.078). Single-anchor
    fit — %K alone was lookback-degenerate, %D picked 10 — but corroborated

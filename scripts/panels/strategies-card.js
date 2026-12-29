@@ -160,7 +160,7 @@ function lyCardFill(st) {
   fb.append(fh, lyFlagList(st));
   body.appendChild(fb);
   const cb = el('div', 'ly-block');
-  const ch = el('div', 'ly-layer-h'); ch.append(el('h3', null, 'Price, 13-week stochastic and daily stochastic'), el('span', 'ly-muted', 'last 180 sessions'));
+  const ch = el('div', 'ly-layer-h'); ch.append(el('h3', null, 'Price, 13-week and Short (14-3-3) stochastics'), el('span', 'ly-muted', 'last 180 sessions'));
   const charts = el('div', 'ly-charts');
   cb.append(ch, charts);
   body.appendChild(cb);
@@ -192,7 +192,7 @@ function lyDrawCharts(box, st) {
   const c1 = svgEl('line', { class: 'ly-cross', y1: t, y2: H - bt, x1: -9, x2: -9 });
   s1.appendChild(c1);
   const H2 = 120, t2 = 8, b2 = 8, Y2 = v => (v == null ? null : t2 + (100 - v) / 100 * (H2 - t2 - b2));
-  const s2 = svgEl('svg', { class: 'ly-ch', viewBox: '0 0 ' + W + ' ' + H2, role: 'img', 'aria-label': st.sym + ' 13-week stochastic and daily stochastic with the 20, 30 and 80 lines' });
+  const s2 = svgEl('svg', { class: 'ly-ch', viewBox: '0 0 ' + W + ' ' + H2, role: 'img', 'aria-label': st.sym + ' 13-week and Short (14-3-3) stochastics with the 20, 30 and 80 lines' });
   [20, 30, 80].forEach(v => {
     s2.appendChild(svgEl('line', { class: 'ly-lvl', x1: l, x2: W - r, y1: Y2(v), y2: Y2(v) }));
     const tx = svgEl('text', { x: W - r + 6, y: Y2(v) + 3.5 }); tx.textContent = String(v); s2.appendChild(tx);
@@ -206,7 +206,7 @@ function lyDrawCharts(box, st) {
     ro.textContent = '';
     ro.appendChild(el('span', null, lyDay(dates[i])));
     [['ly-k-px', 'Close', fx(px[i])], ['ly-k-25', '25-day', fx(m25[i])], ['ly-k-50', '50-day', fx(m50[i])], ['ly-k-200', '200-day', fx(m200[i])],
-      ['ly-k-wk', '13-week stochastic', fk(wk[i])], ['ly-k-dk', 'Daily stochastic', fk(dk[i])]].forEach(([cls, a, v]) => {
+      ['ly-k-wk', '13-week stochastic', fk(wk[i])], ['ly-k-dk', 'Short stochastic', fk(dk[i])]].forEach(([cls, a, v]) => {
       const s = el('span', 'ly-key ' + cls); s.appendChild(el('b', null, a + ' ' + v)); ro.appendChild(s);
     });
   };

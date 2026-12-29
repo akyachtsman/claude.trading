@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-/* The morning scan: which watchlist stocks just crossed a Pro 1 line, and which holdings have a run of red days.
+/* The morning scan: which watchlist stocks just crossed a line on their Long stochastic, and which holdings have a run of red days.
 
      node tools/watchlist-scan.mjs                       # whole roster, prints JSON
-     node tools/watchlist-scan.mjs --pane=2              # the SWING pane (Pro 2, 14-3-3) instead of Pro 1 (the default)
+     node tools/watchlist-scan.mjs --pane=short          # the Short stochastic (14-3-3) instead of the Long one (the default)
      node tools/watchlist-scan.mjs --symbols=AAPL,MSFT   # just these (no roster call)
      node tools/watchlist-scan.mjs --holdings=file.json  # also: trailing down-day (red) runs for a JSON array of LONG positions' symbols
      node tools/watchlist-scan.mjs --shorts=file.json    # also: trailing up-day runs for a JSON array of SHORT positions' symbols; `alert` says whether to email
@@ -13,11 +13,11 @@
    symbol in one go (~240 in ~15 s) and hands a short, exact table to whoever writes the report.
 
    The math is the DASHBOARD'S OWN: `stochSeries` and `rsiSeries` are loaded out of scripts/data.js, so a reading here is
-   the number Pro 1 / Pro 2 draw — it cannot drift from a second copy. Pro 1 is the LONG-TERM pane, the 92-15-15 slow
-   stochastic on daily bars (WSTOCH); %K is the red line, %D the yellow one, and its strip draws its lines at 30 and 80.
+   the number the Long and Short stochastic charts draw — it cannot drift from a second copy. The Long stochastic is the
+   92-15-15 slow stochastic on daily bars (WSTOCH); %K is the red line, %D the yellow one, and its strip draws its lines at 30 and 80.
 
-   `--pane=2` runs the same two definitions on Pro 2, the SWING pane (14-3-3, daily). Pro 1 is the default because that is what
-   the owner's scheduled questions say; the Ask-the-desk answers to them have been reading the swing pane instead.
+   `--pane=short` runs the same two definitions on the Short stochastic (14-3-3 on daily bars). Long is the default because the
+   owner's scheduled questions name it (as "Pro 1", its name until 2026-12-29). A pane here is a CHART, never a position's side.
 
    Definitions (the owner's own scheduled questions):
      up30    %K was at or under 30 on the previous bar and is over 30 now, with %K above %D     ("crossing up 30 ... red above yellow")
@@ -247,7 +247,7 @@ export function realignHits(hits, calendar, session, lookback) {
 }
 
 export function buildScans(results, dash, pane, lookback) {
-  const cfg = pane === 2 ? dash.STOCH : dash.WSTOCH, scans = [], unpriced = [], ready = [];
+  const cfg = pane === 'short' ? dash.STOCH : dash.WSTOCH, scans = [], unpriced = [], ready = [];
   const need = barsNeeded(cfg, lookback);
   for (const [sym, b] of results) {
     const prep = prepareRows(b, cfg, lookback);
@@ -326,8 +326,8 @@ export function fileHolding(holdings, h, side = 'long') {
 function readings(dash, rows, pane) {
   const s = { t: rows.map(x => x.date), o: rows.map(x => x.o), h: rows.map(x => x.h), l: rows.map(x => x.l), c: rows.map(x => x.c), v: rows.map(x => x.v) };
   const n = s.c.length, r2 = v => (v == null || !isFinite(v) ? null : Math.round(v * 100) / 100);
-  const long = dash.stochSeries(s, dash.WSTOCH), swing = dash.stochSeries(s, dash.STOCH), rsi = dash.rsiSeries(s);
-  return { s, n, p1: pane === 2 ? swing : long, p2: pane === 2 ? long : swing, rsi, r2 };   // p1 = the pane being scanned, p2 = the other one
+  const long = dash.stochSeries(s, dash.WSTOCH), short = dash.stochSeries(s, dash.STOCH), rsi = dash.rsiSeries(s);
+  return { s, n, p1: pane === 'short' ? short : long, p2: pane === 'short' ? long : short, rsi, r2 };   // p1 = the chart being scanned, p2 = the other one
 }
 
 export const fileHit = (out, h) => out[h.kind][h.ago === 0 ? 'latest' : 'earlier'].push(h.rec);
@@ -411,7 +411,7 @@ async function main() {
   const arg = k => (process.argv.find(a => a.startsWith('--' + k + '=')) || '').split('=').slice(1).join('=');
   const now = new Date(), dash = loadDashboard();
   const lookback = Math.max(1, +arg('lookback') || 3);
-  const pane = arg('pane') === '2' ? 2 : 1;                       // 1 = LONG-TERM 92-15-15 (WSTOCH), 2 = SWING 14-3-3 (STOCH)
+  const pane = ['short', '2'].includes(arg('pane')) ? 'short' : 'long';   // long = 92-15-15 (WSTOCH), short = 14-3-3 (STOCH); '2' is its old name
   const minStreak = minStreakFrom(arg('min-streak'));
 
   let symbols, rosterInfo = null;
@@ -427,7 +427,7 @@ async function main() {
 
   const runDeadline = Date.now() + RUN_BUDGET_MS;
   const results = await pool(symbols, 8, async sym => [sym, await bars(sym, now, runDeadline)]);
-  const out = { ok: true, pane: pane === 2 ? 'Pro 2 SWING 14-3-3' : 'Pro 1 LONG-TERM 92-15-15', generatedAt: now.toISOString(), requested: symbols.length, scanned: 0, lists: rosterInfo ? rosterInfo.lists : null,
+  const out = { ok: true, pane: pane === 'short' ? 'Short stochastic 14-3-3' : 'Long stochastic 92-15-15', generatedAt: now.toISOString(), requested: symbols.length, scanned: 0, lists: rosterInfo ? rosterInfo.lists : null,
     rejectedTickers: rosterInfo ? rosterInfo.rejected : 0, unpriced: [], stale: [],
     up30: { latest: [], earlier: [] }, down80: { latest: [], earlier: [] } };
 
@@ -517,9 +517,9 @@ async function selftest() {
                                           : { k: pad2([85, 90, 82, 78]), d: pad2([84, 88, 83, 80]) },         // swing: crosses DOWN 80 on the last bar
     rsiSeries: () => Array(10).fill(55) };
   const rows10 = Array.from({ length: 10 }, (_, i) => ({ date: '2026-10-0' + i, o: 10, h: 11, l: 9, c: 10 + i, v: 1 }));
-  const p1 = scanSymbol(fake, 'XYZ', rows10, 1, 3), p2 = scanSymbol(fake, 'XYZ', rows10, 2, 3);
-  eq('pane 1 scans the LONG-TERM series: an up-30 cross, no down-80', p1.hits.map(h => h.kind), ['up30']);
-  eq('pane 2 scans the SWING series: a down-80 cross, no up-30', p2.hits.map(h => h.kind), ['down80']);
+  const p1 = scanSymbol(fake, 'XYZ', rows10, 'long', 3), p2 = scanSymbol(fake, 'XYZ', rows10, 'short', 3);
+  eq('long scans the Long series: an up-30 cross, no down-80', p1.hits.map(h => h.kind), ['up30']);
+  eq('short scans the Short series: a down-80 cross, no up-30', p2.hits.map(h => h.kind), ['down80']);
   eq('a cross on the last bar is sessionsAgo 0 (filed as latest)', p1.hits[0].ago, 0);
   eq('the record carries the scanned pane K/D now and the other pane', [p1.hits[0].rec.kNow, p1.hits[0].rec.dNow, p1.hits[0].rec.otherPaneK], [31, 28, 78]);
   eq('K before the cross is the bar before it', p1.hits[0].rec.kBefore, 29);
@@ -530,16 +530,16 @@ async function selftest() {
   fileHit(bucket, { kind: 'up30', ago: 0, rec: 'a' }); fileHit(bucket, { kind: 'up30', ago: 2, rec: 'b' }); fileHit(bucket, { kind: 'down80', ago: 1, rec: 'c' });
   eq('hits are filed latest vs earlier by sessionsAgo', [bucket.up30.latest, bucket.up30.earlier, bucket.down80.latest, bucket.down80.earlier], [['a'], ['b'], [], ['c']]);
   const early = { ...fake, stochSeries: (_s, cfg) => cfg === WS ? { k: pad2([20, 25, 29, 31, 35]), d: pad2([22, 24, 26, 28, 30]) } : fake.stochSeries(_s, cfg) };
-  eq('a cross one bar earlier is filed as sessionsAgo 1', scanSymbol(early, 'XYZ', rows10, 1, 3).hits.map(h => h.ago), [1]);
-  const e1 = scanSymbol(early, 'XYZ', rows10, 1, 3).hits[0].rec;
+  eq('a cross one bar earlier is filed as sessionsAgo 1', scanSymbol(early, 'XYZ', rows10, 'long', 3).hits.map(h => h.ago), [1]);
+  const e1 = scanSymbol(early, 'XYZ', rows10, 'long', 3).hits[0].rec;
   eq('an earlier hit reports the readings AT the crossing, not today\'s', [e1.kBefore, e1.kAtCross, e1.dAtCross, e1.crossedOn], [29, 31, 28, '2026-10-08']);
   eq('...and today\'s readings separately', [e1.kNow, e1.dNow], [35, 30]);
   eq('...and the close and day change are the latest session\'s', [e1.close, e1.dayPct, e1.sessionsAgo], [19, 5.56, 1]);
-  eq('a reading the study cannot give is null, never NaN (JSON would print both as null)', Object.is(scanSymbol({ ...fake, rsiSeries: () => Array(10).fill(NaN) }, 'XYZ', rows10, 1, 3).hits[0].rec.rsi, null), true);
+  eq('a reading the study cannot give is null, never NaN (JSON would print both as null)', Object.is(scanSymbol({ ...fake, rsiSeries: () => Array(10).fill(NaN) }, 'XYZ', rows10, 'long', 3).hits[0].rec.rsi, null), true);
   // bars are rounded to two decimals as desk-charts' packSeries does, before any study sees them
   let seen = null; const spy = { ...fake, stochSeries: (S, cfg) => { seen = S; return fake.stochSeries(S, cfg); } };
   const raw = rows10.map(x => ({ ...x, o: 10.004, h: 11.126, l: 8.996, c: 10.126 }));
-  scanSymbol(spy, 'XYZ', raw, 1, 3);
+  scanSymbol(spy, 'XYZ', raw, 'long', 3);
   eq('the study sees prices rounded like the dashboard\'s', [seen.o[0], seen.h[0], seen.l[0], seen.c[0]], [10, 11.13, 9, 10.13]);
   eq('roundBars leaves dates and volume alone', roundBars([{ date: 'd', o: 1.234, h: 1.236, l: 1.231, c: 1.235, v: 7 }]), [{ date: 'd', o: 1.23, h: 1.24, l: 1.23, c: 1.24, v: 7 }]);
   // a symbol whose newest bar is older than the report's session is listed, not scanned
@@ -643,7 +643,7 @@ async function selftest() {
   const crossDash = { ...fake, stochSeries: (S, cfg) => (cfg === WS ? { k: tailArr(S.c.length, [20, 29, 31, 33, 35]), d: tailArr(S.c.length, [22, 25, 28, 30, 32]) } : { k: tailArr(S.c.length, [50]), d: tailArr(S.c.length, [50]) }) };
   const mkRows = ds => ds.map((date, i) => ({ date, o: 10, h: 11, l: 9, c: 10 + i, v: 1 }));
   const gapped = buildScans([['AAA', { rows: mkRows(dts) }], ['BBB', { rows: mkRows(dts) }], ['CCC', { rows: mkRows(dts) }],
-    ['GAP', { rows: mkRows(['2026-10-01', '2026-10-02', '2026-10-05', '2026-10-06', '2026-10-09']) }]], crossDash, 1, 3);
+    ['GAP', { rows: mkRows(['2026-10-01', '2026-10-02', '2026-10-05', '2026-10-06', '2026-10-09']) }]], crossDash, 'long', 3);
   eq('end to end: a symbol with a calendar gap loses a crossing that is really four sessions old', gapped.scans.map(x => [x.sym, x.r.hits.map(h => h.ago)]), [['AAA', [2]], ['BBB', [2]], ['CCC', [2]], ['GAP', []]]);
   const cli2 = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--symbols=' + Array.from({ length: 1001 }, (_, i) => 'T' + String(i).padStart(4, '0')).join(',')], { encoding: 'utf8', timeout: 30000 });
   let cli2Out = {}; try { cli2Out = JSON.parse(cli2.stdout); } catch { /* reported by the check below */ }
@@ -653,11 +653,11 @@ async function selftest() {
   eq('the CLI given nothing valid to scan exits 3 with ok:false and says why', [cli.status, cliOut.ok, cliOut.requested, /no symbols to scan/.test(cliOut.error || '')], [3, false, 0, true]);
   eq('Saturday and Sunday are weekends, a Friday and a Monday are not', ['2026-10-10', '2026-10-11', '2026-10-09', '2026-10-12'].map(isWeekend), [true, true, false, false]);
   const lagRows = mkRows([...dts, '2026-10-12']);
-  const lag = buildScans([['A1', { rows: mkRows(dts) }], ['A2', { rows: mkRows(dts) }], ['A3', { rows: mkRows(dts) }], ['N1', { rows: lagRows }], ['N2', { rows: lagRows }]], crossDash, 1, 3);
+  const lag = buildScans([['A1', { rows: mkRows(dts) }], ['A2', { rows: mkRows(dts) }], ['A3', { rows: mkRows(dts) }], ['N1', { rows: lagRows }], ['N2', { rows: lagRows }]], crossDash, 'long', 3);
   eq('a cohort with a newer WEEKDAY bar is counted (the majority is lagging), not silently rolled back', [lag.session, lag.ahead], ['2026-10-09', 2]);
   const earlyDts = dts.slice(0, -1);   // the equity feed stops on Thursday 10-08; a 24/7 asset still has Friday, Saturday and Sunday
-  eq('a 24/7 asset whose NEWEST bar is a Sunday still counts as ahead when it has a weekday bar past the session', buildScans([['A1', { rows: mkRows(earlyDts) }], ['A2', { rows: mkRows(earlyDts) }], ['A3', { rows: mkRows(earlyDts) }], ['BTC-USD', { rows: mkRows([...earlyDts, '2026-10-09', '2026-10-10', '2026-10-11']) }]], crossDash, 1, 3).ahead, 1);
-  eq('a 24/7 asset\'s weekend bar is not that cohort', buildScans([['AAA', { rows: mkRows(dts) }], ['BBB', { rows: mkRows(dts) }], ['BTC-USD', { rows: mkRows([...dts, '2026-10-10', '2026-10-11']) }]], crossDash, 1, 3).ahead, 0);
+  eq('a 24/7 asset whose NEWEST bar is a Sunday still counts as ahead when it has a weekday bar past the session', buildScans([['A1', { rows: mkRows(earlyDts) }], ['A2', { rows: mkRows(earlyDts) }], ['A3', { rows: mkRows(earlyDts) }], ['BTC-USD', { rows: mkRows([...earlyDts, '2026-10-09', '2026-10-10', '2026-10-11']) }]], crossDash, 'long', 3).ahead, 1);
+  eq('a 24/7 asset\'s weekend bar is not that cohort', buildScans([['AAA', { rows: mkRows(dts) }], ['BBB', { rows: mkRows(dts) }], ['BTC-USD', { rows: mkRows([...dts, '2026-10-10', '2026-10-11']) }]], crossDash, 'long', 3).ahead, 0);
   const vl = o => verdict({ ok: true, requested: 240, scanned: 240, newestBar: '2026-10-09', ahead: 0, ...o }, vNow);
   eq('a few symbols ahead is fine (a 24/7 asset on a holiday)', vl({ ahead: 24 }).ok, true);
   eq('more than 10% ahead fails the run and says why', [vl({ ahead: 25 }).ok, /25 of 240 symbols have a newer weekday bar/.test(vl({ ahead: 25 }).error)], [false, true]);
@@ -668,7 +668,7 @@ async function selftest() {
   const rep = () => ({ ok: true, requested: 5, scanned: 0, unpriced: [], stale: [], up30: { latest: [], earlier: [] }, down80: { latest: [], earlier: [] } });
   const repLag = buildReport(rep(), lag, vNow);
   eq('the report carries the lagging cohort and fails on it', [repLag.ahead, repLag.ok, /newer weekday bar/.test(repLag.error || '')], [2, false, true]);
-  const repOk = buildReport({ ...rep(), requested: 4 }, buildScans([['AAA', { rows: mkRows(dts) }], ['BBB', { rows: mkRows(dts) }], ['CCC', { rows: mkRows(dts) }], ['BAD', { error: 'unknown to Yahoo' }]], crossDash, 1, 3), vNow);
+  const repOk = buildReport({ ...rep(), requested: 4 }, buildScans([['AAA', { rows: mkRows(dts) }], ['BBB', { rows: mkRows(dts) }], ['CCC', { rows: mkRows(dts) }], ['BAD', { error: 'unknown to Yahoo' }]], crossDash, 'long', 3), vNow);
   eq('a healthy small report: session, counts, hits filed as latest/earlier, the unpriced listed', [repOk.newestBar, repOk.scanned, repOk.up30.earlier.map(h => h.symbol), repOk.up30.latest.length, repOk.unpriced.map(u => u.symbol)], ['2026-10-09', 3, ['AAA', 'BBB', 'CCC'], 0, ['BAD']]);
   eq('...and 3 of 4 priced is under the bar, so it is not ok', repOk.ok, false);
   const hb2 = (dates, closes) => ({ rows: dates.map((date, i) => ({ date, c: closes[i] })) });
@@ -783,44 +783,44 @@ async function selftest() {
   eq('...but can judge the latest alone', prepareRows({ rows: full(121) }, cfg, 1).rows.length, 121);
   eq('a fetch error is passed through as the reason', prepareRows({ error: 'unknown to Yahoo' }, cfg, 3).why, 'unknown to Yahoo');
   const rowsBoom = rows10.map((r, i) => (i ? r : { ...r, c: 999 })), pickyDash = { ...fake, stochSeries: (S, cfg) => { if (S.c[0] === 999) throw new Error('boom'); return fake.stochSeries(S, cfg); } };
-  const built = buildScans([['AAA', { rows: rows10 }], ['BBB', { error: 'unknown to Yahoo' }], ['CCC', { rows: rows10.slice(0, 2) }], ['DDD', { rows: rowsBoom }], ['EEE', { rows: rows10 }]], pickyDash, 1, 3);
+  const built = buildScans([['AAA', { rows: rows10 }], ['BBB', { error: 'unknown to Yahoo' }], ['CCC', { rows: rows10.slice(0, 2) }], ['DDD', { rows: rowsBoom }], ['EEE', { rows: rows10 }]], pickyDash, 'long', 3);
   eq('good symbols are scanned, in order', built.scans.map(x => x.sym), ['AAA', 'EEE']);
   eq('the rest are listed with their reason; one failure does not stop the others', built.unpriced, [{ symbol: 'BBB', why: 'unknown to Yahoo' }, { symbol: 'CCC', why: 'under 4 bars' }, { symbol: 'DDD', why: 'could not be read: boom' }]);
   eq('a scanned entry carries its result', built.scans[0].r.asOf, '2026-10-09');
   eq('the build reports the session it used', built.session, '2026-10-09');
   // a 24/7 asset still has Sunday's bar on a Monday: it is read as of the session, and cannot make the equities stale
   const wk = rows10.concat([{ date: '2026-10-10', o: 10, h: 11, l: 9, c: 20, v: 1 }, { date: '2026-10-11', o: 10, h: 11, l: 9, c: 21, v: 1 }]);
-  const mon = buildScans([['AAA', { rows: rows10 }], ['BBB', { rows: rows10 }], ['CCC', { rows: rows10 }], ['BTC-USD', { rows: wk }]], fake, 1, 3);
+  const mon = buildScans([['AAA', { rows: rows10 }], ['BBB', { rows: rows10 }], ['CCC', { rows: rows10 }], ['BTC-USD', { rows: wk }]], fake, 'long', 3);
   eq('the session is where most symbols end, not the newest bar anyone has', mon.session, '2026-10-09');
   eq('...so the equities are all on it, and so is the 24/7 asset', mon.scans.map(x => [x.sym, x.r.asOf]), [['AAA', '2026-10-09'], ['BBB', '2026-10-09'], ['CCC', '2026-10-09'], ['BTC-USD', '2026-10-09']]);
   eq('...with nobody stale', partitionBySession(mon.scans, mon.session).stale, []);
-  const thin = buildScans([['AAA', { rows: rows10 }], ['BBB', { rows: rows10 }], ['NEW', { rows: [...rows10.slice(7), { date: '2026-10-10', o: 1, h: 2, l: 1, c: 2, v: 1 }] }]], fake, 1, 3);
+  const thin = buildScans([['AAA', { rows: rows10 }], ['BBB', { rows: rows10 }], ['NEW', { rows: [...rows10.slice(7), { date: '2026-10-10', o: 1, h: 2, l: 1, c: 2, v: 1 }] }]], fake, 'long', 3);
   eq('cutting a 24/7 asset back to the session can leave it too short: it is listed with why', thin.unpriced, [{ symbol: 'NEW', why: 'under 4 bars as of 2026-10-09' }]);
   const three = [['AAA', { rows: rows10.slice(0, 3) }]];
-  eq('three bars are enough for the swing pane here (it needs 3)', buildScans(three, fake, 2, 3).scans.length, 1);
-  eq('...but not for the long-term pane (it needs 4): each pane uses ITS OWN minimum', buildScans(three, fake, 1, 3).unpriced, [{ symbol: 'AAA', why: 'under 4 bars' }]);
+  eq('three bars are enough for the Short stochastic here (it needs 3)', buildScans(three, fake, 'short', 3).scans.length, 1);
+  eq('...but not for the Long one (it needs 4): each pane uses ITS OWN minimum', buildScans(three, fake, 'long', 3).unpriced, [{ symbol: 'AAA', why: 'under 4 bars' }]);
   const boom = { ...fake, stochSeries: () => { throw new TypeError('x'); } };
-  eq('a symbol that throws is a reason, not a crash', scanOrReason(boom, 'XYZ', rows10, 1, 3).why, 'could not be read: x');
-  eq('a symbol that scans returns its result', scanOrReason(fake, 'XYZ', rows10, 1, 3).r.asOf, '2026-10-09');
+  eq('a symbol that throws is a reason, not a crash', scanOrReason(boom, 'XYZ', rows10, 'long', 3).why, 'could not be read: x');
+  eq('a symbol that scans returns its result', scanOrReason(fake, 'XYZ', rows10, 'long', 3).r.asOf, '2026-10-09');
   // the bars a symbol needs, checked against the REAL study's warm-up
   const dash0 = loadDashboard(), ramp = Array.from({ length: 130 }, (_, i) => 10 + Math.sin(i / 5) * 3 + i * 0.05);
   const RS = { t: ramp.map((_, i) => 'd' + i), o: ramp, h: ramp.map(x => x + 1), l: ramp.map(x => x - 1), c: ramp, v: ramp.map(() => 1) };
   const real = dash0.stochSeries(RS, dash0.WSTOCH);
-  eq('Pro 1 %K first has a value at bar 106 (index 105)', real.k.findIndex(v => v != null), 105);
-  eq('Pro 1 %D first has a value at bar 120 (index 119)', real.d.findIndex(v => v != null), 119);
-  eq('Pro 1 needs 120 bars for the latest session alone', barsNeeded(dash0.WSTOCH, 1), 120);
-  eq('Pro 1 needs 122 bars to judge the last three sessions', barsNeeded(dash0.WSTOCH, 3), 122);
+  eq('Long %K first has a value at bar 106 (index 105)', real.k.findIndex(v => v != null), 105);
+  eq('Long %D first has a value at bar 120 (index 119)', real.d.findIndex(v => v != null), 119);
+  eq('Long needs 120 bars for the latest session alone', barsNeeded(dash0.WSTOCH, 1), 120);
+  eq('Long needs 122 bars to judge the last three sessions', barsNeeded(dash0.WSTOCH, 3), 122);
   const upTo = n => ({ t: RS.t.slice(0, n), o: RS.o.slice(0, n), h: RS.h.slice(0, n), l: RS.l.slice(0, n), c: RS.c.slice(0, n), v: RS.v.slice(0, n) });
   const need3 = barsNeeded(dash0.WSTOCH, 3);
   eq('with exactly the needed bars, %D exists on the oldest of the last three sessions', dash0.stochSeries(upTo(need3), dash0.WSTOCH).d[need3 - 1 - 2] != null, true);
   eq('with one bar fewer it does not', dash0.stochSeries(upTo(need3 - 1), dash0.WSTOCH).d[need3 - 1 - 1 - 2] != null, false);
-  eq('Pro 2 swing needs 20 bars for three sessions', barsNeeded(dash0.STOCH, 3), 20);
+  eq('the Short stochastic needs 20 bars for three sessions', barsNeeded(dash0.STOCH, 3), 20);
   // the dashboard's own math is what is being used
   const dash = loadDashboard(), up = Array.from({ length: 200 }, (_, i) => 10 + i);
   const S = { t: up.map((_, i) => 'd' + i), o: up, h: up.map(x => x + 1), l: up.map(x => x - 1), c: up, v: up.map(() => 1) };
   const k = dash.stochSeries(S, dash.WSTOCH).k;
-  eq('a steady climb sits near the top of the Pro 1 range', k[199] > 90, true);
-  eq('Pro 1 is the 92-15-15 config', [dash.WSTOCH.k, dash.WSTOCH.kSmooth, dash.WSTOCH.d], [92, 15, 15]);
+  eq('a steady climb sits near the top of the Long range', k[199] > 90, true);
+  eq('the Long stochastic is the 92-15-15 config', [dash.WSTOCH.k, dash.WSTOCH.kSmooth, dash.WSTOCH.d], [92, 15, 15]);
   console.log(bad ? `${bad} FAILED` : 'all passed');
   process.exit(bad ? 1 : 0);
 }

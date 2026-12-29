@@ -45,8 +45,8 @@ function lyGet(st, k) {
 }
 function lyTiming(st) {
   const dk = Number.isFinite(st.dk) ? Math.round(st.dk) : null;
-  return st.tm === 'peak' ? 'Daily stochastic ' + dk + ', peaking' : st.tm === 'trough' ? 'Daily stochastic ' + dk + ', bottoming'
-    : 'Daily stochastic ' + (dk == null ? 'not available' : dk) + ', mid-range';
+  return st.tm === 'peak' ? 'Short stochastic ' + dk + ', peaking' : st.tm === 'trough' ? 'Short stochastic ' + dk + ', bottoming'
+    : 'Short stochastic ' + (dk == null ? 'not available' : dk) + ', mid-range';
 }
 /* A trade saved before 2026-11-17 recorded "Leans BUY/SELL"; it reads in today's words (owner: "Mild"). */
 const lyVerdictWords = v => (typeof v === 'string' ? v.replace(/^Leans (BUY|SELL)$/, 'Mild $1') : v);

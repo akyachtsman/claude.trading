@@ -55,7 +55,7 @@ All of it is public market data. No AI is used to score, so the panel has no AI 
 
 "21 sessions ago" means the close 21 trading sessions before the latest one. Use completed sessions only.
 
-Stochastics must come from the dashboard's own stochastic code, never a second copy of the maths, so the numbers on this panel match the charts. Long-term is the 13-week stochastic (92 sessions, smoothed 15). Timing is the daily stochastic (14-3-3). Where the simulation's maths and the dashboard's differ, the dashboard's wins, and the difference is reported back to INVEST. Known differences (reported 2026-11-13, no objection): a stock with no movement at all over the range reads 50 on the dashboard (the simulation gives no number and no points); the dashboard uses each stock's own bars, not SPY's calendar; and the dashboard's bars are rounded to 2 decimals. The dashed "partial" line the charts draw for a short history is never used to score.
+Stochastics must come from the dashboard's own stochastic code, never a second copy of the maths, so the numbers on this panel match the charts. Long-term is the 13-week stochastic (92 sessions, smoothed 15). Timing is the 14-3-3 on daily bars, which the page calls the Short stochastic (owner, 2026-12-29: the charts are named Long, Short and Daily stochastic, and Daily is the 15-minute one); "daily stochastic" in this file means it. Where the simulation's maths and the dashboard's differ, the dashboard's wins, and the difference is reported back to INVEST. Known differences (reported 2026-11-13, no objection): a stock with no movement at all over the range reads 50 on the dashboard (the simulation gives no number and no points); the dashboard uses each stock's own bars, not SPY's calendar; and the dashboard's bars are rounded to 2 decimals. The dashed "partial" line the charts draw for a short history is never used to score.
 
 Adjusted or plain close (agreed 2026-11-13): strength (K), breadth (D and F) and the funds' moves use the adjusted close; the moving averages (G), streaks (I) and stochastics (J) use the plain close.
 
@@ -139,7 +139,7 @@ Closes in a row counting today: 3 or 4 gives 10, 5 gives 7, 2 gives 6, 1 gives 3
 - Between 30 and 80: rising gives BUY 4 and SELL 1; falling gives BUY 1 and SELL 4.
 - Over 80: falling gives SELL 7, rising gives SELL 3.
 
-Daily stochastic (14-3-3), 3 points:
+Short stochastic (14-3-3, daily bars), 3 points:
 - Over 80 ("peaking"): SELL 3 if below its signal line, else SELL 2.
 - Under 20 ("bottoming"): BUY 3 if above its signal line, else BUY 2.
 - Between: 1 point to BUY if above its signal line, 1 to SELL if below.

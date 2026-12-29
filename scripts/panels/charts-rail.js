@@ -134,9 +134,9 @@ function wbPurgePositionLoads() {
     delete wbInfoCache[sym];
     if (wbState.sym === sym) onScreen = true;
   }
-  /* A pane may pin its own ticker (`cfg.sym`, saved in wb_cfg_v3): one pinned to a purged symbol is already drawn with it, so it counts as on screen too and the
+  /* A pane may pin its own ticker (`cfg.sym`, saved in wb_cfg_v4): one pinned to a purged symbol is already drawn with it, so it counts as on screen too and the
      repaint puts it back on the desk symbol (`effSym`). The pin itself is the owner's earlier choice and is left alone (Codex P1, PR #325). */
-  const pinned = ['p1', 'p2', 'p3'].some(k => wbState.cfg && wbState.cfg[k] && gone.includes(wbState.cfg[k].sym));
+  const pinned = ['short', 'long', 'daily'].some(k => wbState.cfg && wbState.cfg[k] && gone.includes(wbState.cfg[k].sym));
   if (onScreen) {
     const saved = readWbSticky().sel;
     wbLoadGen++; wbLoadPending = '';     /* a lookup still running for a holding must not chart it later */

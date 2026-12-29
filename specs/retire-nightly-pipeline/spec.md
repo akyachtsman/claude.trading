@@ -21,7 +21,7 @@ definitions, demo mode, and privacy architecture remain authoritative.
    by design. The desk should show delayed-live market state whenever it is
    opened, not yesterday's close.
 3. **One delivery model.** The dashboard already proves the on-demand pattern
-   in production (Pro 3 intraday, ask-the-desk, and now the extra map
+   in production (the Daily stochastic's intraday bars, ask-the-desk, and now the extra map
    universes). Running batch and on-demand side by side doubles the surface
    the owner has to reason about.
 

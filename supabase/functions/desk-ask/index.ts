@@ -58,26 +58,33 @@ const reply = (status: number, body: unknown) =>
    DEFAULT_SYSTEM — and deliberately LAST so it supersedes anything earlier.
    Correcting DEFAULT_SYSTEM alone fixes nothing in normal operation: the
    desk_009 read below REPLACES it outright with the stored prompt, and that
-   stored prompt still maps Pro 1 to the swing read and Pro 2 to the long-term
-   one (see config/prompts/system-prompt-2026-08-05-live-backup.md, items 5 and
-   10). After the 2026-08-25 reorder that mapping is inverted, so "what does
-   Pro 1 say?" would have been answered from the wrong oscillator (Codex P1).
+   stored prompt still says Pro 1 for the 14-3-3 and Pro 2 for the 92-15-15 (see
+   config/prompts/system-prompt-2026-08-05-live-backup.md, items 5 and 10): the
+   numbers of before 2026-08-25, and inverted since. The charts have names now
+   (owner 2026-12-29: Long, Short and Daily, "all referring to stochastic"), and
+   that prompt also calls the 14-3-3 "daily", which is now another chart's name.
    This is normalized at runtime rather than by migrating the owner's row
-   because the pane ORDER is a fact about the code, not one of their preferences
-   — the row is theirs to write and this is ours to keep true. It also stays
-   correct if they edit their prompt again. */
+   because what a chart is called is a fact about the page, not one of their
+   preferences — the row is theirs to write and this is ours to keep true. It
+   also stays correct if they edit their prompt again. */
 const PANE_ORDER_NOTE =
-  '\n\nPANE NUMBERING (authoritative — supersedes any pane numbers stated above). '
-  + 'The charts workbench renders LONG-TERM, SWING, DAY TRADING left to right and '
-  + 'numbers them by POSITION, so "Pro 1" is the LONG-TERM pane (weekly-scale '
-  + 'Stochastic 92-15-15 — stochWK/stochWD), "Pro 2" is the SWING pane (daily '
-  + 'Stochastic 14-3-3 — stochK/stochD), and "Pro 3" is DAY TRADING. Identify a '
-  + 'pane by its DOCTRINE NAME, and when a chart reading in the snapshot carries a '
-  + 'caption, trust that caption over any number in this prompt.';
+  '\n\nCHART NAMES (authoritative — supersedes any chart name or pane number stated above). '
+  + 'The Stochastic charts panel shows three charts, left to right, each named for its stochastic:\n'
+  + '- Long stochastic: the long-term read, 92-15-15 on daily bars (stochWK/stochWD).\n'
+  + '- Short stochastic: the short-term (swing) read, 14-3-3 on daily bars (stochK/stochD).\n'
+  + '- Daily stochastic: the day-trading read, 10-3-3 on 15-minute bars. get_technicals does not compute it; '
+  + 'read it from the chart readings in the snapshot, or say you do not have it.\n'
+  + 'Where the text above says "daily stochastic" for the 14-3-3, it means the Short stochastic; the Daily '
+  + 'stochastic is only ever the 15-minute one. The charts used to be numbered: Pro 1 is the Long stochastic, '
+  + 'Pro 2 the Short and Pro 3 the Daily, and where the text above pairs Pro 1 with the 14-3-3 and Pro 2 with the '
+  + '92-15-15, that pairing is out of date. If a question uses an old number, answer about that chart by its new name. '
+  + 'Here Long and Short name charts, never a trade: always write "Long stochastic" or "Short stochastic" in full, '
+  + 'never "Long" or "Short" alone. When a chart reading in the snapshot carries a caption, trust that caption over '
+  + 'any name or number in this prompt.';
 
 /* Appended after PANE_ORDER_NOTE, whichever prompt is in force. Both prompts say to match the
    stochastic to the hold and to want two signals that agree, and neither says what the call is when
-   the long-term and the swing read DISAGREE: asked the same question on the same numbers, the three
+   the Long and the Short stochastic DISAGREE: asked the same question on the same numbers, the three
    models named different best buys and one model went from "wait" to "a cautious yes" (AI answer
    check, 2026-12-29). The table is the prompt's own entry and exit rules written as one lookup, so
    the same readings give the same call. */
@@ -85,7 +92,7 @@ const PANE_ORDER_NOTE =
 const CALL_RULE_NOTE =
   '\n\nHOW THE TWO CHART READS MAKE A CALL (authoritative — supersedes anything above that conflicts). '
   + 'For any buy / sell / hold / trim / add call on a stock or fund, call get_technicals and read both pairs. '
-  + 'A read is UP when its fast line is above its slow line (LONG-TERM: stochWK above stochWD; SWING: stochK above '
+  + 'A read is UP when its fast line is above its slow line (Long stochastic: stochWK above stochWD; Short stochastic: stochK above '
   + 'stochD) and DOWN when it is below. Then the call is:\n'
   + '- Both UP, stochK between 20 and 80: buy, or add if the reader holds it.\n'
   + '- Both UP, stochK above 80: the trend is up but the entry is stretched. Wait for a pullback, or hold if held.\n'
@@ -95,9 +102,9 @@ const CALL_RULE_NOTE =
   + 'The same readings always give the same call, whatever the horizon in the question. Only a fact you name can '
   + 'change it, and only towards caution: an earnings date close by or serious company news can turn a buy into a '
   + 'wait, or a hold into a trim. RSI, the 52-week range and analyst views explain a call; they never turn a wait into '
-  + 'a buy. If the long-term pair is null (too little history), use the swing read alone and say so.\n'
-  + 'To rank several tickers: buys first, then both UP, then long-term UP with swing DOWN, then long-term DOWN with '
-  + 'swing UP, then both DOWN; inside a group, the one higher in its 52-week range first. If none is a buy, say that '
+  + 'a buy. If the Long stochastic is null (too little history), use the Short stochastic alone and say so.\n'
+  + 'To rank several tickers: buys first, then both UP, then Long stochastic UP with Short stochastic DOWN, then '
+  + 'Long stochastic DOWN with Short stochastic UP, then both DOWN; inside a group, the one higher in its 52-week range first. If none is a buy, say that '
   + 'none is a buy yet and name the first as the closest.';
 
 /* Appended LAST for an open (PIN-less) question, after PANE_ORDER_NOTE and CALL_RULE_NOTE. Both prompts
@@ -119,7 +126,7 @@ const DEFAULT_SYSTEM = [
   'Ground every directional call in data you actually have this turn: the dashboard snapshot, a live quote you fetched with get_quote, or a web result. Never invent numbers — quote them as they appear. If you lack the data for a call, fetch it or say what you would need.',
   'Attribute provenance inline so the owner can weigh each claim: mark snapshot-derived facts, live-fetched figures (with the fetch time), and web facts (name the source).',
   "The snapshot's `market` array and `marketAsOf` are the LIVE, continuously-refreshing feed — treat that timestamp as the current moment. When asked for anything 'live', 'current', or 'today', answer from `market`/`marketAsOf` (or a fresh get_quote), and say so if it's not fresh enough to answer confidently.",
-  'Use get_quote(symbol) for a live price + fundamentals on any ticker, get_technicals(symbol) for real computed oscillator readings — RSI(14), the daily Stochastic 14-3-3 (the SWING read: stochK/stochD), and the weekly-scale Stochastic 92-15-15 (the LONG-TERM read: stochWK/stochWD) — never estimate, recall, or web-search for an RSI/stochastic/overbought/oversold number, always call get_technicals for it — and web_search / web_fetch for anything not on the page (earnings, news, current events). PRIVACY: never put the owner\'s real position sizes, share counts, dollar balances, or account identifiers into a web_search or web_fetch query — search by ticker or topic only.',
+  'Use get_quote(symbol) for a live price + fundamentals on any ticker, get_technicals(symbol) for real computed oscillator readings — RSI(14), the Short stochastic (14-3-3 on daily bars: stochK/stochD), and the Long stochastic (92-15-15, weekly scale: stochWK/stochWD) — never estimate, recall, or web-search for an RSI/stochastic/overbought/oversold number, always call get_technicals for it — and web_search / web_fetch for anything not on the page (earnings, news, current events). PRIVACY: never put the owner\'s real position sizes, share counts, dollar balances, or account identifiers into a web_search or web_fetch query — search by ticker or topic only.',
   "The dashboard already shows the owner everything visible on it — your value is what it CAN'T show: outside news, analyst commentary, catalysts, and context. For any directional or technical call, also run a web_search for relevant recent news or analyst commentary on that ticker BEFORE answering — don't wait to be asked.",
   "Keep answers short and direct — single-idea sentences, not long clauses stacked together with dashes or 'and'. When comparing or ranking several tickers, put each on its own line led by the plain ticker name (e.g. 'NVDA: ...'), followed by 1-2 tight sentences (the verdict, then the number backing it) — never markdown bold or asterisks, since answers render as plain text and asterisks would show up literally; a real line break between items is fine. The dashboard already shows an 'AI-generated · not financial advice' label; do not repeat disclaimers.",
 ].join(' ');
@@ -143,7 +150,7 @@ const TOOLS = [
   },
   {
     name: 'get_technicals',
-    description: 'Real computed technical-oscillator reading for one ticker: RSI(14, Wilder-smoothed), the slow Stochastic %K/%D (14-3-3 — the SWING read, shown on the pane captioned PRO 2), and the weekly-scale Stochastic %K/%D (92-15-15, same bars — the LONG-TERM read, shown on the pane captioned PRO 1). During market hours this folds in the still-forming session, same as the charts (reflectsLiveSession: true when it does; false means the last completed session only — say so if asked for a live/current read while false). Covers both the swing and long-term mechanical reads in one call. Use this whenever asked about RSI, stochastic, overbought, or oversold — never estimate or guess these from memory, the dashboard snapshot, or a web search; this computes them directly from live OHLC data.',
+    description: 'Real computed technical-oscillator reading for one ticker: RSI(14, Wilder-smoothed), the Short stochastic %K/%D (slow 14-3-3 on daily bars), and the Long stochastic %K/%D (92-15-15 on the same bars, weekly scale), each as the chart of that name draws it. It does not cover the Daily stochastic (15-minute bars). During market hours this folds in the still-forming session, same as the charts (reflectsLiveSession: true when it does; false means the last completed session only — say so if asked for a live/current read while false). Covers both the Short and the Long stochastic in one call. Use this whenever asked about RSI, stochastic, overbought, or oversold — never estimate or guess these from memory, the dashboard snapshot, or a web search; this computes them directly from live OHLC data.',
     input_schema: {
       type: 'object',
       properties: { symbol: { type: 'string', description: 'Ticker, e.g. AAPL' } },
@@ -542,7 +549,7 @@ async function handle(req: Request): Promise<Response> {
       if (rows[0]?.content) SYSTEM = rows[0].content;
     }
   } catch (_e) { /* keep DEFAULT_SYSTEM */ }
-  /* LAST WORD on pane numbering, whichever prompt won above. See PANE_ORDER_NOTE. */
+  /* LAST WORD on the charts' names, whichever prompt won above. See PANE_ORDER_NOTE. */
   SYSTEM += PANE_ORDER_NOTE + CALL_RULE_NOTE;
   if (anonymous) SYSTEM += OPEN_SESSION_NOTE;
 
@@ -633,19 +640,19 @@ async function handle(req: Request): Promise<Response> {
 
   // get_technicals: fetch DAILY OHLC via quote-proxy and compute RSI(14) +
   // TWO stochastic readings server-side, both on the same daily bars — the
-  // exact algorithms scripts/data.js's stochSeries() uses for the SWING
-  // read (STOCH, 14-3-3) and the LONG-TERM weekly-scale overlay (WSTOCH,
+  // exact algorithms scripts/data.js's stochSeries() uses for the Short
+  // stochastic (STOCH, 14-3-3) and the Long, weekly-scale one (WSTOCH,
   // 92-15-15 — literally the
   // same stochSeries() call with a longer/heavier-smoothed config on the same
   // daily bars, per app.js's weeklyStochOnDaily), so one fetch covers both the
-  // SWING and LONG-TERM mechanical reads (owner report
-  // 2026-07-25: the tool only covered the daily SWING read; the LONG-TERM weekly-scale
+  // Short and Long stochastics (owner report
+  // 2026-07-25: the tool only covered the 14-3-3; the weekly-scale
   // stoch needed no new data, just a second pass over the same bars).
   //
   // During market hours the charts don't compute on the completed-session
   // daily series alone — app.js's graftTodayBar() appends an aggregated
   // in-progress "today" bar (built from the intraday feed) before running
-  // stochSeries()/rsiSeries(), so the on-screen swing/long-term reads already
+  // stochSeries()/rsiSeries(), so the on-screen Short and Long stochastics already
   // move through the live session. Ported the identical graft here (Codex
   // review on PR #180, 2026-07-25: without it, this tool's numbers could be
   // one bar stale and visibly disagree with the dashboard on a volatile
@@ -718,7 +725,7 @@ async function handle(req: Request): Promise<Response> {
         // app.js's graftTodayBar() uses (which drops pre/post via regularOnly).
         // Turning extended hours on here would fold 4am prints into today's
         // high/low and silently walk this tool's Stochastic/RSI numbers off the
-        // swing / long-term panes the owner reads them against.
+        // Short and Long stochastic charts the owner reads them against.
         const ir = await fetch(`${supaUrl}/functions/v1/quote-proxy`, {
           method: 'POST',
           headers: { ...svc, 'content-type': 'application/json', origin: SITE_ORIGIN },
@@ -736,9 +743,9 @@ async function handle(req: Request): Promise<Response> {
         return { ok: false, error: `not enough price history for ${symbol} to compute a reading` };
       }
 
-      // Stochastic 14-3-3 (the SWING read) — slow %K, then %D, over a 14-bar high/low window.
+      // Short stochastic, 14-3-3 — slow %K, then %D, over a 14-bar high/low window.
       const { k: stochK, d: stochD } = stochLatest(s, n, STOCH_K, STOCH_K_SMOOTH, STOCH_D);
-      // Stochastic 92-15-15 (the LONG-TERM weekly-scale read) — same daily bars, longer/heavier
+      // Long stochastic, 92-15-15, weekly scale — same daily bars, longer/heavier
       // window; null (not an error) if the ticker has under ~120 bars of history.
       const { k: stochWK, d: stochWD } = stochLatest(s, n, WSTOCH_K, WSTOCH_K_SMOOTH, WSTOCH_D);
 
@@ -763,7 +770,7 @@ async function handle(req: Request): Promise<Response> {
         stochK: round(stochK), stochD: round(stochD),
         stochWK: round(stochWK), stochWD: round(stochWD),
         rsi14: Number(rsi14.toFixed(2)),
-        note: 'stochK/stochD: slow Stochastic 14-3-3 on daily bars — the SWING read (the pane captioned PRO 2). stochWK/stochWD: the SAME daily bars run through a 92-15-15 config — the LONG-TERM weekly-scale read (the pane captioned PRO 1) (null if the ticker has under ~120 bars of history). rsi14: standard 14-period RSI (Wilder), not otherwise charted on the dashboard. reflectsLiveSession: true if today\'s still-forming session was folded in (matching what the charts show live), false if this is the last completed session only. Conventional zones: stochastic <20 oversold / >80 overbought (weekly-scale strip draws its band at 30, not 20); RSI <30 oversold / >70 overbought.',
+        note: 'stochK/stochD: the Short stochastic, slow 14-3-3 on daily bars. stochWK/stochWD: the Long stochastic, the SAME daily bars run through a 92-15-15 config, weekly scale (null if the ticker has under ~120 bars of history). rsi14: standard 14-period RSI (Wilder), not otherwise charted on the dashboard. reflectsLiveSession: true if today\'s still-forming session was folded in (matching what the charts show live), false if this is the last completed session only. Conventional zones: stochastic <20 oversold / >80 overbought (weekly-scale strip draws its band at 30, not 20); RSI <30 oversold / >70 overbought.',
       };
     } catch (e) {
       return { ok: false, error: 'technicals fetch error: ' + (e instanceof Error ? e.message : String(e)) };

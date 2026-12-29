@@ -393,26 +393,26 @@ test('S68: the POSITIONS column lists what the accounts hold — an option under
   // the same three corners, one each: a pane's own pinned ticker, a ticker the public feed then supplies, and a pane already drawn with a holding (Codex P1/P2 round 3)
   const resetHolding = () => page.evaluate(() => {
     delete wbState.data.symbols.ZZNEW; wbPosLoaded.clear(); wbFeedRoster.delete('ZZNEW');
-    wbState.cfg.p3.sym = null; saveWbCfg();
+    wbState.cfg.daily.sym = null; saveWbCfg();
     wbState.sym = 'DIA'; writeWbSticky({ sel: 'DIA' });
     renderCharts(wbState.data, wbState.lamp);
   });
   const lockNow = async () => { await page.locator('#mastheadState button', { hasText: /^Lock$/ }).click(); await page.waitForTimeout(300); };
   const inSyms = () => page.evaluate(() => 'ZZNEW' in wbState.data.symbols);
-  //  a) pinning it to a pane through the gear is a remembered choice (it is saved in wb_cfg_v3), so Lock leaves the series alone
+  //  a) pinning it to a pane through the gear is a remembered choice (it is saved in wb_cfg_v4), so Lock leaves the series alone
   await resetHolding(); await unlockLive();
   await holding.click();
   await expect.poll(() => page.evaluate(() => wbState.sym)).toBe('ZZNEW');
-  await page.locator('#wbGear-p3').click();
-  await page.locator('#wbSettings-p3 select.wb-set-sym').selectOption('ZZNEW');
+  await page.locator('#wbGear-daily').click();
+  await page.locator('#wbSettings-daily select.wb-set-sym').selectOption('ZZNEW');
   await lockNow();
-  expect([await inSyms(), await page.evaluate(() => wbState.cfg.p3.sym)], 'a holding the owner pins to a pane is theirs: Lock keeps its series and the pin').toEqual([true, 'ZZNEW']);
+  expect([await inSyms(), await page.evaluate(() => wbState.cfg.daily.sym)], 'a holding the owner pins to a pane is theirs: Lock keeps its series and the pin').toEqual([true, 'ZZNEW']);
   //  b) a pane already drawn with a holding it was pinned to earlier is repainted when Lock takes the holding out, even though the desk symbol is elsewhere
   await resetHolding(); await unlockLive();
   await holding.click();
   await expect.poll(() => page.evaluate(() => wbState.sym)).toBe('ZZNEW');
   await page.locator('.wb-rail-pos .wb-pos-btn', { hasText: /^SPY$/ }).click();
-  await page.evaluate(() => { wbState.cfg.p3.sym = 'ZZNEW'; renderCharts(wbState.data, wbState.lamp); });
+  await page.evaluate(() => { wbState.cfg.daily.sym = 'ZZNEW'; renderCharts(wbState.data, wbState.lamp); });
   expect(await page.evaluate(() => document.getElementById('wbChart').textContent), 'precondition: the pinned pane is drawn with the holding').toContain('ZZNEW');
   await lockNow();
   expect([await inSyms(), await page.evaluate(() => document.getElementById('wbChart').textContent.includes('ZZNEW'))], 'Lock takes it out and the pinned pane no longer shows it').toEqual([false, false]);

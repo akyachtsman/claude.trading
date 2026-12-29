@@ -82,7 +82,7 @@ function buildAskContext() {
        owner reads as a picture. Sector aggregates plus the strongest movers
        carry the shape of the tape; anything more specific the assistant can
        pull itself with get_quote / get_technicals, which reach any symbol and
-       return the SAME stochastics the Pro panes draw. */
+       return the SAME stochastics the chart panes draw. */
     watchlist: (wlState.payload && Array.isArray(wlState.payload.lists))
       ? wlState.payload.lists.map(l => ({
         title: l.title,

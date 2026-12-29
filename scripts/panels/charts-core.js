@@ -27,43 +27,52 @@ const stochTagOf = c => `STOCH ${c.k}-${c.kSmooth}-${c.d}`;
 function stochTag() { return stochTagOf(STOCH); }
 function stochWTag() { return stochTagOf(WSTOCH); }
 const WB_ZOOMS = [['1M', 21], ['3M', 63], ['6M', 126], ['YTD', 'ytd'], ['1Y', 252], ['All', 9999]];
-const WB2_ZOOMS = [['1M', 21], ['3M', 63], ['6M', 126], ['YTD', 'ytd'], ['1Y', 252], ['All', 9999]];  /* Pro 2 window, in daily bars — Pro 2 now plots daily candles (daily+weekly stoch), not weekly */
+const WB2_ZOOMS = [['1M', 21], ['3M', 63], ['6M', 126], ['YTD', 'ytd'], ['1Y', 252], ['All', 9999]];  /* the Long pane's window, in daily bars */
 
 /* per-pane configuration (their settings menu, in our idiom) — persisted */
-const WB_CFG_KEY = 'wb_cfg_v3';   /* v3: dual-timeframe stochastic on by default (owner ruling 2026-07-14) */
+const WB_CFG_KEY = 'wb_cfg_v4';   /* v4: panes keyed long / short / daily (owner 2026-12-29) */
+const WB_CFG_KEY_V3 = 'wb_cfg_v3';   /* the same settings under p2 / p1 / p3; read once by loadWbCfg, never written */
 /* stochW = the higher-timeframe stochastic overlay. Owner ruling 2026-07-17
    dropped multi-year cycles to mirror the reference terminal exactly:
-   Pro 1 = daily stoch ONLY, Pro 2 = daily candles with daily+WEEKLY stoch,
-   Pro 3 = intraday stoch ONLY. The overlay now lives on Pro 2 alone (weekly);
-   Pro 1/Pro 3 render no overlay regardless of this flag. */
+   Short = 14-3-3 ONLY, Long = daily candles with 14-3-3 + WEEKLY stoch,
+   Daily = intraday stoch ONLY. The overlay now lives on Long alone (weekly);
+   Short/Daily render no overlay regardless of this flag. */
 const WB_CFG_DEFAULT = () => ({
-  p1: { type: 'candle', bb: false, vol: true, stoch: true, stochW: true, smas: { 1: false, 25: true, 50: true, 100: false, 200: false }, sr: { 1: true, 2: false, 3: true }, srSwing: false, scrollLock: false },
+  short: { type: 'candle', bb: false, vol: true, stoch: true, stochW: true, smas: { 1: false, 25: true, 50: true, 100: false, 200: false }, sr: { 1: true, 2: false, 3: true }, srSwing: false, scrollLock: false },
   /* stochSteady: confine candle-colour changes to STEADY_BAND — a crossover
      inside 30–80 turns the colour, one out in the extremes does not (owner
      ruling 2026-08-05). Off by default — see the gear popover and the drawPane
      comment, which also records why a separation threshold was rejected. */
-  p2: { type: 'candle', bb: false, vol: true, stoch: true, stochW: true, stochSteady: false, smas: { 1: false, 25: false, 50: false, 100: false, 200: false }, sr: { 1: false, 2: false, 3: false }, srSwing: false, scrollLock: false },
-  /* Pro 3 = day trading: Bollinger Bands on by default, slim settings (owner ruling).
+  long: { type: 'candle', bb: false, vol: true, stoch: true, stochW: true, stochSteady: false, smas: { 1: false, 25: false, 50: false, 100: false, 200: false }, sr: { 1: false, 2: false, 3: false }, srSwing: false, scrollLock: false },
+  /* Daily = day trading: Bollinger Bands on by default, slim settings (owner ruling).
      ext = show the 4:00am-8:00pm ET extended session (owner request 2026-07-29).
      OFF by default since 2026-08-20 — owner: "remove the off market candles, I
      just wanna see open sessions candles in pro three". The toggle stays in the
      Session group, so this is a change of default rather than a removal; off is
      also the bar set the ISTOCH 10-3-3 fit was established against, so terminal
      parity and the owner's preference now agree. */
-  p3: { type: 'candle', bb: true, vol: true, stoch: true, stochW: true, ext: false, smas: { 1: false, 25: false, 50: false, 100: false, 200: false }, sr: { 1: false, 2: false, 3: false }, srSwing: false, scrollLock: false },
+  daily: { type: 'candle', bb: true, vol: true, stoch: true, stochW: true, ext: false, smas: { 1: false, 25: false, 50: false, 100: false, 200: false }, sr: { 1: false, 2: false, 3: false }, srSwing: false, scrollLock: false },
   /* The one-time ext migration in loadWbCfg() has ALREADY been "applied" to a config born from
      these defaults, so the marker belongs here: a browser with nothing stored saved its first
-     `p3.ext: true` UNMARKED, and the next load's migration cleared it again — the Extended-hours
+     `daily.ext: true` UNMARKED, and the next load's migration cleared it again — the Extended-hours
      toggle only worked until the next reload (audit 2026-10-06; S12 reloads with it on). */
   extDefaultOff2026_08_20: true,
 });
+/* The settings saved before the panes were named (owner 2026-12-29): p1 was Short, p2 Long, p3 Daily. The v3
+   entry is left as it is, so a page put back to the older version still finds it. */
+function readWbCfgV3() {
+  const v3 = JSON.parse(localStorage.getItem(WB_CFG_KEY_V3));
+  if (!v3 || !v3.p1 || !v3.p2) return null;
+  const { p1, p2, p3, ...rest } = v3;
+  return { ...rest, short: p1, long: p2, daily: p3 };
+}
 function loadWbCfg() {
   try {
-    const raw = JSON.parse(localStorage.getItem(WB_CFG_KEY));
-    if (raw && raw.p1 && raw.p2) {
+    const raw = JSON.parse(localStorage.getItem(WB_CFG_KEY)) || readWbCfgV3();
+    if (raw && raw.short && raw.long) {
       /* older stored shapes lack newer keys — deep-merge over defaults */
       const def = WB_CFG_DEFAULT();
-      for (const k of ['p1', 'p2', 'p3']) {
+      for (const k of ['short', 'long', 'daily']) {
         const d = def[k], r = raw[k] || {};
         raw[k] = {
           ...d, ...r,
@@ -71,7 +80,7 @@ function loadWbCfg() {
           sr: { ...d.sr, ...(r.sr || {}) },
         };
       }
-      /* ONE-TIME: clear a stored `p3.ext: true` from before the default flipped
+      /* ONE-TIME: clear a stored `daily.ext: true` from before the default flipped
          (2026-08-20). A default change alone does not reach anyone who already
          has a saved config — which is everyone who has ever opened the gear —
          so without this the owner would be told extended hours were off while
@@ -83,7 +92,7 @@ function loadWbCfg() {
          ext was already false, so this runs exactly once either way, and the
          toggle works normally afterwards. */
       if (!raw.extDefaultOff2026_08_20) {
-        raw.p3.ext = false;
+        raw.daily.ext = false;
         raw.extDefaultOff2026_08_20 = true;
       }
       return raw;
@@ -339,7 +348,7 @@ let wbState = null;   /* { data, lamp, sym, days, wdays, off, woff, layout, cfg 
 /* drag-to-pan lives at window level so the SVG rebuild mid-drag (each pan
    frame re-renders) can't drop the pointer stream */
 let wbDrag = null, wbPanRaf = 0;
-const wbIntradayPending = new Set();   /* Pro 3 intraday fetches in flight */
+const wbIntradayPending = new Set();   /* Daily intraday fetches in flight */
 const INTRADAY_TTL_MS = 60_000;        /* max age of a cached 5-min snapshot before the forming-candle graft refetches it */
 /* symbol → { at, info } — info is null for a known miss. The TIMESTAMP is
    load-bearing (owner report 2026-07-31): this used to be a bare symbol→info
@@ -462,7 +471,7 @@ function syncZoomPressed() {
    range-navigator window (see the window 'wheel' handler). */
 function syncLockPressed() {
   if (!wbState) return;
-  for (const k of ['p1', 'p2', 'p3']) {
+  for (const k of ['short', 'long', 'daily']) {
     const b = document.getElementById('wbLock-' + k);
     if (!b) continue;
     const locked = !!wbState.cfg[k].scrollLock;
@@ -652,7 +661,7 @@ function swingLevels(s) {
    daily-updating texture its weekly band shows. */
 const weeklyStochOnDaily = daily => stochSeries(daily, WSTOCH);
 
-/* The zone a crossover has to land in before the Pro 2 candle colour follows
+/* The zone a crossover has to land in before the Long candle colour follows
    it, when steady mode is armed (owner ruling 2026-08-05): inside the band it
    acts, out in the extremes it is ignored. Matches the 30–80 band this pane's
    own weekly strip already draws, so the colour rule and the visible band never

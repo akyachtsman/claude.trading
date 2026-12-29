@@ -136,7 +136,7 @@ The anon-callable feed functions (`desk-market`, `desk-news`, `desk-heatmap`, `d
   split survives DST and half-days without hardcoded UTC hours. Two measured
   properties of the extended feed drive the handling: Yahoo reports **no volume
   at all** outside the session (1141 of 1142 sampled bars were volume 0 — the
-  Pro 3 volume strip is legitimately empty under the shaded band, not broken),
+  Daily stochastic chart's volume strip is legitimately empty under the shaded band, not broken),
   and a few percent of pre/post bars carry **phantom wicks** — a high/low tens
   of dollars off their own open/close on zero volume (QQQ 2026-07-28 16:50: low
   647.43 against a 676.25 close, 7.2% off). Bodies are sound, so extended bars
