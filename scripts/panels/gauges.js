@@ -257,9 +257,10 @@ function ggNewsTile(w) {
    gauge ("so I can see anything before I pull the trigger on any trade"). One button; it opens the whole list. */
 /* The alert line is a ticker (the owner, 2026-12-28: "I'd like this to be turned into a scroll. Scroll slowly so I can
    read all of the news. You don't have to say plus, whatever, at the right side."): EVERY event of the reading runs
-   across the line at one slow, constant speed, and loops; nothing is counted off at the right. It moves only when the
-   news does not fit on the line, holds still under the pointer or the keyboard's focus, and with reduced motion it
-   wraps instead. A click anywhere on the line opens the list with each event's headline and source. */
+   across the line at one slow, constant speed, and loops; nothing is counted off at the right. It ALWAYS moves, a list
+   short enough to fit too (the owner, 2026-12-28, of a line of three that stood still: "I'm not seeing the top news
+   for today scrolling, which you should"); it holds still only under the pointer or the keyboard's focus, and with
+   reduced motion it wraps instead. A click anywhere on the line opens the list with each event's headline and source. */
 const GG_TICK_PX_S = 40;        /* pixels a second: a headline takes about ten seconds to pass a point (code.TRADE's, not ruled) */
 let ggAlertSig = '', ggAlertWatch = null;
 function ggAlertRun(alerts, copy) {
