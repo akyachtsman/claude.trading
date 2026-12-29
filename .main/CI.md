@@ -44,6 +44,8 @@ Each is marked `LOCAL ADDITION` in its file; keep them on every refresh.
 - `.github/scripts/package.json` (no lockfile) is the template's CommonJS manifest; its `nodemailer`
   dependency serves only the absent `cron-notify.yml`.
 - `"Artifact"` in `.claude/settings.json`'s allowlist.
+- `ai-answers.yml` (this project's own): the AI answer check, by hand only, no pull request depends on it
+  ([TESTING.md](TESTING.md) → *AI answer check*).
 
 ## Deliberately absent
 - `cron-notify.yml` (its task is the bootstrap stub; the real scheduled work runs as `pg_cron` in Supabase).
