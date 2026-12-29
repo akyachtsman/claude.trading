@@ -890,20 +890,25 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
     anim.currentTime = tm.delay + 3 * tm.duration + 250; ggAlertTurn();   /* a quarter of a second into a later pass: ten pixels, a late frame */
     return [a, mid, [first(), ggAlertLate]]; });
   expect(late, 'waiting; still waiting after a turn reported mid-pass; on at a real one').toEqual([['Demo wire A second demo headline, newly arrived', true], ['Demo wire A second demo headline, newly arrived', true], ['Demo wire Waiting for the turn', false]]);
-  /* and so in the browser itself: a narrower line gives the pass another length, and rows waiting on a later pass stay waiting */
-  const refit = await page.evaluate(async () => { const bar = document.getElementById('ggAlert'), view = bar.querySelector('.gg-alert-view'), track = bar.querySelector('.gg-alert-track'), keep = [DESK.data.news, ggWatchGood.alerts];
-    let turns = 0; const count = () => { turns++; }; track.addEventListener('animationiteration', count);
+  /* and so in the browser itself: a line of another width gives the pass another length, the browser reports a turn for
+     it in the middle of the pass, and rows waiting stay waiting. The moment is worked out from both lengths, so the line
+     is half a pass from its start when the turn is reported. */
+  const refit = await page.evaluate(async () => { const bar = document.getElementById('ggAlert'), keep = [DESK.data.news, ggWatchGood.alerts];
     const frames = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
     ggWatchGood.alerts = []; DESK.data.news = [{ t: '09:00', src: 'Demo wire', h: 'One short row' }]; renderGauges();   /* a short list: its pass is as long as the line is wide */
-    const tk = bar.querySelector('.gg-alert-track'); tk.addEventListener('animationiteration', count);
-    const anim = tk.getAnimations()[0], tm = anim.effect.getComputedTiming(); anim.currentTime = tm.delay + 3.6 * tm.duration; await frames(3);
+    const view = bar.querySelector('.gg-alert-view'), tk = bar.querySelector('.gg-alert-track'), w0 = view.clientWidth, secs = () => parseFloat(getComputedStyle(tk).animationDuration);
+    const narrow = on => { view.style.flex = on ? 'none' : ''; view.style.width = on ? Math.round(w0 * 0.75) + 'px' : ''; ggAlertFit(); };
+    const d1 = secs(); narrow(true); const d2 = secs(); narrow(false); await frames(3);
+    let n = 2; const at = k => (k + 0.5) * d2 / d1; while (n < 12 && (Math.floor(at(n)) === n || Math.abs(at(n) % 1 - 0.5) > 0.4)) n++;   /* (n + ½) passes of the new length, in another pass of the old, clear of its ends */
+    let turns = 0; const count = () => { turns++; }; tk.addEventListener('animationiteration', count);
+    const anim = tk.getAnimations()[0]; anim.currentTime = anim.effect.getComputedTiming().delay + (n + 0.5) * d2 * 1000; await frames(3);
     DESK.data.news = [{ t: '09:10', src: 'Demo wire', h: 'Waiting while the line is resized' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
-    const before = [ggAlertLate, parseFloat(getComputedStyle(tk).animationDuration)], t0 = turns;
-    view.style.flex = 'none'; view.style.width = Math.round(view.clientWidth * 0.75) + 'px'; ggAlertFit(); await frames(6);   /* 3.6 passes of the old length are 4.8 of the new: the middle of a pass, not its end */
-    const out = { before, after: [ggAlertLate, parseFloat(getComputedStyle(tk).animationDuration), bar.querySelector('.gg-alert-hl').textContent], reported: turns - t0 };
-    view.style.flex = ''; view.style.width = ''; tk.removeEventListener('animationiteration', count); DESK.data.news = keep[0]; ggWatchGood.alerts = keep[1]; renderGauges(); return out; });
-  expect([refit.before[0], refit.after[0], refit.after[2]], 'a row waiting, and still waiting after the resize, the old row on the line').toEqual([true, true, 'Demo wire One short row']);
-  expect([refit.after[1] < refit.before[1] - 1, refit.reported > 0], 'the pass did change its length, and the browser did report a turn for it: ' + JSON.stringify(refit)).toEqual([true, true]);
+    const before = ggAlertLate, t0 = turns; narrow(true); await frames(6);
+    const off = Math.round(view.getBoundingClientRect().left - tk.firstElementChild.getBoundingClientRect().left), run = Math.round(tk.firstElementChild.getBoundingClientRect().width);
+    const out = { d1, d2, n, before, late: ggAlertLate, row: bar.querySelector('.gg-alert-hl').textContent, reported: turns - t0, off, run };
+    narrow(false); tk.removeEventListener('animationiteration', count); DESK.data.news = keep[0]; ggWatchGood.alerts = keep[1]; renderGauges(); return out; });
+  expect([Math.abs(refit.d2 - refit.d1) > 1, refit.reported > 0, refit.off > 40], 'the pass changed its length, the browser reported a turn for it, and the line was in the middle of a pass: ' + JSON.stringify(refit)).toEqual([true, true, true]);
+  expect([refit.before, refit.late, refit.row], 'a row waiting, and still waiting after the resize, the old row on the line').toEqual([true, true, 'Demo wire One short row']);
   /* a line still holding at its start takes newer headlines at once, and keeps its two-second hold: the newest row is
      never put on behind the reader. So does a line that stands still under reduced motion. */
   const atStart = await page.evaluate(() => { const bar = document.getElementById('ggAlert'), first = () => bar.querySelector('.gg-alert-hl').textContent;
