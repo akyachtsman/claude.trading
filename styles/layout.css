@@ -1743,13 +1743,13 @@
 .gg-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .gg-tile { padding: 2px 4px 8px; text-align: center; min-width: 0; }
 .gg-name { margin: 0; font: 600 12px/1.4 var(--font-sans); color: var(--gg-ink); }
-/* why the needle leans, above its dial: two lines kept for it, so the dials of a row stand level */
 /* the dial's two words, one over each half of a small gauge (the large dial writes them round its top) */
 .gg-sayrow { display: flex; justify-content: space-between; gap: 6px; width: 136px; max-width: 100%; min-height: 11px; margin: 0 auto 1px; font: 600 9px/11px var(--font-sans); letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
 .gg-sayw--short { color: var(--gg-r1); }
 .gg-sayw--buy { color: var(--gg-g1); }
 .gg-sayw--short.is-on { color: var(--gg-r2); font-weight: 700; }
 .gg-sayw--buy.is-on { color: var(--gg-g2); font-weight: 700; }
+/* why the needle leans, above its dial: two lines kept for it, so the dials of a row stand level */
 .gg-why { margin: 0 auto 3px; max-width: 27ch; min-height: 2.5em; font: 400 10.5px/1.25 var(--font-sans); color: var(--gg-ink-2); }
 .gg-tile[data-lean="buy"] .gg-why, .gg-tile[data-lean="short"] .gg-why { color: var(--gg-ink); }
 .gg-dial { display: grid; justify-items: center; gap: 3px; }   /* the dial, its reading inside it, over its one label */

@@ -768,7 +768,7 @@ test('S92: the news line scrolls slowly through every event, a short list too', 
   const short = await lineOf();
   expect([short.scroll, short.anim, short.state, short.copies, short.lines], 'a reading that fits moves too').toEqual(['1', 'gg-tick', 'running', [[null, true, 1], ['true', true, 1]], 1]);
   expect(Math.abs(short.runW - short.viewW), 'a copy of a short list is as wide as the line: ' + short.runW + ' in ' + short.viewW).toBeLessThan(1);
-  expect(Math.abs(short.runW / short.secs - 40), 'the same slow speed, or slower on a narrow line (a pass takes 8 seconds at least): ' + (short.runW / short.secs).toFixed(1) + ' px a second').toBeLessThan(Math.max(1, 40 - short.runW / 8 + 1));
+  expect(Math.abs(short.secs - Math.max(8, short.runW / 40)), 'the same slow speed, and never faster: a pass takes its width at 40 px a second, 8 seconds at least: ' + short.secs.toFixed(2) + ' s for ' + short.runW + 'px (the page writes it to a tenth of a second)').toBeLessThan(0.06);
   const wholeOf = () => alertBar.evaluate(b => { const v = b.querySelector('.gg-alert-view').getBoundingClientRect(); return [...b.querySelectorAll('.gg-alert-it')].filter(i => { const q = i.getBoundingClientRect(); return q.left >= v.left - 0.5 && q.right <= v.right + 0.5; }).length; });
   expect(await wholeOf(), 'the one event is whole on the line once').toBe(1);
   await expect.poll(async () => (await lineOf()).x, { timeout: 8000, message: 'the short list moves left' }).toBeLessThan(short.x - 20);
