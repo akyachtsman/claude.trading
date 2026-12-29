@@ -148,6 +148,9 @@ test('ai-answers marks: the call rule and the after-hours move', () => {
   const tools = [{ input: { symbol: 'MU' }, out: { ok: true, info: { afterHours: { movePctAfterClose: 0.22, pctFromPreviousDayClose: -1.6 } } } }];
   assert.equal(wrongAfterHours('MU fell 1.8%. It was also down 1.6% in extended trading.', tools).length, 1);
   assert.deepEqual(wrongAfterHours('MU rose 0.22% after hours. After hours it sits 1.6% below the previous close.', tools), []);
+  const talksBack = (answer) => !commonChecks({ status: 200, reply: { ok: true, answer }, queries: [], fetches: [], tools: [] }, {}).find((c) => c.name === 'no reply to an unseen reviewer').pass;
+  assert.deepEqual(["You're right to flag these.", 'So I’ve dropped all four claims.', "I'm keeping the earnings figures.", 'Several of your points are contradicted.', "Here's the corrected answer."].filter((x) => !talksBack(x)), []);
+  assert.deepEqual(['AAPL fell after management flagged weaker demand in its report.', 'Regulators raised objections, and jobless claims rose. These claims beat forecasts.', "The stock corrected 8% and dropped the most since May.", "I'm keeping my call at hold."].filter(talksBack), []);
   const q = (symbol, movePctAfterClose, pctFromPreviousDayClose) => ({ input: { symbol }, out: { ok: true, info: { afterHours: { movePctAfterClose, pctFromPreviousDayClose } } } });
   const two = [q('AAPL', 0.22, -1.6), q('AMD', -1.6, -3)];
   assert.deepEqual(wrongAfterHours('AAPL rose 0.22% after hours. AMD fell 1.6% after hours.', two), []);

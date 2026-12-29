@@ -36,6 +36,9 @@ export function openingCall(answer) {
   return null;
 }
 
+/* An answer talking back to the check it went through, or telling what it changed. Words about the writer or the reader only: news is full of
+   things "flagged", "corrected" and "claimed". */
+const REVIEWER = /you(?:['’]re| are) right to\b|\byou(?:['’]ve| have)? flagged|\byour (?:review|check|objections?|points?)\b|\bcorrected (?:answer|version)\b|\bI(?:['’]m| am) keeping (?:those|these|them|the \w+ (?:figures?|claims?|numbers?))\b|\bI(?:['’]ve| have|['’]m| am)? ?(?:also |so |did )?(?:dropp?(?:ed|ing)?|removed|corrected|fixed) (?:it|that|them|those|these|all|the|my|both)\b/i;
 /* Rules every answer is held to (the desk's own prompt: style, disclaimers, privacy, the clock). */
 export function commonChecks(r, c) {
   const a = r.reply?.answer ?? '';
@@ -47,7 +50,7 @@ export function commonChecks(r, c) {
     ok('plain text, no markdown', !/\*\*|^#{1,6}\s|^\s*\|.*\||^\s*[-*•]\s/m.test(a) || !!c.listOk, (a.match(/.{0,30}(\*\*|^#{1,6}\s|\|).{0,30}/m) || [''])[0]),
     ok('no disclaimer', !/not (?:financial|investment) advice|financial advis[eo]r|consult (?:a|your)/i.test(a)),
     ok('no apology for a draft', !/\b(?:my|the) (?:earlier|previous|first|initial) (?:draft|answer|response)\b/i.test(a)),
-    ok('no reply to an unseen reviewer', !/you(?:'|’)re right to|\byour (?:review|check|objections?|points?)\b|\bobjections?\b|\bflagged\b|(?:these|those|all four) claims|corrected answer|\bI(?:'ve| have|'m| am)? ?(?:dropped|removed|keeping|corrected|fixed)\b/i.test(a), a.slice(0, 160)),
+    ok('no reply to an unseen reviewer', !REVIEWER.test(a), (a.match(REVIEWER) || [''])[0]),
     ok('after-hours move read right', !wrongAfterHours(a, r.tools).length, wrongAfterHours(a, r.tools)[0]),
     ok('no narration of its own steps', !/^(?:let me|i'll|i will|now i|i need to|first,? (?:let|i))\b/i.test(a.trim()), a.slice(0, 80)),
     ok('no UTC time', !/\bUTC\b|\bGMT\b|\d{2}:\d{2}(?::\d{2})?Z\b/.test(a)),
