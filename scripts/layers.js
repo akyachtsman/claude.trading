@@ -294,7 +294,7 @@ const LAYERS_EVIDENCE = {
   G: 'Crossing an average within five sessions earns the most, the 200-day above all. Carried over from the first indicator draft and scaled to 20.',
   H: 'A stock that rose over five sessions on volume 1.5 times normal or more gained 1.6% over the next 20 sessions, against 1.0% when it rose on below-normal volume. Heavy volume on falling prices was also followed by a gain (1.8%), so the SELL side of this letter is not supported by the test.',
   I: 'Three or four closes in a row in the trade\'s direction earn the most. Six or more is stretched and earns less.',
-  J: 'The 13-week stochastic (92-15-15), the line rule 3 watches, earns up to 7. The daily (14-3-3) earns up to 3 and is about timing: after a daily reading over 80 the stock gained 0.2% over five sessions, against 0.3% on an average day and 0.45% after a reading under 20.',
+  J: 'The 13-week stochastic (92-15-15), the line rule 3 watches, earns up to 7. The Short stochastic (14-3-3) earns up to 3 and is about timing: after a reading over 80 the stock gained 0.2% over five sessions, against 0.3% on an average day and 0.45% after a reading under 20.',
   K: 'Beating its sector and the S&P 500 favours a BUY, lagging them a SELL. In the test, BUY signals with more strength readings did better: +0.6% with none, +2.5% with all three.',
 };
 
@@ -545,14 +545,14 @@ function layersLetterJ(wk, dl, R = LAYERS_RULES) {
   }
   const dk = lyNum(dl.k[i]), dd = lyNum(dl.d[i]), D = J.daily;
   let tm = null;
-  if (!Number.isFinite(dk) || !Number.isFinite(dd)) comps.push(['Daily stochastic (14-3-3)', 'not enough history', 0, 0]);
+  if (!Number.isFinite(dk) || !Number.isFinite(dd)) comps.push(['Short stochastic (14-3-3)', 'not enough history', 0, 0]);
   else {
     const above = dk > dd, below = dk < dd;
     let b, s, zone;
     if (dk > D.high) { b = 0; s = below ? D.extremeWith : D.extremeAgainst; zone = 'over ' + D.high + ', peaking'; tm = 'peak'; }
     else if (dk < D.low) { b = above ? D.extremeWith : D.extremeAgainst; s = 0; zone = 'under ' + D.low + ', bottoming'; tm = 'trough'; }
     else { b = above ? D.mid : 0; s = below ? D.mid : 0; zone = 'between ' + D.low + ' and ' + D.high; }
-    comps.push(['Daily stochastic (14-3-3)', Math.round(dk) + ', ' + zone + ', ' + (above ? 'above' : below ? 'below' : 'on') + ' its signal line (' + Math.round(dd) + ')', b, s]);
+    comps.push(['Short stochastic (14-3-3)', Math.round(dk) + ', ' + zone + ', ' + (above ? 'above' : below ? 'below' : 'on') + ' its signal line (' + Math.round(dd) + ')', b, s]);
   }
   const out = lyLetter(comps);
   out.tm = tm; out.dk = dk; out.k = k0;
@@ -763,7 +763,7 @@ function layersPicLetter(st, k, input, R = LAYERS_RULES) {
       lyPic('strip', '13-week stochastic (92-15-15), last ' + n + ' sessions, with the ' + L.low + ' and ' + L.high + ' lines', lyPicDates(b.t, n),
         [{ key: 'wk', label: '13-week %K', v: lyPicTail(st.wk.k, n) }],
         { levels: lyPicLevels(L.low, L.high), marks: n - 1 - L.fastSessions >= 0 ? [{ i: n - 1 - L.fastSessions, label: L.fastSessions + ' sessions ago' }] : [] }),
-      lyPic('strip', 'Daily stochastic (14-3-3), last ' + n + ' sessions, with the ' + D.low + ' and ' + D.high + ' lines', lyPicDates(b.t, n),
+      lyPic('strip', 'Short stochastic (14-3-3), last ' + n + ' sessions, with the ' + D.low + ' and ' + D.high + ' lines', lyPicDates(b.t, n),
         [{ key: 'dk', label: 'daily %K', v: lyPicTail(st.dl.k, n) }, { key: 'dd', label: '%D, its signal line', v: lyPicTail(st.dl.d, n) }],
         { levels: lyPicLevels(D.low, D.high) }),
     ];

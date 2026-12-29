@@ -1089,6 +1089,7 @@ test('S95: the news line and an open list keep the keyboard\'s place, and a watc
 });
 
 test('S96: a click on the news line lists all the news, one short paragraph an item', async ({ page, renderWitness }) => {
+  test.setTimeout(60_000);   // about 17 s on WebKit; a slow runner (every test 1.3 to 1.7 times longer, 2026-12-29) ran out of 30 s here
   renderWitness();
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));

@@ -35,7 +35,7 @@ Files are under `scripts/panels/` unless a folder is given.
 | Trades: simulated trades, and the real positions read against the account limits (the sums and checks `scripts/sim.js`; the panel `sim-trades.js`, `#simPanel`) | `sim-trades.md` |
 | Stochastic charts — symbol rail (`charts-rail.js`: `renderWbSidebar()`, the POSITIONS / SYMBOL / ROSTER columns) | `charts-rail-and-slots.md` |
 | Stochastic charts — panes (`charts-panes.js`: `renderCharts`, `drawPane`; `charts-core.js`: settings, slots, loading; `charts-controls.js`: wiring) | `charts-panes-and-stochastics.md` |
-| Extended hours and day-% (`cfg.p3.ext`, `graftTodayBar()`) | `extended-hours-and-day-pct.md` |
+| Extended hours and day-% (`cfg.daily.ext`, `graftTodayBar()`) | `extended-hours-and-day-pct.md` |
 | Watchlists — rendering, placement, `#wlTf` (`watchlists.js`) | `watchlists-panel.md` |
 | Watchlists — roster storage and writes (`watchlist-edit.js`: `wlMutate()`; `desk_watchlists`, `desk_014`; split is in `watchlists.js`) | `watchlist-roster-and-writes.md` |
 | Watchlists — quick add, remove (`watchlist-edit.js`), detail window (`symbol-detail.js`) | `watchlist-detail-and-quick-edit.md` |

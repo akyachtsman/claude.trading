@@ -76,9 +76,10 @@
 | Problem seen | Cause | Now |
 |---|---|---|
 | All 5 verified answers argued with a reviewer the reader never sees; one dropped a right earnings date | The check was a separate call that got the tool payloads and the search results' TITLES: a result's text is encrypted (`encrypted_content`) and only the model can read it, inside the conversation that holds it. Facts from page text, sums and dates were all "unsupported", and the rewrite note never said the draft was unseen | The check (`AUDIT_NOTE`) is the next turn of the same conversation, a side branch that `messages` never holds; fair arithmetic and dates are not gaps; `REWRITE_NOTE` says neither the draft nor the note was shown and forbids mentioning either |
-| The best buy of three changed with the model, and one model's call with the run | Neither prompt says what the call is when the long-term and the swing read disagree | `CALL_RULE_NOTE`, after `PANE_ORDER_NOTE` on whichever prompt is in force: one table from the two reads to the call, and one order for a ranking. Reads apart = wait, or hold if held (RULED 2026-12-29: the owner chose "Wait, or hold if you own it"); the rest of the table is the prompt's own entry and exit rules |
+| The best buy of three changed with the model, and one model's call with the run | Neither prompt says what the call is when the Long and the Short stochastic disagree | `CALL_RULE_NOTE`, after `PANE_ORDER_NOTE` on whichever prompt is in force: one table from the two reads to the call, and one order for a ranking. Reads apart = wait, or hold if held (RULED 2026-12-29: the owner chose "Wait, or hold if you own it"); the rest of the table is the prompt's own entry and exit rules |
 | "Down 1.6% in extended trading" for a stock up 0.2% after the close (7 of 110 answers) | `extPct` is measured from the previous day's close and `extAt` / `earningsTs` are epoch seconds; the tool said neither | `quoteForModel()` hands the model `afterHours` (`movePctAfterClose` apart from `pctFromPreviousDayClose`), `nextEarnings` and Pacific times. `quote-proxy` and the page's own use of `extPct` are unchanged |
 
+- Chart names (owner, 2026-12-29: Long, Short and Daily stochastic for Pro 1, 2, 3): `PANE_ORDER_NOTE` gives the assistant the three names, maps the old numbers and the stored prompt's "daily stochastic" (its 14-3-3) to them, and has it write "Long stochastic" / "Short stochastic" in full, so neither reads as a trade. `desk-cron-ask` hands over `shortStochK` / `longStochK` with the same names. Same state for both functions: in the repo, not deployed.
 - Same system, tools, thinking and effort on the check as on the answer call: the prefix is then read from the prompt cache. It counts only on `end_turn` with a list; anything else leaves the answer unverified.
 - A reply cut off at a length limit (`max_tokens`, thinking included, or the context window) is refused with a plain error and never stored, whichever call it was: the first, the forced search or the rewrite (owner, 2026-12-29: "fix all", code review item C8). It used to be shown and saved as a finished answer.
 - Guard: `tools/ask-gate-check.mjs` (6 checks, 12 mutants). What the models then write is checked by the `fixes` plan of the AI answer check (`.main/TESTING.md`).
@@ -189,8 +190,8 @@ Asked back before building (both answers the owner's): Ask = **open + a daily ca
   `quote-proxy kind:'info'` server-side) + `get_technicals` (calls
   `quote-proxy kind:'daily'` + a best-effort `kind:'intraday'` graft — the
   server-side port of `app.js`'s `graftTodayBar()`, so a live-session reading
-  matches the charts — and computes RSI(14, Wilder) + the Pro 1 SWING
-  Stochastic 14-3-3 + the Pro 2 LONG-TERM weekly-scale Stochastic 92-15-15, all
+  matches the charts — and computes RSI(14, Wilder) + the Short
+  stochastic (14-3-3 on daily bars) + the Long, weekly-scale one (92-15-15), all
   from one fetch), gives **directional** views on the owner's positions (owner
   opt-in 2026-07-21; the "not financial advice" label stays), attributes
   provenance, and appends each exchange back to memory.
@@ -288,7 +289,7 @@ Asked back before building (both answers the owner's): Ask = **open + a daily ca
   so a run that outlives the next tick or throws cannot be started twice, and it
   fires **one row per tick** — two rows due together would be back-to-back tool
   loops. It assembles the whole dashboard server-side (accounts from tables, the
-  five public feeds, plus **Pro 1 / Pro 2 stochastics and RSI computed here** off
+  five public feeds, plus **the Long and Short stochastics and RSI computed here** off
   the `desk-charts` bars — the model's own `get_technicals` is capped at 12 tool
   calls against a 25-symbol roster, so a question about "the watchlist" would
   otherwise get readings for the first few names and silence for the rest), then

@@ -5,12 +5,12 @@
 //   sp500 (default) — constituents CSV roster; chain: Nasdaq screener →
 //     Yahoo v7 crumb quote → Yahoo spark + 24h cap cache. Same payload
 //     shape as the retired data/heatmap.json.
-//   r2k — small-cap proxy for the Russell 2000: every US common stock from
-//     the same screener call, ranked by market cap; skip the top 1000
-//     (≈ Russell 1000 territory), take the next 2000 — the FULL index,
-//     finviz-style. The roster and caps come from that one bulk call; the
-//     day-% is overlaid from Yahoo v7 like sp500 (the screener's own is a
-//     session behind); stale-but-honest cache when the screener is down.
+//   r2k — small-cap proxy for the Russell 2000: the US-listed stocks from
+//     Yahoo's screener, one row per company, ranked by market cap; skip the
+//     top 1000 (≈ Russell 1000 territory), take the next 2000 — the FULL
+//     index, finviz-style. Roster, cap, sector, day-% and after-hours all come
+//     in the same rows, so nothing is overlaid (Nasdaq's list, the source until
+//     2026-12-29, refuses programs); last good map when the screener is down.
 // Periods: tiles carry pctW / pctM / pctYtd from a once-a-day Yahoo spark
 // 1y sweep per universe (EOD data — intraday refresh would be noise). The
 // sweep advances in small AWAITED steps (~4 spark batches per invocation)
@@ -43,6 +43,7 @@ const CONSTITUENTS_URL = 'https://raw.githubusercontent.com/datasets/s-and-p-500
    on a failed call: crumb -> spark fallback, screener -> cached / last-good. */
 const CRUMB_TIMEOUT_MS = 4000;     // fc.yahoo.com + getcrumb share ONE deadline
 const SCREENER_TIMEOUT_MS = 10000; // the one bulk ~7k-row download; the signal also covers a multi-MB body read
+const R2K_SCREENER_TIMEOUT_MS = 15000; // all pages of Yahoo's screener together (~2 s in practice)
 const FETCH_TIMEOUT_MS = 5000;     // any single other call: quote/spark batch, roster, ledger
 
 // ETF cut roster. Read from the SAME committed file the client groups the
@@ -182,8 +183,7 @@ const QUOTE_MERGE_TIMEOUT_MS = 9000;
    silently left on the screener's session-behind day-%. Bounded, not unbounded:
    an all-at-once fan-out only moves the stall into Yahoo's rate limiter. */
 const QUOTE_LANES = 4;
-/* Own deadlines for the two big cases (each still bounds the invocation). */
-const R2K_QUOTE_MERGE_TIMEOUT_MS = 20000;   // ~14 batches of 150 / 4 lanes
+/* Its own deadline (it still bounds the invocation). */
 const SPARK_FALLBACK_TIMEOUT_MS = 25000;    // ~26 batches of 20 / 4 lanes: the last resort must be able to finish
 /* A day-% overlay is only "fresh" when nearly every tile got it: at 60% the map
    is a mix of two sessions' numbers under a label that says otherwise. */
@@ -269,7 +269,7 @@ export function parseScreener(json: unknown): Map<string, Quote> {
     if (!sym) continue;
     /* A blank, "--" or junk change is UNKNOWN (NaN), never a flat 0.00% (owner
        2026-11-05: "fix it"). The row is KEPT — its cap, sector and name still
-       rank the r2k roster and size the tile — and the Yahoo overlay
+       size the tile — and the Yahoo overlay
        (`mergeFreshQuotes`) fills the day-% in; only a name that no source
        prices is left off the map (buildHeatmap / buildEtfMap skip a
        non-finite pct), which beats tinting it as unchanged. */
@@ -299,6 +299,107 @@ async function nasdaqScreener(): Promise<Map<string, Quote>> {
   });
   if (!res.ok) throw new Error(`screener HTTP ${res.status}`);
   return parseScreener(await res.json());
+}
+
+/* One Yahoo quote row (v7 quote and the screener send the same fields). An
+   unknown day-% stays NaN, never a flat 0.00%: the caller decides what to drop.
+   The extended move is measured from the PRIOR CLOSE, by compounding the two
+   percentages Yahoo gives — post% is off today's regular close, reg% is off the
+   prior close, so (1+reg)(1+post)-1 is the prior-close move. Same rule as
+   desk-watchlist and desk-market, so one number means one thing across every
+   panel. regularMarketPreviousClose is NOT used: it shifts basis during
+   pre-market (verified 07-29). */
+// deno-lint-ignore no-explicit-any
+function yahooQuote(q: any): Quote {
+  const pct = q.regularMarketChangePercent == null ? NaN : Number(q.regularMarketChangePercent);
+  const last = Number(q.regularMarketPrice);
+  const postPct = Number(q.postMarketChangePercent);
+  const postPx = Number(q.postMarketPrice);
+  const hasPost = Number.isFinite(pct) && Number.isFinite(postPx) && postPx > 0 && Number.isFinite(postPct);
+  return {
+    pct: Number(pct.toFixed(2)),
+    cap: Number(q.marketCap) || null,
+    last: Number.isFinite(last) && last > 0 ? last : null,
+    extPct: hasPost ? Number((((1 + pct / 100) * (1 + postPct / 100) - 1) * 100).toFixed(2)) : null,
+    extLast: hasPost ? Number(postPx.toFixed(2)) : null,
+    advol: Number(q.averageDailyVolume3Month) || null,
+    name: typeof q.shortName === 'string' ? q.shortName : undefined,
+  };
+}
+
+/* ── the small-cap roster: Yahoo's screener, biggest first ────────────────────
+   3,750 rows leave room above rank 3,000 for the preferreds and second share
+   classes that are dropped. */
+const SCREENER_PAGE = 250;   // Yahoo's ceiling for one page
+const SCREENER_PAGES = 15;
+const SCREENER_QUERY = {
+  operator: 'and',
+  operands: [
+    { operator: 'eq', operands: ['region', 'us'] },
+    { operator: 'or', operands: ['NMS', 'NYQ', 'NGM', 'NCM', 'ASE'].map((x) => ({ operator: 'eq', operands: ['exchange', x] })) },
+  ],
+};
+
+/* Screener rows -> one quote per COMPANY. Out: preferreds, warrants, units and
+   rights (Yahoo writes WFC-PC, ABC-WT, ABC-UN; Nasdaq's own are a fifth letter W,
+   U or R), and rows with no cap or sector. Share classes carry one longName, so
+   the most traded one stands for the company; a row WITHOUT a longName is its own
+   company, never grouped with the other nameless ones. */
+export function screenerCompanies(rows: unknown[]): Map<string, Quote> {
+  const byCompany = new Map<string, { sym: string; q: Quote }>();
+  // deno-lint-ignore no-explicit-any
+  for (const r of rows as any[]) {
+    const sym = String(r?.symbol || '').trim().toUpperCase();
+    if (!sym || /-(P[A-Z]?|WT?[A-Z]?|UN?|RT?)$/.test(sym) || /^[A-Z]{4}[WUR]$/.test(sym)) continue;
+    const longName = String(r.longName || '').trim();
+    const q: Quote = {
+      ...yahooQuote(r),
+      name: longName || String(r.shortName || '').trim() || undefined,
+      sector: String(r.sector || '').trim() || undefined,
+      industry: String(r.industry || '').trim() || undefined,
+    };
+    if (!q.cap || !q.sector) continue;
+    const key = longName ? 'name:' + longName.toLowerCase() : 'sym:' + sym;
+    const held = byCompany.get(key);
+    if (!held || (q.advol ?? 0) > (held.q.advol ?? 0)) byCompany.set(key, { sym, q });
+  }
+  return new Map([...byCompany.values()].map(({ sym, q }) => [sym, q]));
+}
+
+/* Every page or none: a missing (or short) page would move every company below it up 250
+   ranks and draw the wrong band, so a page gets a second try and then the whole
+   read fails (the caller keeps its last good map). */
+async function yahooScreener(auth: { cookie: string; crumb: string }): Promise<Map<string, Quote>> {
+  const deadline = Date.now() + R2K_SCREENER_TIMEOUT_MS;
+  const url = 'https://query1.finance.yahoo.com/v1/finance/screener?formatted=false&lang=en-US&region=US'
+    + '&fields=symbol,shortName,longName,marketCap,regularMarketChangePercent,regularMarketPrice,postMarketPrice,postMarketChangePercent,averageDailyVolume3Month,sector,industry'
+    + `&crumb=${encodeURIComponent(auth.crumb)}`;
+  const page = async (n: number): Promise<unknown[]> => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { ...UA, cookie: auth.cookie, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        size: SCREENER_PAGE, offset: n * SCREENER_PAGE, sortField: 'intradaymarketcap', sortType: 'DESC',
+        quoteType: 'EQUITY', query: SCREENER_QUERY, userId: '', userIdType: 'guid',
+      }),
+      signal: AbortSignal.timeout(Math.min(FETCH_TIMEOUT_MS, Math.max(250, deadline - Date.now()))),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    // deno-lint-ignore no-explicit-any
+    const rows = ((await res.json()) as any)?.finance?.result?.[0]?.quotes;
+    if (!Array.isArray(rows) || rows.length < SCREENER_PAGE) throw new Error('short page');
+    return rows;
+  };
+  const pages: unknown[][] = [];
+  let got = 0, why = 'timed out';
+  await inLanes(Array.from({ length: SCREENER_PAGES }, (_, n) => n), async (n) => {
+    for (let attempt = 0; attempt < 2 && Date.now() < deadline; attempt++) {
+      try { pages[n] = await page(n); got++; return true; } catch (e) { why = String((e as Error)?.message || e); }
+    }
+    return false;
+  }, () => Date.now() > deadline);
+  if (got < SCREENER_PAGES) throw new Error(`Yahoo screener: ${got} of ${SCREENER_PAGES} pages (${why})`);
+  return screenerCompanies(pages.flat());
 }
 
 async function getCrumb(): Promise<{ cookie: string; crumb: string }> {
@@ -340,30 +441,8 @@ async function quoteBatch(symbols: string[], auth: { cookie: string; crumb: stri
       let got = 0;   // this batch's own count: other lanes grow `out` while it awaits
       // deno-lint-ignore no-explicit-any
       for (const q of ((await res.json()) as any)?.quoteResponse?.result || []) {
-        const pct = Number(q.regularMarketChangePercent);
-        const last = Number(q.regularMarketPrice);
-        if (Number.isFinite(pct)) {
-          // Extended move measured from the PRIOR CLOSE, by compounding the two
-          // percentages Yahoo gives — post% is off today's regular close, reg%
-          // is off the prior close, so (1+reg)(1+post)-1 is the prior-close
-          // move. Same rule as desk-watchlist and desk-market, so one number
-          // means one thing across every panel. regularMarketPreviousClose is
-          // NOT used: it shifts basis during pre-market (verified 07-29).
-          const postPct = Number(q.postMarketChangePercent);
-          const postPx = Number(q.postMarketPrice);
-          const hasPost = Number.isFinite(postPx) && postPx > 0 && Number.isFinite(postPct);
-          const extPct = hasPost ? ((1 + pct / 100) * (1 + postPct / 100) - 1) * 100 : null;
-          got++;
-          out.set(String(q.symbol), {
-            pct: Number(pct.toFixed(2)),
-            cap: Number(q.marketCap) || null,
-            last: Number.isFinite(last) && last > 0 ? last : null,
-            extPct: extPct == null ? null : Number(extPct.toFixed(2)),
-            extLast: hasPost ? Number(postPx.toFixed(2)) : null,
-            advol: Number(q.averageDailyVolume3Month) || null,
-            name: typeof q.shortName === 'string' ? q.shortName : undefined,
-          });
-        }
+        const row = yahooQuote(q);
+        if (Number.isFinite(row.pct)) { got++; out.set(String(q.symbol), row); }
       }
       return got > 0;
     } catch { return false; }
@@ -552,23 +631,15 @@ export function dedupeMultiClass(list: Constituent[]): Constituent[] {
   return out;
 }
 
-// r2k roster: all cap-bearing screener rows ranked by cap, skip the large/mid
-// band, take the next R2K_TAKE. Sector/name/industry come from the screener
-// itself — industry gives finviz-style sub-bands and full-group popups.
+// r2k roster: the screener's companies ranked by cap (its own order is only
+// roughly by cap), skip the large/mid band, take the next R2K_TAKE.
+// A share class is written the desk's way (MOG.A); yahooTicker() undoes it.
 export function r2kConstituents(quotes: Map<string, Quote>): Constituent[] {
-  const seen = new Set<string>();
-  const rows: { sym: string; cap: number; sector: string; name: string; industry: string }[] = [];
-  for (const [sym, q] of quotes) {
-    if (sym.includes('-') && seen.has(sym.replace(/-/g, '.'))) continue; // alias rows
-    if (seen.has(sym)) continue;
-    seen.add(sym);
-    if (!q.cap || !q.sector) continue;
-    if (/\^|\.W$|\.U$|\.R$/.test(sym)) continue; // warrants/units/rights
-    rows.push({ sym, cap: q.cap, sector: q.sector, name: q.name || sym, industry: q.industry || '' });
-  }
+  const rows = [...quotes].map(([sym, q]) => ({ sym, cap: q.cap || 0, sector: q.sector || '', name: q.name || sym, industry: q.industry || '' }))
+    .filter((r) => r.cap && r.sector);
   rows.sort((a, b) => b.cap - a.cap);
   return rows.slice(R2K_SKIP, R2K_SKIP + R2K_TAKE)
-    .map((r) => ({ sym: r.sym, name: r.name, sector: r.sector, ind: r.industry }));
+    .map((r) => ({ sym: r.sym.replace(/-/g, '.'), name: r.name, sector: r.sector, ind: r.industry }));
 }
 
 // ETF cut: group the roster by its own band and size by dollar volume.
@@ -955,26 +1026,11 @@ async function refreshSp500(): Promise<unknown> {
 }
 
 async function refreshR2k(): Promise<unknown> {
-  const quotes = await nasdaqScreener(); // roster AND cap/sector/name in one call
+  /* Roster, cap, sector, day-%, last and after-hours all come in the screener's
+     own rows: one source, one moment, so there is no quote overlay to lag. */
+  const quotes = await yahooScreener(await getCrumb());
   const constituents = r2kConstituents(quotes);
   if (constituents.length < 1200) throw new Error(`r2k roster too thin (${constituents.length})`);
-  /* The screener's day-% is a FULL SESSION BEHIND (see refreshSp500: WMT read
-     -0.78% on a -8.7% day). r2k was left reading it raw, so this universe put a
-     stale pct next to pctW/pctM/pctYtd from the Yahoo sweep that HAS today's
-     bar — two sources, one tile. Same rule as sp500: Yahoo supplies day-% /
-     last / after-hours, the screener supplies roster and caps.
-     Unlike sp500 there is no other quote source to fall back to, so a Yahoo
-     failure here keeps the screener's numbers and SAYS so in `source`, rather
-     than failing a map that was renderable before. The batches run in lanes
-     under their own deadline and a partial merge is kept (a stalled batch costs
-     its own names); only a near-complete merge is labelled fresh. */
-  const fresh = await (async () => {
-    try {
-      return await quoteBatch(constituents.map((c) => c.sym), await getCrumb(), 150, Date.now() + R2K_QUOTE_MERGE_TIMEOUT_MS);
-    } catch { return new Map<string, Quote>(); }
-  })();
-  const merged = mergeFreshQuotes(constituents, quotes, fresh);
-  const source = merged >= constituents.length * FRESH_MERGE_FRACTION ? 'nasdaq-screener+yahoo-quote' : `nasdaq-screener (day% may lag, ${merged} refreshed)`;
   let periods = await loadPeriods('r2k');
   // Periods must cover the roster — a partial map would shrink period views.
   // Count FINITE readings, not map entries: symbols Yahoo has no data for are
@@ -991,7 +1047,7 @@ async function refreshR2k(): Promise<unknown> {
   await kickPeriodSweep('r2k', roster);
   const body = {
     ok: true, asOf: lastTradingDayIso(), generatedAt: new Date().toISOString(),
-    source, universe: 'r2k', count: covered,
+    source: 'yahoo-screener', universe: 'r2k', count: covered,
     note: `full small-cap band, ${covered} names (cap ranks ${R2K_SKIP + 1}–${R2K_SKIP + R2K_TAKE})`,
     periodsAsOf: periods ? new Date(periods.at).toISOString() : null, sectors,
   };

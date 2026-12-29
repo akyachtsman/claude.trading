@@ -230,7 +230,7 @@ test('cron stochLatest / rsiLatest are the dashboard\'s own stochSeries / rsiSer
   assert.deepEqual({ ...cron.WSTOCH }, { k: 92, kSmooth: 15, d: 15 });
 });
 
-test('cron technicalsFrom: doctrine-named fields; the long-term read needs 122 bars', () => {
+test('cron technicalsFrom: fields named for the charts; the Long stochastic needs 122 bars', () => {
   assert.equal(cron.technicalsFrom(null), null);
   assert.equal(cron.technicalsFrom({ symbols: {} }), null);
   assert.equal(cron.technicalsFrom({ symbols: { E: { c: [] } } }), null);
@@ -241,9 +241,9 @@ test('cron technicalsFrom: doctrine-named fields; the long-term read needs 122 b
   assert.equal(L.sym, 'LONG');
   assert.equal(L.lastClose, Number(long.c[129].toFixed(2)));
   assert.equal(typeof L.longStochK, 'number'); assert.equal(typeof L.longStochD, 'number');
-  assert.equal(L.swingScale, 'STOCH 14-3-3 · DAILY'); assert.equal(L.longScale, 'STOCH 92-15-15 · WEEKLY-SCALE');
+  assert.equal(L.shortScale, 'SHORT STOCHASTIC 14-3-3 · DAILY BARS'); assert.equal(L.longScale, 'LONG STOCHASTIC 92-15-15 · WEEKLY SCALE');
   assert.equal(S.longStochK, null); assert.equal(S.longStochD, null);
-  assert.equal(typeof S.swingStochK, 'number');
+  assert.equal(typeof S.shortStochK, 'number');
   for (const r of out.readings) for (const k of Object.keys(r)) assert.ok(!/^pro\d/i.test(k), `pane-numbered key ${k}`);
 });
 

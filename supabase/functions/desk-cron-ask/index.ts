@@ -234,7 +234,7 @@ function watchlistContext(lists: Any): Any[] {
   });
 }
 
-// Stochastic 14-3-3 (the SWING read) and 92-15-15 (the LONG-TERM weekly-scale read),
+// Stochastic 14-3-3 (the Short stochastic) and 92-15-15 (the Long, weekly-scale one),
 // plus RSI(14) Wilder — the SAME algorithms as scripts/data.js's stochSeries /
 // rsiSeries and desk-ask's get_technicals, run over desk-charts' daily bars.
 // Computed here rather than left to the model's get_technicals tool because the
@@ -290,7 +290,7 @@ function rsiLatest(c: number[], len = 14): number | null {
    and the claim was MEASURED FALSE on 2026-08-14 at 09:26 PT, mid-session:
    desk-charts returned today's date as the last bar for 25 of 25 symbols.
    Yahoo's daily range already carries the in-progress session, so these
-   readings move through the day exactly like the Pro panes.
+   readings move through the day exactly like the chart panes.
    The graft in app.js and desk-ask's get_technicals exists because THOSE paths
    can be handed a completed-session series from a different source; this one
    reads desk-charts, which is already current. Adding one here would mean 25
@@ -302,21 +302,16 @@ function technicalsFrom(charts: Any): Any {
   for (const sym of Object.keys(syms)) {
     const s = syms[sym] as Bars;
     if (!s?.c?.length) continue;
-    const swing = stochLatest(s, STOCH);
+    const short = stochLatest(s, STOCH);
     const long = s.c.length >= WSTOCH.k + WSTOCH.kSmooth + WSTOCH.d ? stochLatest(s, WSTOCH) : { k: null, d: null };
     out.push({
       sym,
       lastClose: Number(s.c[s.c.length - 1].toFixed(2)),
-      // Named for the panes the owner reads them on, so the model can say
-      // "the long-term stochastic is crossed down" rather than inventing its own
-      // vocabulary. Doctrine words, not pane numbers — the numbers are positional.
-      /* Keyed by DOCTRINE, never by pane number. The number is positional and
-         the panes were reordered on 2026-08-25 (long-term leftmost), so a field
-         called pro1Swing* would have told the model that the pane captioned
-         PRO 1 is the swing read when it is the long-term one — a wrong
-         oscillator reported against the chart the owner is looking at. */
-      swingStochK: swing.k, swingStochD: swing.d, swingScale: 'STOCH 14-3-3 · DAILY',
-      longStochK: long.k, longStochD: long.d, longScale: 'STOCH 92-15-15 · WEEKLY-SCALE',
+      // Named for the charts the owner reads them on: Long, Short and Daily stochastic (owner
+      // 2026-12-29). The 14-3-3 on daily bars is SHORT; "Daily" is the 15-minute day-trading chart,
+      // which is not computed here, so neither scale may be called daily without its bars.
+      shortStochK: short.k, shortStochD: short.d, shortScale: 'SHORT STOCHASTIC 14-3-3 · DAILY BARS',
+      longStochK: long.k, longStochD: long.d, longScale: 'LONG STOCHASTIC 92-15-15 · WEEKLY SCALE',
       rsi14: rsiLatest(s.c),
     });
   }

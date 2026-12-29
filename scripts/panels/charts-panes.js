@@ -2,30 +2,30 @@
 /* scripts/panels/charts-panes.js — Stochastic charts: the three panes (renderCharts), extended hours.
    One of the page's scripts: index.html loads them in order and they share one scope. */
 
-/* Graft TODAY's still-forming daily candle onto the EOD daily series so Pro 1
-   (daily stoch) and Pro 2 (weekly overlay) show today's action live during the
+/* Graft TODAY's still-forming daily candle onto the EOD daily series so Short
+   (14-3-3) and Long (weekly overlay) show today's action live during the
    session (owner request 2026-07-17). The daily feed (Stooq/Yahoo) only carries
    COMPLETED sessions, so the newest daily bar is the prior close; here we roll
-   today's 5-minute intraday bars (already fetched for Pro 3) into one provisional
+   today's 5-minute intraday bars (already fetched for Daily) into one provisional
    OHLC bar and append it. Only appends when the intraday session date is AHEAD of
    the last completed daily bar — once the official EOD close lands we trust it and
    stop overwriting. Returns {bars, at} (at = latest 5-min bar time, UTC to the
    minute) or null when there is nothing current to add. The bar repaints until the
    close and inherits the intraday feed's ~15-min delay. */
-/* Aggregate the 5-minute intraday feed into 15-MINUTE bars for Pro 3's
-   display — the terminal's Pro 3 runs 15-min bars (established by matching
+/* Aggregate the 5-minute intraday feed into 15-MINUTE bars for Daily's
+   display — the terminal's day-trading pane runs 15-min bars (established by matching
    its hover OHLC against this exact aggregation; see ISTOCH in data.js).
    The raw 5-min series stays untouched for the daily forming-candle graft. */
-/* Pro 3 plots 15-MINUTE bars, so a session's bar count depends on whether
+/* Daily plots 15-MINUTE bars, so a session's bar count depends on whether
    extended hours are showing: 9:30–16:00 is 26 bars, 4:00–20:00 is 64. The
    default window is two sessions either way. */
-const WB_P3_BARS_REG = 26;
-const WB_P3_BARS_EXT = 64;
-const p3Window = ext => 2 * (ext ? WB_P3_BARS_EXT : WB_P3_BARS_REG);
+const WB_DAILY_PANE_BARS_REG = 26;
+const WB_DAILY_PANE_BARS_EXT = 64;
+const dailyPaneWindow = ext => 2 * (ext ? WB_DAILY_PANE_BARS_EXT : WB_DAILY_PANE_BARS_REG);
 
 /* A UTC 'YYYY-MM-DD HH:mm' intraday bar stamp as PACIFIC 'MM-DD HH:mm' — every
    clock on the desk is Pacific, and fmtBarT already does this for the crosshair
-   readout; the Pro 3 axis labels were slicing the raw UTC string instead (a 6:30
+   readout; the Daily axis labels were slicing the raw UTC string instead (a 6:30
    open read 13:30, and a winter post-market bar past 00:00 UTC was dated the
    next day). One hoisted formatter plus a memo, never a formatter per call: that
    per-bar construction is what cost this project the 546s. */
@@ -74,9 +74,9 @@ function intraTo15(s) {
 /* REGULAR-SESSION ONLY, deliberately (owner request 2026-07-29 added extended
    hours to the intraday feed): a daily candle's OHLC has one canonical meaning
    — the 9:30–4:00 session — and every other source states it that way. Folding
-   pre/post prints into today's high/low would quietly shift the Pro 1 SWING and
-   Pro 2 LONG-TERM stochastics off the terminal-fitted values they match today.
-   Extended hours show up on Pro 3, where they read as what they are. */
+   pre/post prints into today's high/low would quietly shift the Short and
+   Long stochastics off the terminal-fitted values they match today.
+   Extended hours show up on Daily, where they read as what they are. */
 function graftTodayBar(bars, intraRaw) {
   const intra = regularOnly(intraRaw);
   const n = intra && intra.t ? intra.t.length : 0;
@@ -102,8 +102,7 @@ function graftTodayBar(bars, intraRaw) {
   };
 }
 
-/* ── the two-tier workbench: Pro 1 (daily, short-term) · Pro 2 (weekly,
-   long-term) side by side in one SVG, per the three-tier doctrine. Pro 3
+/* ── the two-tier workbench: Short (14-3-3) · Long (92-15-15) side by side in one SVG, per the three-tier doctrine. Daily
    (intraday) awaits the quote-proxy backend. ─────────────────────────── */
 /* the next 1 / 2 / 2.5 / 5 × 10ⁿ step above `t` — how an axis ladder thins itself when its labels would touch */
 function wbNextNice(t) {
@@ -113,23 +112,23 @@ function wbNextNice(t) {
   return 20 * mag;
 }
 /* ONE current price for all three price flags (owner request 2026-08-17: the
-   white arrow on Pro 1 and Pro 2 should update as often as Pro 3's).
+   white arrow on Short and Long should update as often as Daily's).
 
    The live quote was already shared, so whenever it is present the three
    panes agreed. The divergence lived in the FALLBACK: with no quote each
-   pane used its own newest close, and Pro 3's series is 15-minute intraday
-   while Pro 1 and Pro 2 are daily — so Pro 3's flag walked the tape all
+   pane used its own newest close, and Daily's series is 15-minute intraday
+   while Short and Long are daily — so Daily's flag walked the tape all
    session while the other two sat on the prior close. That is one price
    wearing three different values on one screen, and the flag is the number
    the eye goes to first.
 
-   The fallback is now the newest INTRADAY close, which is the same tape Pro 3
+   The fallback is now the newest INTRADAY close, which is the same tape Daily
    draws, so all three move together whenever anything is moving. It is
    resolved here rather than inside drawPane precisely because "the current
    price" is a property of the symbol, not of a pane.
 
-   regularOnly() unconditionally, NOT Pro 3's `ext` bar set: that toggle is a
-   per-pane display choice, and letting it decide what Pro 1 and Pro 2 call
+   regularOnly() unconditionally, NOT Daily's `ext` bar set: that toggle is a
+   per-pane display choice, and letting it decide what Short and Long call
    the current price would make a control in one pane silently change a
    number in two others. It also keeps the flag on the same session basis as
    the daily panes' own scale.
@@ -157,7 +156,7 @@ function wbCurPx(sym) {
   return null;
 }
 
-/* Pro 3 upgrades itself to real 5-minute bars via the quote-proxy in live
+/* Daily upgrades itself to real 5-minute bars via the quote-proxy in live
    mode (no unlock needed — the feed is origin-guarded); EOD is the fallback. */
 function maybeFetchIntraday(sym) {
   /* only real, live symbols — never fetch/graft for a demo-fallback series
@@ -224,7 +223,7 @@ function renderCharts(data, lamp) {
 }
 
 function wbChartsBegin(data, lamp) {
-  /* days3 = Pro 3's INTRADAY window in its own bars: 52 × 15-min = 2 sessions
+  /* days3 = Daily's INTRADAY window in its own bars: 52 × 15-min = 2 sessions
      (was 156 × 5-min before the terminal-fitted 15-min switch — same span).
      days3d = the EOD-fallback branch's window in DAILY bars (Codex #149: the
      two branches display different bar sizes, so they carry separate
@@ -238,7 +237,7 @@ function wbChartsBegin(data, lamp) {
     const cfg = loadWbCfg();
     /* the saved spans win over the built-in 3M/6M when present */
     const sticky = readWbSticky();
-    wbState = { data, lamp, sym: Object.keys(data.symbols)[0], days: sticky.z1 ?? 63, wdays: sticky.z2 ?? 126, days3: p3Window(cfg.p3.ext), days3d: 156, off: 0, woff: 0, off3: 0, off3d: 0, layout: 'split', cfg };
+    wbState = { data, lamp, sym: Object.keys(data.symbols)[0], days: sticky.z1 ?? 63, wdays: sticky.z2 ?? 126, days3: dailyPaneWindow(cfg.daily.ext), days3d: 156, off: 0, woff: 0, off3: 0, off3d: 0, layout: 'split', cfg };
   }
   wbState.lamp = lamp;
   const lampEl = document.getElementById('chartsLamp');
@@ -263,10 +262,10 @@ function wbChartsBegin(data, lamp) {
 
 function wbChartCanvas(svg, tip) {
   /* Apply pane-bar visibility BEFORE measuring the chrome — switching to/from
-     the Pro-3-only layout changes the pane-bar row height, and measuring the
+     the Daily-only layout changes the pane-bar row height, and measuring the
      stale layout would size the canvas off by a header row (Codex #131). */
   const paneVisible = p => wbState.layout === 'split' || wbState.layout === p;
-  for (const k of ['p1', 'p2', 'p3']) document.getElementById('wbBar-' + k).hidden = !paneVisible(k);
+  for (const k of ['short', 'long', 'daily']) document.getElementById('wbBar-' + k).hidden = !paneVisible(k);
 
   /* Collapse the symbol rail BEFORE measuring the chrome — otherwise a long
      watchlist stretches the grid row taller than the chart, that extra height is
@@ -332,49 +331,43 @@ function wbChartPanes(data) {
     const piv = { day: periodPivots(bars, 'day'), week: periodPivots(bars, 'week'), month: periodPivots(bars, 'month'), swing: swingLevels(bars) };
     return { bars, st: stochSeries(bars), rsi: rsiSeries(bars), piv, live: g ? g.at : null };
   })());
-  /* the daily panes need today's intraday bars too (not just Pro 3), so pull
+  /* the daily panes need today's intraday bars too (not just Daily), so pull
      intraday for every visible pane's symbol — the graft above then lands on
      the next render once each fetch resolves */
-  for (const p of ['p1', 'p2', 'p3']) if (show(p)) { const s = effSym(wbState.cfg[p]); maybeFetchIntraday(s); maybeRefreshDaily(s); }
+  for (const p of ['short', 'long', 'daily']) if (show(p)) { const s = effSym(wbState.cfg[p]); maybeFetchIntraday(s); maybeRefreshDaily(s); }
   const panes = [];
-  /* DISPLAY ORDER: LONG-TERM, then SWING, then DAY TRADING (owner request
-     2026-08-25) — "if Pro 2 came first, then Pro 1, then Pro 3 ... rename them
-     to one, two, three from left to right".
-     So the on-screen NUMBER is POSITIONAL and the DOCTRINE NAME is the identity.
-     The config keys deliberately did NOT move: `cfg.p1` is still the SWING pane
-     and `cfg.p2` still the LONG-TERM one, they just render second and first.
-     That is what makes this change safe to ship — those keys are what the
-     owner's SAVED per-pane settings hang off (SMAs, S/R levels, chart style, the
-     Steady toggle, the extended-hours toggle), so renumbering them would have
-     silently moved the long-term pane's settings onto the swing pane. Keeping
-     them means no storage migration and nothing to lose.
-     Read the doctrine name, never the number: `cfg.p1` = SWING = displayed
-     "PRO 2". Everything that needs to follow the number is remapped at the edge
-     instead — the pane seg (wireCharts) and the settings popover title.
-     Reordering is otherwise free: nothing indexes `panes[]` for identity. Each
-     entry carries its own window/offset/cfg in its opts (`panKey`, `daysKey`,
-     `cfg`), and `idx` is used only to place the pane on the X axis and to draw
+  /* DISPLAY ORDER, left to right: Long, Short, Daily (owner request 2026-08-25 for the order;
+     owner 2026-12-29 for the names: "Instead of pro 1, 2, 3, let's change that to long, short,
+     and daily, all referring to stochastic").
+       Long  = the long-term 92-15-15, on daily bars
+       Short = the short-term (swing) 14-3-3, on daily bars
+       Daily = day trading, 10-3-3 on 15-minute bars. NOT the 14-3-3 on daily bars: that is Short.
+     The name is the identity everywhere: caption, header bar, `cfg` key, element id. In anything a
+     person or the assistant reads, say "Long stochastic" / "Short stochastic" in full wherever the
+     bare word could pass for a trade direction.
+     Nothing indexes `panes[]` for identity. Each entry carries its own window/offset/cfg in its opts
+     (`panKey`, `daysKey`, `cfg`), and `idx` is used only to place the pane on the X axis and to draw
      the dividers between them. */
-  if (show('p2')) {
-    /* Pro 2 = the LONG-TERM tier (owner naming 2026-07-22): daily candles
-       carrying the daily stoch (native) + the WEEKLY stoch overlay (owner
+  if (show('long')) {
+    /* Long = the long-term tier: daily candles
+       carrying the 14-3-3 stoch (native) + the WEEKLY stoch overlay (owner
        ruling 2026-07-17, weekly-scale per the terminal fit). The doctrine
        circles here live on the WEEKLY strip — the long-term signal — keyed to
        its own 30/80 bands; the daily strip stays clean (owner ruling
-       2026-07-22: daily circles are Pro 1's swing signal). */
-    const sym = effSym(wbState.cfg.p2);
+       2026-07-22: those circles are Short's signal). */
+    const sym = effSym(wbState.cfg.long);
     const d = daily(sym);
     /* The weekly stochastic is computed unconditionally because it drives the
        CANDLE COLOUR below; the overlay toggle only decides whether its strip is
        also drawn. Tying the two would make turning the strip off silently
        change what every candle means. */
     const wk2 = weeklyStochOnDaily(d.bars);
-    const stW2 = wbState.cfg.p2.stochW ? wk2 : null;
-    panes.push([d.bars, d.st, stochMarks(d.st), 'PRO 1 · LONG-TERM · ' + sym, {
+    const stW2 = wbState.cfg.long.stochW ? wk2 : null;
+    panes.push([d.bars, d.st, stochMarks(d.st), 'LONG STOCHASTIC · ' + sym, {
       window: paneWindow(wbState.wdays, d.bars), offset: wbState.woff, panKey: 'woff', daysKey: 'wdays', nav: true,
-      tier: 'Pro 1', sym, cfg: wbState.cfg.p2,
-      /* Candles by the WEEKLY stochastic crossover — Pro 2 ONLY (owner ruling
-         2026-07-30). Pro 1 and Pro 3 keep open/close, where a day's direction
+      tier: 'Long stochastic', sym, cfg: wbState.cfg.long,
+      /* Candles by the WEEKLY stochastic crossover — Long ONLY (owner ruling
+         2026-07-30). Short and Daily keep open/close, where a day's direction
          is the point. */
       /* Same 30–80 the weekly strip below draws its band at (stochMarks(stW2,
          30, 80)) — the colour rule and the visible band must not disagree
@@ -382,12 +375,12 @@ function wbChartPanes(data) {
          gives identical results to 30 over the last year: no bullish cross
          landed between them, so the lower bound is chosen for consistency
          with the drawn band, not for effect. */
-      colorSt: wbState.cfg.p2.stochSteady ? { ...wk2, band: STEADY_BAND } : wk2,
-      pivots: wbState.cfg.p2.srSwing ? d.piv.swing : d.piv.month, smas: smaList(wbState.cfg.p2), rsi: d.rsi,
+      colorSt: wbState.cfg.long.stochSteady ? { ...wk2, band: STEADY_BAND } : wk2,
+      pivots: wbState.cfg.long.srSwing ? d.piv.swing : d.piv.month, smas: smaList(wbState.cfg.long), rsi: d.rsi,
       stW: stW2,
       hideNativeMarks: true,
       marksW: stW2 ? stochMarks(stW2, 30, 80) : null,
-      stochCaption: stochTag() + ' · DAILY',
+      stochCaption: stochTag() + ' · DAILY BARS',
       /* names the strip the candles take their colour from — in this pane a
          green candle can be a down day, so leaving that unstated would read
          as a rendering bug rather than the intended signal.
@@ -395,57 +388,57 @@ function wbChartPanes(data) {
          lines can be visibly crossed here while the candles still show the old
          regime, which is the deliberate lag and not a stale render. */
       stochWCaption: stochWTag() + ' · WEEKLY SCALE · CANDLE COLOUR'
-        + (wbState.cfg.p2.stochSteady ? ' (STEADY)' : ''),
+        + (wbState.cfg.long.stochSteady ? ' (STEADY)' : ''),
     }]);
   }
-  if (show('p1')) {
-    const sym = effSym(wbState.cfg.p1);
+  if (show('short')) {
+    const sym = effSym(wbState.cfg.short);
     const d = daily(sym);
-    /* Pro 1 = the SWING tier (owner naming 2026-07-22): daily bars, and the
+    /* Short = the swing tier: daily bars, and the
        doctrine circles live on ITS daily strip — that's the swing signal. */
-    panes.push([d.bars, d.st, stochMarks(d.st), 'PRO 2 · SWING · ' + sym, {
+    panes.push([d.bars, d.st, stochMarks(d.st), 'SHORT STOCHASTIC · ' + sym, {
       window: paneWindow(wbState.days, d.bars), offset: wbState.off, panKey: 'off', daysKey: 'days', nav: true,
-      tier: 'Pro 2', sym, cfg: wbState.cfg.p1,
-      pivots: wbState.cfg.p1.srSwing ? d.piv.swing : d.piv.week, smas: smaList(wbState.cfg.p1), rsi: d.rsi,
-      stW: null,   /* Pro 1 = daily stoch only (owner ruling 2026-07-17, no weekly overlay) */
-      stochCaption: stochTag() + ' · DAILY',
+      tier: 'Short stochastic', sym, cfg: wbState.cfg.short,
+      pivots: wbState.cfg.short.srSwing ? d.piv.swing : d.piv.week, smas: smaList(wbState.cfg.short), rsi: d.rsi,
+      stW: null,   /* Short = its own 14-3-3 only (owner ruling 2026-07-17, no weekly overlay) */
+      stochCaption: stochTag() + ' · DAILY BARS',
     }]);
   }
-  /* Pro 3 = the day-trading tier: real 5-min intraday when the desk is live,
+  /* Daily = the day-trading tier: real 5-min intraday when the desk is live,
      an EOD daily fallback otherwise. Both carry the range navigator. */
-  if (show('p3')) {
-    const sym = effSym(wbState.cfg.p3);
+  if (show('daily')) {
+    const sym = effSym(wbState.cfg.daily);
     const d = daily(sym);
     const intra = wbState.intraday && wbState.intraday[sym];
     if (intra) {
-      /* Terminal-fitted intraday (2026-07-22): Pro 3 displays 15-MINUTE bars
+      /* Terminal-fitted intraday (2026-07-22): Daily displays 15-MINUTE bars
          (the 5-min feed aggregated via intraTo15) with the ISTOCH 10-3-3 slow
-         stochastic — both established from the terminal's own Pro 3 hover
+         stochastic — both established from the terminal's own hover
          readout; see the ISTOCH comment in data.js for the fit evidence. */
       /* EXT off → regular session only, the bar set ISTOCH was fitted against.
          EXT on → pre/post bars join the series, shaded in the chart body so a
          thin 4am print is never mistaken for regular-hours conviction. */
-      const intra15 = intraTo15(wbState.cfg.p3.ext ? intra : regularOnly(intra));
+      const intra15 = intraTo15(wbState.cfg.daily.ext ? intra : regularOnly(intra));
       const ist = stochSeries(intra15, ISTOCH);
-      const extOn = wbState.cfg.p3.ext && intra15.x && intra15.x.some(v => v);
-      panes.push([intra15, ist, stochMarks(ist), 'PRO 3 · DAY TRADING · ' + sym + ' · 15-MIN' + (extOn ? ' · EXT' : ''), {
+      const extOn = wbState.cfg.daily.ext && intra15.x && intra15.x.some(v => v);
+      panes.push([intra15, ist, stochMarks(ist), 'DAILY STOCHASTIC · ' + sym + ' · 15-MIN' + (extOn ? ' · EXT' : ''), {
         /* no presets: the range navigator sets the window (in 15-min bars)
            anywhere within the ~5-day intraday feed */
         window: paneWindow(wbState.days3, intra15), offset: wbState.off3, panKey: 'off3', daysKey: 'days3', nav: true,
-        tier: 'Pro 3', sym, cfg: wbState.cfg.p3, intraday: true,
-        pivots: wbState.cfg.p3.srSwing ? d.piv.swing : d.piv.day, smas: smaList(wbState.cfg.p3), rsi: rsiSeries(intra15),
-        stW: null,   /* Pro 3 = intraday stoch only (owner ruling 2026-07-17, no daily overlay) */
+        tier: 'Daily stochastic', sym, cfg: wbState.cfg.daily, intraday: true,
+        pivots: wbState.cfg.daily.srSwing ? d.piv.swing : d.piv.day, smas: smaList(wbState.cfg.daily), rsi: rsiSeries(intra15),
+        stW: null,   /* Daily = intraday stoch only (owner ruling 2026-07-17, no daily overlay) */
         stochCfgNative: ISTOCH,
         stochCaption: stochTagOf(ISTOCH) + ' · 15-MIN',
       }]);
     } else {
       maybeFetchIntraday(sym);
-      panes.push([d.bars, d.st, stochMarks(d.st), 'PRO 3 · DAY TRADING · ' + sym + ' EOD', {
+      panes.push([d.bars, d.st, stochMarks(d.st), 'DAILY STOCHASTIC · ' + sym + ' EOD', {
         window: paneWindow(wbState.days3d, d.bars), offset: wbState.off3d, panKey: 'off3d', daysKey: 'days3d', nav: true,
-        tier: 'Pro 3', sym, cfg: wbState.cfg.p3,
-        pivots: wbState.cfg.p3.srSwing ? d.piv.swing : d.piv.day, smas: smaList(wbState.cfg.p3), rsi: d.rsi,
-        stW: null,   /* Pro 3 = intraday stoch only (owner ruling 2026-07-17, no daily overlay) */
-        stochCaption: stochTag() + ' · DAILY (INTRADAY PENDING)',
+        tier: 'Daily stochastic', sym, cfg: wbState.cfg.daily,
+        pivots: wbState.cfg.daily.srSwing ? d.piv.swing : d.piv.day, smas: smaList(wbState.cfg.daily), rsi: d.rsi,
+        stW: null,   /* Daily = intraday stoch only (owner ruling 2026-07-17, no daily overlay) */
+        stochCaption: stochTag() + ' · DAILY BARS (INTRADAY PENDING)',
       }]);
     }
   }
@@ -576,7 +569,7 @@ function wbPaneLayout(chart, pane) {
   /* vertical layout flexes with the toggles: price takes whatever the
      volume strip and 1–2 stochastic strips (native + weekly) leave over */
   /* Each strip carries ITS OWN doctrine marks (owner ruling 2026-07-22:
-     Pro 1 = swing → circles on the DAILY strip; Pro 2 = long-term → circles
+     Short → circles on the 14-3-3 strip; Long → circles
      on the WEEKLY strip): 4th tuple slot = the marks object to draw, or null. */
   const strips = [];
   if (opts.cfg.stoch) strips.push(['native', st, opts.stochCaption, opts.hideNativeMarks ? null : marks]);
@@ -611,8 +604,8 @@ function wbPaneLayout(chart, pane) {
      ~10px above the strip) AND the white resize-grip pill. They shared the
      14px band until 2026-10-19 (owner: "fix the resize grip pills") — the
      pill is centred and the caption starts at the left, so any caption wider
-     than about half the plot ran underneath it ("STOCH 14-3-3 · DAILY" lost
-     its "· DAILY") and on a phone every strip caption did. 20px gives the
+     than about half the plot ran underneath it ("STOCH 14-3-3 · DAILY BARS" lost
+     its end) and on a phone every strip caption did. 20px gives the
      pill a row of its own ABOVE the caption: pill centre GRIP_UP (16) above
      the strip top, i.e. 18.5..13.5, clear of the caption's glyph tops (~10.3)
      and of the block above (20). Never narrower: three sites read it. */
@@ -734,7 +727,7 @@ function wbPaneAxis(chart, pane) {
 function wbPaneOverlays(chart, pane) {
   const { svg } = chart;
   const { bars, bb, end, hi, i0, lo, opts, py, x } = pane;
-  /* Bollinger envelope — dashed, neutral, like the reference Pro 3 */
+  /* Bollinger envelope — dashed, neutral, like the reference terminal's day-trading pane */
   if (bb) {
     const mk = arr => {
       let d = '';
@@ -782,7 +775,7 @@ function wbPaneCandles(chart, pane) {
   let vMax = 0;
   if (opts.cfg.vol) for (let i = i0; i < end; i++) vMax = Math.max(vMax, bars.v[i]);
   const isLine = opts.cfg.type === 'line';
-  /* `opts.colorSt` (Pro 2 only) colours the candles by a STOCHASTIC CROSSOVER
+  /* `opts.colorSt` (Long only) colours the candles by a STOCHASTIC CROSSOVER
      instead of the day's open/close — %K (red) above %D (yellow) = green,
      below = red. The owner reads that pane for long-term entries, where "is
      momentum with me" is the decision and a single day's direction is noise.
@@ -799,7 +792,7 @@ function wbPaneCandles(chart, pane) {
   const cst = opts.colorSt;
   const byStoch = !!(cst && cst.k && cst.d);
   /* STEADY COLOUR (owner request 2026-08-05, from a reference platform whose
-     Pro 2 equivalent flips a handful of times in two years where ours flips
+     long-term pane flips a handful of times in two years where ours flips
      every few weeks).
      The rule is a BAND, and the owner's ruling on it is explicit: a
      crossover INSIDE 30–80 must change the colour; a crossover out in the
@@ -884,7 +877,7 @@ function wbPaneVolume(chart, pane) {
 
      Three things are deliberate. It is drawn from the WHOLE series, not the
      visible window, so the leading visible bars carry a real average instead
-     of the line starting 20 bars into the pane — the same rule the Pro 2
+     of the line starting 20 bars into the pane — the same rule the Long
      colour state machine follows, and for the same reason: a line that
      changes as you zoom is not trustworthy. It uses a ROLLING sum rather than
      re-summing 20 bars per point, because the 'All' span is ~9,000 bars
@@ -1035,7 +1028,7 @@ function wbPaneTimeAxis(chart, pane) {
      boundaries on intraday ones. Labels only where they have ≥48px. The
      vertical gridlines were removed 2026-07-22 to match the terminal's clean
      panels — the date labels stay, no line crosses the chart. Intraday
-     panes (Pro 3) get ONE exception (owner request 2026-07-24): a subtle
+     panes (Daily) get ONE exception (owner request 2026-07-24): a subtle
      full-height line at each day boundary, so a multi-day intraday window
      still shows where each trading day started — drawn at every boundary
      regardless of label spacing, since it's a sparse marker (one per day),
@@ -1229,10 +1222,10 @@ function wbPanePointer(chart, pane) {
     row.appendChild(document.createTextNode('O ' + fmtPrice(bars.o[i]) + ' H ' + fmtPrice(bars.h[i]) + ' L ' + fmtPrice(bars.l[i]) + ' C ' + fmtPrice(bars.c[i]) + ' '));
     row.appendChild(el('span', chg > 0 ? 'up' : chg < 0 ? 'down' : '', fmtPct(chg)));
     const bits = ['Vol ' + fmtVol(bars.v[i])];
-    /* Pro 2's weekly-scale overlay IS its read (owner ruling 2026-07-26):
+    /* Long's weekly-scale overlay IS its read (owner ruling 2026-07-26):
        when it's on, the crosshair line shows the weekly %K/%D only, not the
-       daily native pair too — Pro 1 stays the daily/SWING read, Pro 2 is the
-       LONG-TERM read. The daily strip still draws on the chart either way;
+       daily native pair too — Short is the 14-3-3 read, Long the
+       92-15-15 read. The daily strip still draws on the chart either way;
        only this text summary changes. Falls back to the daily reading ONLY
        when the weekly overlay is toggled off — "enabled" and "warmed up for
        this bar" are different things (Codex review, PR #183): scrolled into
@@ -1269,7 +1262,7 @@ function wbPaneNavigator(chart, pane) {
   /* ── range navigator: a scrollbar over the FULL available history. The lit
      window marks the visible bars; drag a handle to resize (zoom), the body
      to pan. Writes the same window/offset state as the preset buttons and
-     drag-pan, so all stay in sync. Every pane carries it — Pro 3 too, since
+     drag-pan, so all stay in sync. Every pane carries it — Daily too, since
      its window is now a plain bar count over the ~5-day intraday feed. */
   if (opts.nav) {
     const len = bars.c.length;

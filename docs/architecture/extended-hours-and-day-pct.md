@@ -5,15 +5,15 @@ Where pre/post bars may and may not go on the charts workbench, and how a positi
   **Extended-hours rule (owner ruling 2026-07-29) — where pre/post bars may and
   may NOT go.** The workbench fetches intraday with `prepost:true`, so
   `wbState.intraday[sym]` holds the full 4am–8pm set; what consumes it differs
-  ON PURPOSE. **Pro 3 only** displays extended bars, gated on its per-pane
-  `cfg.p3.ext` toggle (Session group in the gear popover, **OFF by default since
+  ON PURPOSE. **The Daily stochastic chart only** displays extended bars, gated on its per-pane
+  `cfg.daily.ext` toggle (Session group in the gear popover, **OFF by default since
   2026-08-20** — owner: "remove the off market candles, I just wanna see open
   sessions candles in pro three"; the toggle stays, so this is a default change
   rather than a removal, and off is also the exact regular-session bar set the
   ISTOCH 10-3-3 fit was established against, so parity and preference now
   agree). Flipping the default alone reaches nobody who has ever opened the
-  gear, since `wb_cfg_v3` is already saved for them — a **one-time marker**
-  (`extDefaultOff2026_08_20`) clears a stored `p3.ext: true` on next load — and `WB_CFG_DEFAULT()` carries that marker itself, because a browser with nothing stored saves its first `ext: true` from the defaults: unmarked, it was cleared again by the next load (audit 2026-10-06; S12 reloads with the toggle on). It is
+  gear, since the config (`WB_CFG_KEY`) is already saved for them — a **one-time marker**
+  (`extDefaultOff2026_08_20`) clears a stored `daily.ext: true` on next load — and `WB_CFG_DEFAULT()` carries that marker itself, because a browser with nothing stored saves its first `ext: true` from the defaults: unmarked, it was cleared again by the next load (audit 2026-10-06; S12 reloads with the toggle on). It is
   a marker rather than a `WB_CFG_KEY` bump, which is how this file changed
   defaults before: a bump discards the WHOLE stored config, and per-pane SMAs,
   S/R levels and chart styles are not worth resetting to correct one flag. Extended runs render behind a tinted backdrop rect so a
@@ -21,7 +21,7 @@ Where pre/post bars may and may not go on the charts workbench, and how a positi
   `· EXT`. **`graftTodayBar()` is regular-session ONLY** — it pipes its input
   through `regularOnly()` (`scripts/data.js`) first, because a daily candle's
   OHLC has one canonical meaning and folding pre/post prints into today's
-  high/low would silently walk the Pro 1 SWING and Pro 2 LONG-TERM stochastics
+  high/low would silently walk the Short and Long stochastics
   off their terminal-fitted values. Verified on live data: the grafted bar's H/L
   matches Yahoo's own `regularMarketDayHigh`/`Low` exactly (QQQ 2026-07-28:
   679.40 / 667.88), where folding extended hours in would have reported
@@ -29,7 +29,7 @@ Where pre/post bars may and may not go on the charts workbench, and how a positi
   the same reason — its readings must match the panes the owner reads them
   against. `intraTo15()` carries the `x` flag through; 15-min buckets align to
   the session boundaries (9:30 = minute 570, 16:00 = 960) so one never straddles
-  regular and extended. The Markets window is untouched (regular session). Pro 3's
+  regular and extended. The Markets window is untouched (regular session). the Daily chart's
   nav and day labels are formatted by `ptBarStamp` (memoised Intl, Pacific) — they
   read 13:30–19:45 UTC before — and an intraday fetch that came back empty is no
   longer re-requested on every render (25 renders had made 25 requests).
@@ -85,7 +85,7 @@ The map summary and load-bearing rules that `CLAUDE.md` carried for this topic u
 
 ### Map summary
 
-  - **Extended hours and day-%** — pre/post bars go to Pro 3 only (`cfg.p3.ext`, OFF by
+  - **Extended hours and day-%** — pre/post bars go to the Daily stochastic chart only (`cfg.daily.ext`, OFF by
     default); `graftTodayBar()` is regular-session only; day-% is measured against the
     second-to-last daily bar, decided on the quote's own timestamp; an unknown position
     day-% is NULL, never 0.
@@ -93,7 +93,7 @@ The map summary and load-bearing rules that `CLAUDE.md` carried for this topic u
 
 ### Load-bearing rules
 
-- Pre/post bars go to Pro 3 ONLY (`cfg.p3.ext`, OFF by default, reset by the one-time marker `extDefaultOff2026_08_20` rather than a `WB_CFG_KEY` bump); `graftTodayBar()` is regular-session ONLY (`regularOnly()`); `desk-ask`'s `getTechnicals` graft omits `prepost`. → `extended-hours-and-day-pct.md`
+- Pre/post bars go to the Daily stochastic chart ONLY (`cfg.daily.ext`, OFF by default, reset by the one-time marker `extDefaultOff2026_08_20` rather than a `WB_CFG_KEY` bump); `graftTodayBar()` is regular-session ONLY (`regularOnly()`); `desk-ask`'s `getTechnicals` graft omits `prepost`. → `extended-hours-and-day-pct.md`
 - A position's day-% is NULL when unknown, never 0 (em dash, sorts last); the baseline is the second-to-last daily bar picked from the QUOTE's own timestamp (`meta.regularMarketTime`), never the wall clock or `meta.chartPreviousClose`; keep the `desk-news` / `desk-ibkr-sync` copies in step; OCC padding is stripped (`upstreamSymbol`), the underlying never substituted. → `extended-hours-and-day-pct.md`
 - `graftTodayBar()` leaves a bar already dated today alone, so a hand-loaded symbol (its daily bars from `quote-proxy` hold today's unfinished day) is asked for again every 5 minutes while on screen (`maybeRefreshDaily`, `WB_DAILY_TTL_MS`).
 - A symbol window whose price lookup failed shows NO change figure on 1D: two 5-minute bars are not a day (`renderWlDetailQuote`).

@@ -32,6 +32,9 @@ The user's standing rulings, the rule alone. Panel-specific rulings live with th
 ## Page
 - Never `overscroll-behavior: contain` (the shorthand) or any `-y` form on this page.
 - Gain/loss colours are P&L only (the one exception is in GLOBAL_INDEX.md → *Exceptions*).
+- The three charts are the **Long, Short and Daily stochastic** (owner, 2026-12-29; Pro 1, 2, 3 before). Daily is the
+  15-minute day-trading chart; the 14-3-3 on daily bars is Short, wherever it is named. Say "Long stochastic" / "Short
+  stochastic" in full where the bare word could read as a trade. → `docs/architecture/charts-panes-and-stochastics.md`
 - Never silently shrink an expected scope: build the full thing or ask first (a caption is not consent).
 
 ## Settled — do not re-raise as findings

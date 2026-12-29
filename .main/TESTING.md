@@ -69,7 +69,7 @@ Full record: `docs/testing/sandboxed-local-runs.md`.
 | S6 | Positions sort: a header sorts the whole column both ways and flips `aria-sort` |
 | S10 | Locked → PIN → unlocked desk renders accounts (live only) |
 | S11 | Wrong PIN: error shown, desk stays locked, nothing stored or leaked (live only, desktop only) |
-| S12 | Charts workbench: three panes, header bars paired with their panes, controls, Pro 3-only extended hours |
+| S12 | Charts workbench: three panes, header bars paired with their panes, controls, extended hours on the Daily one only |
 | S13 | Heatmap: collapsed start, map filter cuts, live universes disabled in demo, every banded ETF a tile |
 | S14 | Live-feed canary: desk lamp LIVE or EOD (STALE only inside the close-settle grace with a live poller) (live only) |
 | S15–S19 | Assistant memory, research, live data, advice posture, Clear (opt-in, live) |
@@ -89,7 +89,7 @@ Full record: `docs/testing/sandboxed-local-runs.md`.
 | S33 | Verify toggle: sent on the wire, disarms after an answer, kept on failure |
 | S34 | Long-term steady candle colour |
 | S35 | Symbol detail window; double-click reaches removal; drag opens nothing |
-| S36 | Sticky Pro 1/Pro 2 spans |
+| S36 | Sticky Long and Short spans; settings saved under the old pane numbers carry over |
 | S37 | Last-price tab: all three panes, one price, unchanged on pan |
 | S39 | Volume average over the full window |
 | S40 | Charts rail: three 54px columns, head controls, ticker tiers, roster picker |
