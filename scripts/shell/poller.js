@@ -158,6 +158,8 @@ function retickNewsDate() {
     else if (label) when.insertBefore(el('span', 'news-date', label), when.firstChild);
     else if (existing) existing.remove();
   }
+  /* the Gauges panel's news line runs TODAY's headlines: yesterday's leave it on the same tick */
+  if (typeof ggNewsLanded === 'function') ggNewsLanded();
 }
 function retickStamps() {
   for (const el of document.querySelectorAll('[data-stamp-tail="age"]')) {

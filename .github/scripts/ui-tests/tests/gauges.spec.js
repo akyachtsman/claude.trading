@@ -835,11 +835,56 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   await page.evaluate(() => { DESK.data.news = [{ t: '09:00', src: 'Demo wire', h: 'A first demo headline' }, { t: '08:00', src: 'Demo wire', h: '' }, { t: '07:00', h: 'A row with no source' }]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); });
   expect((await lineOf()).hl, 'a row with no headline is skipped; one with no source is named News').toEqual([['Demo wire', 'Demo wire A first demo headline'], ['News', 'News A row with no source']]);
   await page.mouse.move(0, 0);
-  await expect.poll(async () => (await lineOf()).x, { timeout: 8000, message: 'it is moving' }).toBeLessThan((await lineOf()).x + 1);
-  await page.waitForTimeout(2600);
-  const before = (await lineOf()).x;
-  await page.evaluate(() => renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }));
-  expect((await lineOf()).x, 'the same rows leave the ticker where it was').toBeLessThanOrEqual(before + 1);
+  const x0 = (await lineOf()).x;
+  await expect.poll(async () => (await lineOf()).x, { timeout: 8000, message: 'it is moving: 30px to the left of where it stood' }).toBeLessThan(x0 - 30);
+  const same = await page.evaluate(() => { const run = () => document.querySelector('#ggAlert .gg-alert-run').getBoundingClientRect().left, a = run(); renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); return [a, run()]; });
+  expect(Math.abs(same[1] - same[0]), 'the same rows leave the ticker where it was: ' + same).toBeLessThan(1.5);
+  expect(same[0], 'and it had left its start').toBeLessThan(x0 - 30);
+  /* NEW rows, the same events (the News panel's own refresh, many times a day): the line keeps its button, the
+     keyboard's focus and its place; it is never sent back to its start for a headline */
+  const kept = await page.evaluate(() => { const bar = document.getElementById('ggAlert'), btn = bar.querySelector('.gg-alert-btn'), run = () => bar.querySelector('.gg-alert-run').getBoundingClientRect().left;
+    /* six long headlines, wider than the line, so that a new row changes the list's width and with it the loop's length */
+    DESK.data.news = buildDemoData().news; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
+    const w0 = bar.querySelector('.gg-alert-run').getBoundingClientRect().width;
+    /* on a LATER pass of the loop, where a longer list would otherwise land the line somewhere else: the clock is moved
+       to one pass and four tenths before the row arrives */
+    const anim = bar.querySelector('.gg-alert-track').getAnimations()[0], tm = anim.effect.getComputedTiming(); anim.currentTime = tm.delay + 1.4 * tm.duration;
+    btn.focus(); const a = run();
+    DESK.data.news = [{ t: '09:30', src: 'Demo wire', h: 'A second demo headline, newly arrived' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
+    const out = { sameBtn: bar.querySelector('.gg-alert-btn') === btn, focus: document.activeElement === btn, a, b: run(), first: bar.querySelector('.gg-alert-hl').textContent, copies: [...bar.querySelectorAll('.gg-alert-run')].map(r => r.querySelectorAll('.gg-alert-hl').length),
+      wider: Math.abs(bar.querySelector('.gg-alert-run').getBoundingClientRect().width - w0) > 20 && w0 > bar.querySelector('.gg-alert-view').clientWidth + 20 };
+    btn.blur(); return out; });
+  expect([kept.sameBtn, kept.focus, kept.first, kept.copies], 'a new headline: the same button, still focused, the new row on both copies').toEqual([true, true, 'Demo wire A second demo headline, newly arrived', [6, 6]]);
+  expect(kept.wider, 'the list was wider than the line and changed its width, so the loop\'s length changed').toBe(true);
+  expect(Math.abs(kept.b - kept.a), 'and the line keeps its place: ' + [kept.a, kept.b]).toBeLessThan(1.5);
+  expect(kept.a, 'well past its start').toBeLessThan(x0 - 100);
+  /* new EVENTS start it afresh, so a new danger is read first; the keyboard's focus moves to the new button */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); renderGauges(); });
+  const s0 = (await lineOf()).x;
+  await expect.poll(async () => (await lineOf()).x, { timeout: 8000, message: 'the line with its events has left its start' }).toBeLessThan(s0 - 30);
+  const fresh = await page.evaluate(() => { const bar = document.getElementById('ggAlert'), view = () => bar.querySelector('.gg-alert-view').getBoundingClientRect().left, run = () => bar.querySelector('.gg-alert-run').getBoundingClientRect().left;
+    bar.querySelector('.gg-alert-btn').focus();
+    ggWatchGood.alerts = [{ ...ggWatchGood.alerts[0], what: 'Demo: a new event' }, ...ggWatchGood.alerts]; renderGauges();
+    const out = [Math.abs(run() - view()) < 1.5, document.activeElement === bar.querySelector('.gg-alert-btn'), bar.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it').length];
+    document.activeElement.blur(); ggWatchGood.alerts = []; renderGauges(); return out; });
+  expect(fresh, 'a new event: back at the start, the focus on the new button').toEqual([true, true, 5]);
+  /* yesterday's headlines leave the line when the Pacific date turns (`retickNewsDate`), not at the next refresh */
+  const turned = await page.evaluate(() => { const keep = DESK.data.news, n = () => document.querySelectorAll('#ggAlert .gg-alert-run:not([aria-hidden]) .gg-alert-hl').length;
+    DESK.data.news = [{ src: 'Demo wire', h: 'Dated now', ts: new Date().toISOString() }]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); const a = n();
+    DESK.data.news[0].ts = new Date(Date.now() - 2 * 86400000).toISOString(); const b = n();
+    lastPtDate = 'another day'; retickNewsDate(); const c = n();
+    DESK.data.news = keep; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); return [a, b, c]; });
+  expect(turned, 'a row of an earlier day leaves the line as the date turns').toEqual([1, 1, 0]);
+  /* the list opened from the line, then the line's button goes (no event, no headline): Escape still has a way back */
+  await page.evaluate(() => { ggWatchGood.alerts = []; renderGauges(); });
+  await alertBar.locator('.gg-alert-btn').click();
+  await expect(page.locator('#ggDetailBackdrop')).toBeVisible();
+  await page.evaluate(() => { DESK.data.news = []; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); });
+  await expect(alertBar).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#ggDetailBackdrop')).toBeHidden();
+  expect(await page.evaluate(() => { const a = document.activeElement; return [a.isConnected && a !== document.body, a.dataset.open, !!a.closest('.gg-tile[data-k="news"]')]; }), 'the focus returns to the news watch\'s own dial').toEqual([true, 'news', true]);
+  await page.evaluate(() => { DESK.data.news = [{ t: '09:00', src: 'Demo wire', h: 'A first demo headline' }, { t: '07:00', h: 'A row with no source' }]; ggWatchGood = layersDemoWatch(Date.now()); renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); renderGauges(); });
   /* live rows carry their instant: only today's (Pacific) count, and a row with no date counts in the demo only */
   const live = await page.evaluate(() => { const keep = [DESK.data.news, DESK.mode], now = Date.now();
     DESK.data.news = [{ src: 'A', h: 'now', ts: new Date(now).toISOString() }, { src: 'B', h: 'two days old', ts: new Date(now - 2 * 86400000).toISOString() }, { src: 'C', h: 'no date' }, { src: 'D', h: 'bad date', ts: 'never' }];

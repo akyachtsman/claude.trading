@@ -264,7 +264,7 @@ function ggNewsTile(w) {
    reduced motion it wraps instead. A click anywhere on the line opens the list with each event's headline and source. */
 const GG_TICK_PX_S = 40;        /* pixels a second: a headline takes about ten seconds to pass a point (code.TRADE's, not ruled) */
 const GG_TICK_NEWS = 6;         /* today's headlines that follow the events on the line (code.TRADE's, not ruled) */
-let ggAlertSig = '', ggAlertWatch = null;
+let ggAlertSig = '', ggAlertEv = '', ggAlertWatch = null;
 /* Today's headlines for the line (the owner, 2026-12-28: "I'm not seeing the top news for today scrolling, which you
    should"; read by the coordinator as today's headlines running after the threats). They are the News panel's own
    rows, newest first as it lists them, dated today on the Pacific calendar, six at most (so the events come round
@@ -301,9 +301,12 @@ function ggAlertRun(alerts, copy, news) {
   }
   return run;
 }
-/* The News panel has new rows: the line takes today's headlines from them (a list that did not change stays running). */
+/* The News panel has new rows, or the Pacific date turned: the line takes today's headlines from them (a list that did
+   not change stays running). The line's button may be a new one after this, so an open news list gets its way back. */
 function ggNewsLanded() {
-  if (ggData && document.getElementById('ggAlert')) ggPaintAlert(ggWatchModel());
+  if (!ggData || !document.getElementById('ggAlert')) return;
+  ggPaintAlert(ggWatchModel());
+  if (ggOpen === 'news') ggDetailRebind();
 }
 function ggAlertFit() {
   const bar = document.getElementById('ggAlert'), view = bar && bar.querySelector('.gg-alert-view'), track = view && view.firstElementChild, run = track && track.firstElementChild;
@@ -326,10 +329,11 @@ function ggPaintAlert(w) {
      watch that is off, failed or too old, where the line has to say that instead */
   const events = w.on && !w.stale && w.alerts.length > 0, news = w.on && !w.stale ? ggHeadlines() : [];
   const show = events || news.length > 0, say = show ? null : w.line;
+  const held = bar.contains(document.activeElement);   /* the keyboard is on the line: a button drawn anew takes the focus over, so it is not dropped */
   bar.hidden = !show && !say;
   bar.dataset.level = events ? String(w.level) : show ? '0' : '';
   bar.dataset.state = show ? 'list' : say ? say.kind : '';
-  if (!show) { ggAlertSig = ''; delete bar.dataset.scroll; if (ggAlertWatch) ggAlertWatch.disconnect(); }
+  if (!show) { ggAlertSig = ggAlertEv = ''; delete bar.dataset.scroll; if (ggAlertWatch) ggAlertWatch.disconnect(); }
   if (!show && !say) { bar.replaceChildren(); return; }
   const btn = el('button', 'gg-alert-btn');
   btn.type = 'button'; btn.dataset.open = 'news';
@@ -337,18 +341,36 @@ function ggPaintAlert(w) {
   if (say) {   /* no list to show: the line says why (reading now, failed, too old) and never goes blank, which would read as "no threats" */
     btn.append(el('span', 'gg-w gg-w--zero', GG_NEWS.name), el('span', 'gg-alert-list gg-alert-list--say', say.text), ...(say.kind === 'wait' ? [] : [el('span', 'gg-alert-more', 'see why')]));
     bar.replaceChildren(btn);
+    if (held) btn.focus({ preventScroll: true });
     return;
   }
   /* the same events as on the line already: leave it running. A redraw of the panel must not send the ticker back to its start. */
-  const sig = JSON.stringify([w.level, w.threats, w.alerts.map(a => [a.whenWord, a.what, !!a.threat]), news]);
-  if (sig === ggAlertSig && bar.querySelector('.gg-alert-track')) { ggAlertFit(); return; }
-  ggAlertSig = sig;
+  const ev = JSON.stringify([w.level, w.threats, w.alerts.map(a => [a.whenWord, a.what, !!a.threat])]), sig = ev + JSON.stringify(news);
+  const old = bar.querySelector('.gg-alert-track');
+  if (sig === ggAlertSig && old) { ggAlertFit(); return; }
+  /* Only the headlines changed, which the News panel's own refresh does many times a day: the line keeps its button
+     (and the keyboard's focus with it) and its place. The two copies are swapped inside the moving track, and the
+     animation's clock is set so that as many pixels have passed as before; a rebuild here would send the ticker back
+     to its start at every refresh and the later items would seldom come round. New EVENTS still start it afresh, so
+     a new danger is read first. */
+  if (ev === ggAlertEv && old && old.firstElementChild) {
+    const passed = old.parentNode.getBoundingClientRect().left - old.firstElementChild.getBoundingClientRect().left;
+    ggAlertSig = sig;
+    old.replaceChildren(ggAlertRun(w.alerts, false, news), ggAlertRun(w.alerts, true, news));
+    ggAlertFit();
+    const anim = typeof old.getAnimations === 'function' ? old.getAnimations()[0] : null, t = anim && anim.effect && anim.effect.getComputedTiming(), runW = old.firstElementChild.getBoundingClientRect().width;
+    if (t && passed > 0 && runW > 0 && typeof t.duration === 'number') anim.currentTime = t.delay + (passed % runW) / runW * t.duration;
+    if (ggAlertWatch) { ggAlertWatch.disconnect(); ggAlertWatch.observe(old.parentNode); ggAlertWatch.observe(old.firstElementChild); }
+    return;
+  }
+  ggAlertSig = sig; ggAlertEv = ev;
   const view = el('span', 'gg-alert-view'), track = el('span', 'gg-alert-track');
   btn.title = events ? 'Open the list: each event with its headline and source' : 'No event is listed. Open the news watch for its sources';
   track.append(ggAlertRun(w.alerts, false, news), ggAlertRun(w.alerts, true, news));
   view.appendChild(track);
   btn.append(el('span', 'gg-w ' + (!events ? 'gg-w--zero' : w.level === 2 ? 'gg-w--alarm' : 'gg-w--short'), !events ? 'Headlines' : w.level === 2 ? (w.threats === 1 ? 'Threat' : w.threats + ' threats') : 'Events ahead'), view);
   bar.replaceChildren(btn);
+  if (held) btn.focus({ preventScroll: true });
   ggAlertFit();
   if (typeof ResizeObserver === 'function') {   /* the window's width, or the font arriving, changes whether it fits */
     /* on the next frame, never inside the observer's own delivery: what ggAlertFit sets can change a size it watches
