@@ -1709,12 +1709,13 @@
 .gg-alert-btn:hover .gg-alert-more { text-decoration: underline; }
 .gg-alert-btn:focus-visible { outline: 2px solid var(--gg-accent); outline-offset: -2px; }
 .gg-alert-list { display: flex; flex-wrap: wrap; gap: 2px var(--space-4); flex: 1 1 320px; min-width: 0; }
-/* the ticker: every event of the reading on one line, moving only when it does not fit (data-scroll, set by ggAlertFit) */
+/* the ticker: every event of the reading on one line, always moving (data-scroll, set by ggAlertFit); a copy of the
+   list is never narrower than the line (--gg-run-min), so a short list is not seen twice at once */
 .gg-alert[data-state="list"] .gg-alert-btn { flex-wrap: nowrap; }
 .gg-alert-btn > .gg-w { flex: none; }
 .gg-alert-view { flex: 1 1 0; min-width: 0; overflow: hidden; }
 .gg-alert-track { display: flex; width: max-content; }
-.gg-alert-run { display: flex; flex: none; gap: 0 var(--space-8); padding: 0 var(--space-6) 0 var(--space-2); white-space: nowrap; }   /* the two paddings add up to the gap, so the loop's seam looks like any other gap */
+.gg-alert-run { display: flex; flex: none; box-sizing: border-box; min-width: var(--gg-run-min, 0); gap: 0 var(--space-8); padding: 0 var(--space-6) 0 var(--space-2); white-space: nowrap; }   /* the two paddings add up to the gap, so the loop's seam looks like any other gap */
 .gg-alert-run[aria-hidden] { display: none; }
 .gg-alert[data-scroll="1"] .gg-alert-run[aria-hidden] { display: flex; }
 .gg-alert[data-scroll="1"] .gg-alert-view { -webkit-mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, transparent, #000 8px, #000 calc(100% - 28px), transparent); }
@@ -1726,7 +1727,7 @@
   .gg-alert[data-state="list"] .gg-alert-btn { flex-wrap: wrap; }
   .gg-alert-view { flex-basis: 320px; }
   .gg-alert-track { width: auto; }
-  .gg-alert-run { flex: 1 1 auto; flex-wrap: wrap; gap: 2px var(--space-4); padding: 0; white-space: normal; }
+  .gg-alert-run { flex: 1 1 auto; flex-wrap: wrap; min-width: 0; gap: 2px var(--space-4); padding: 0; white-space: normal; }
   .gg-alert[data-scroll] .gg-alert-run[aria-hidden] { display: none; }   /* the loop's second copy has no use when nothing moves, whatever data-scroll says for a moment */
   .gg-alert-it { overflow-wrap: anywhere; }
 }
@@ -1743,6 +1744,12 @@
 .gg-tile { padding: 2px 4px 8px; text-align: center; min-width: 0; }
 .gg-name { margin: 0; font: 600 12px/1.4 var(--font-sans); color: var(--gg-ink); }
 /* why the needle leans, above its dial: two lines kept for it, so the dials of a row stand level */
+/* the dial's two words, one over each half of a small gauge (the large dial writes them round its top) */
+.gg-sayrow { display: flex; justify-content: space-between; gap: 6px; width: 136px; max-width: 100%; min-height: 11px; margin: 0 auto 1px; font: 600 9px/11px var(--font-sans); letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
+.gg-sayw--short { color: var(--gg-r1); }
+.gg-sayw--buy { color: var(--gg-g1); }
+.gg-sayw--short.is-on { color: var(--gg-r2); font-weight: 700; }
+.gg-sayw--buy.is-on { color: var(--gg-g2); font-weight: 700; }
 .gg-why { margin: 0 auto 3px; max-width: 27ch; min-height: 2.5em; font: 400 10.5px/1.25 var(--font-sans); color: var(--gg-ink-2); }
 .gg-tile[data-lean="buy"] .gg-why, .gg-tile[data-lean="short"] .gg-why { color: var(--gg-ink); }
 .gg-dial { display: grid; justify-items: center; gap: 3px; }   /* the dial, its reading inside it, over its one label */
