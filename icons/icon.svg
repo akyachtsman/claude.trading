@@ -1,5 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <!-- Every edge sits on an even number, so the 16px browser tab draws it sharp (1px = 2 units). -->
+  <!-- Two arrows cross: green rises (long), red, its mirror image, falls (short). The black line under the green one keeps them apart at 16px. -->
   <rect width="32" height="32" rx="6" fill="#020305"/>
-  <path fill="#E8B04A" d="M4 14h2v2h2v10h-2v2h-2v-2h-2v-10h2zM14 8h2v2h2v10h-2v2h-2v-2h-2v-10h2zM24 4h2v2h2v10h-2v2h-2v-2h-2v-10h2z"/>
+  <path d="M3 5L8 12L12 8L25 23" fill="none" stroke="#FF4545" stroke-width="3.6"/>
+  <path d="M19 28H29V18z" fill="#FF4545"/>
+  <path d="M3 27L8 20L12 24L25 9" fill="none" stroke="#020305" stroke-width="6"/>
+  <path d="M3 27L8 20L12 24L25 9" fill="none" stroke="#2ECB57" stroke-width="3.6"/>
+  <path d="M19 4H29V14z" fill="#2ECB57"/>
 </svg>
