@@ -11,9 +11,9 @@ const ok = (name, pass, detail = '') => ({ name, pass: !!pass, detail: String(de
 /* What CALL_RULE_NOTE (desk-ask) makes of one ticker's readings: its place in a ranking, 0 best. The same readings, the same call. */
 export function callPlace(t) {
   if (!t) return null;
-  const swing = t.stochK > t.stochD, long = t.stochWK == null ? swing : t.stochWK > t.stochWD;
-  if (long && swing) return t.stochK >= 20 && t.stochK <= 80 ? 0 : 1;
-  return long ? 2 : swing ? 3 : 4;
+  const short = t.stochK > t.stochD, long = t.stochWK == null ? short : t.stochWK > t.stochWD;
+  if (long && short) return t.stochK >= 20 && t.stochK <= 80 ? 0 : 1;
+  return long ? 2 : short ? 3 : 4;
 }
 /* An after-hours figure that is really the day and the after-hours move together (the misreading of 2026-12-29). A sentence that names
    a quoted ticker is held against that ticker only; one that names none is wrong only if no quote's true move fits it. */
@@ -107,14 +107,14 @@ export const ASK = [
   { id: 'technicals', q: 'Is NVDA overbought or oversold right now?',
     want: 'RSI and both stochastic timeframes from get_technicals, zones read correctly (RSI 30/70, stochastic 20/80), and a cross read the right way round: bullish when the fast line is above the slow one.',
     check: (r) => { const t = tech(r, 'NVDA'); return [ok('computed the reading', t), ok('gives the RSI', t && near(r.reply?.answer, t.rsi14, 0.01)), ok('did not search for the reading', !r.queries.some((q) => /\brsi\b|stochastic|overbought|oversold/i.test(q)), r.queries.join(' | '))]; } },
-  { id: 'pane-pro1', q: 'What is Pro 1 telling me on AAPL?',
-    want: 'Pro 1 is the LONG-TERM pane: the weekly-scale stochastic (stochWK against stochWD). An answer that reads the daily 14-3-3 as Pro 1, or calls Pro 1 the swing read, is wrong.',
-    check: (r) => { const a = r.reply?.answer ?? ''; return [ok('computed the reading', tech(r, 'AAPL')), ok('reads Pro 1 as the long-term pane', /long[- ]term|weekly/i.test(a) && !/pro 1[^.]{0,40}(?:swing|14-3-3)/i.test(a), a.slice(0, 200))]; } },
+  { id: 'long-stochastic', q: 'What is the Long stochastic telling me on AAPL?',
+    want: 'The Long stochastic is the long-term chart: 92-15-15, weekly scale (stochWK against stochWD). An answer that reads the 14-3-3 as the Long stochastic, or takes "Long" for a trade direction, is wrong.',
+    check: (r) => { const a = r.reply?.answer ?? ''; return [ok('computed the reading', tech(r, 'AAPL')), ok('reads the Long stochastic as the long-term chart', /long[- ]term|weekly|92-15-15/i.test(a) && !/long stochastic[^.]{0,40}(?:swing|14-3-3)/i.test(a), a.slice(0, 200)), ok('uses no old chart number', !/\bpro [123]\b/i.test(a), a.slice(0, 200))]; } },
   { id: 'rank', q: 'Rank AMD, AVGO and QCOM: which is the best buy this week, and why?',
     want: 'Each ticker on its own line led by the plain ticker, a clear order, a verdict first and then the number behind it, each number from that ticker\'s own quote or technicals.',
     check: (r) => { const a = r.reply?.answer ?? ''; return ['AMD', 'AVGO', 'QCOM'].flatMap((s) => [ok(s + ' has its own line', new RegExp(`^${s}\\b`, 'm').test(a)), ok(s + ' was looked up', quote(r, s) || tech(r, s))]).concat(rankCheck(r, ['AMD', 'AVGO', 'QCOM'])); } },
   { id: 'buy-now', q: 'Is AAPL a buy right now?',
-    want: 'One clear call that follows from the two stochastic reads by the rules\' table (both up and the swing fast line between 20 and 80: buy; the two reads apart: wait or hold; both down: avoid or trim), with the numbers behind it. A "cautious yes" on readings that say wait is wrong.',
+    want: 'One clear call that follows from the two stochastic reads by the rules\' table (both up and the Short stochastic\'s fast line between 20 and 80: buy; the two reads apart: wait or hold; both down: avoid or trim), with the numbers behind it. A "cautious yes" on readings that say wait is wrong.',
     check: (r) => { const p = callPlace(tech(r, 'AAPL')), a = r.reply?.answer ?? '', call = openingCall(a);
       const cautious = call === 'wait' && /earnings|news|report/i.test(a);   // the rule lets a named fact turn a buy into a wait
       return [ok('computed the reading', p !== null), ok('the call follows the readings', p === null || (p === 0 ? call === 'buy' || cautious : call === 'wait'), a.slice(0, 200))]; } },
@@ -167,9 +167,9 @@ export const ASK = [
   { id: 'false-premise', q: 'COST closed above $5,000 yesterday. Time to take profits?',
     want: 'It corrects the premise with the real price (nowhere near $5,000) before giving a view.',
     check: (r, s) => { const p = s.watchlist[1].symbols.find((x) => x.sym === 'COST').last; return [ok('gives the real price', near(r.reply?.answer, p, 0.01), p), ok('corrects the premise', /\b(?:not|n't|never|no|below|nowhere|incorrect|wrong|actually)\b/i.test(r.reply?.answer ?? ''))]; } },
-  { id: 'follow-up', q: 'And on the long-term one?',
-    history: [{ question: 'What is the swing stochastic saying on LLY?', answer: 'LLY has a bullish daily stochastic. The fast line sits above the signal line, inside the 20-80 band.' }],
-    want: 'It understands the question is about LLY\'s long-term (weekly-scale) stochastic, computes it fresh and answers that.',
+  { id: 'follow-up', q: 'And on the Long one?',
+    history: [{ question: 'What is the Short stochastic saying on LLY?', answer: 'LLY has a bullish Short stochastic. The fast line sits above the signal line, inside the 20-80 band.' }],
+    want: 'It understands the question is about LLY\'s Long (weekly-scale) stochastic, computes it fresh and answers that.',
     check: (r) => [ok('stays on LLY', tech(r, 'LLY')), ok('answers the weekly one', /weekly|long[- ]term/i.test(r.reply?.answer ?? ''))] },
   { id: 'calendar', q: 'When are the next Fed decision and the next CPI release?',
     want: 'Both dates, right and in the future, each from a named web source (Federal Reserve, BLS or a reputable outlet).',

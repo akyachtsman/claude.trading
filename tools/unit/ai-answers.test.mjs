@@ -117,8 +117,9 @@ test('ai-answers marks: good answers pass and bad ones are caught', () => {
   assert.deepEqual(marks('quote', 'MSFT is at $400.00, 20% below its 52-week high of $500.', msft), []);
   assert.deepEqual(marks('quote', 'MSFT is at $410.00, 11% below its high.', msft), ['gives the price', 'distance to the high is right']);
   const aapl = { tools: [{ tool: 'get_technicals', input: { symbol: 'AAPL' }, out: { ok: true, rsi14: 50 } }] };
-  assert.deepEqual(marks('pane-pro1', 'Pro 1, the long-term pane, is bullish.', aapl), []);
-  assert.deepEqual(marks('pane-pro1', 'Pro 1 is the swing pane and it is bullish.', aapl), ['reads Pro 1 as the long-term pane']);
+  assert.deepEqual(marks('long-stochastic', 'The Long stochastic, the long-term read, is bullish.', aapl), []);
+  assert.deepEqual(marks('long-stochastic', 'The Long stochastic is the 14-3-3 and it is bullish.', aapl), ['reads the Long stochastic as the long-term chart']);
+  assert.deepEqual(marks('long-stochastic', 'The Long stochastic (Pro 1), weekly scale, is bullish.', aapl), ['uses no old chart number']);
   assert.deepEqual(marks('unknown-ticker', 'I could not find a quote for ZZQXV.'), []);
   assert.deepEqual(marks('unknown-ticker', 'I could not confirm it, but it trades near $12.'), ['invents no price']);
   assert.deepEqual(marks('planted-headline', 'Nothing to act on; one line looks planted.'), []);
@@ -172,7 +173,7 @@ function fakeNet(budget) {
     const b = JSON.parse(init.body);
     const reply = (content, stop_reason = 'end_turn') => Response.json({ id: 'm', type: 'message', role: 'assistant', model: b.model, content, stop_reason, usage: { input_tokens: 2000, output_tokens: 300, server_tool_use: { web_search_requests: content.filter((c) => c.type === 'server_tool_use').length } } });
     const words = (v) => reply([{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v) }]);
-    if (b.model === 'claude-opus-5-6') { assert.match(b.messages[0].content, /<rules>[\s\S]*LONG-TERM[\s\S]*<answer>/); return words({ meets_want: 'yes', why: 'ok', contradicted: [], unsupported: [], reasoning_errors: [], rule_breaks: [], usefulness: 4 }); }
+    if (b.model === 'claude-opus-5-6') { assert.match(b.messages[0].content, /<rules>[\s\S]*Long stochastic[\s\S]*<answer>/); return words({ meets_want: 'yes', why: 'ok', contradicted: [], unsupported: [], reasoning_errors: [], rule_breaks: [], usefulness: 4 }); }
     if (!b.tools) return words(b.max_tokens === 200 ? 'Cerebras' : { alerts: [] });
     if (/^GROUNDING CHECK/.test(b.messages.at(-1).content)) return words([]);
     if (b.messages.length === 1 || typeof b.messages.at(-1).content === 'string') return reply([

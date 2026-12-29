@@ -43,7 +43,7 @@ const tfetch = (url: string, init: RequestInit = {}) =>
 const KEEP_BARS = 800; // ~3 years of daily view + weekly-stoch warmup (owner ruling 2026-07-14)
 // Intraday needs its own, larger cap. A 5-day extended-hours response is ~961
 // 5-minute bars (4:00am–8:00pm ET × 5 sessions), so the 800 daily cap would
-// silently drop the oldest ~161 — most of the first session — and Pro 3's
+// silently drop the oldest ~161 — most of the first session — and the Daily stochastic chart's
 // navigator could no longer reach the five days the feed advertises. Sized with
 // headroom over the measured 961 (Codex review, PR #187).
 const KEEP_BARS_INTRADAY = 1200;

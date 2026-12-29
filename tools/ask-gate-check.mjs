@@ -313,7 +313,7 @@ const TESTS = [
     assert(!e.systemOf().includes(OWNER_PROMPT), 'so it cannot reach the model (a visitor can coax a model into repeating its prompt)');
     assert(e.systemOf().includes(PUBLIC_MARK), 'a visitor is answered under the PUBLIC default, which is in this repo');
     assert(/OPEN SESSION[^]*anonymous visitor[^]*NOT the owner/.test(e.systemOf()), 'and the open-session note follows it');
-    assert(e.systemOf().indexOf('OPEN SESSION') > e.systemOf().indexOf('PANE NUMBERING'), 'LAST, after the pane note, so it supersedes');
+    assert(e.systemOf().indexOf('OPEN SESSION') > e.systemOf().indexOf('CHART NAMES'), 'LAST, after the pane note, so it supersedes');
     assert(!/FORGED|ZZZ/.test(e.userTextOf()), 'a forged accounts block never reaches the model');
     assert(/S&P|S\\u0026P/.test(e.userTextOf()), 'but the public market snapshot still does');
     assert(!/earlier Q/.test(e.userTextOf()), 'and the owner conversation is not replayed');
@@ -620,7 +620,7 @@ const TESTS = [
     const e = boot(code); await e.pin(); await e.open();
     for (const [i, who] of [[0, 'the owner'], [1, 'a visitor']]) {
       const s = e.systemOf(i), at = s.indexOf('HOW THE TWO CHART READS MAKE A CALL');
-      assert(at > s.indexOf('PANE NUMBERING') && s.indexOf('PANE NUMBERING') > 0, who + ': after the pane numbering');
+      assert(at > s.indexOf('CHART NAMES') && s.indexOf('CHART NAMES') > 0, who + ': after the chart names');
       assert(/One UP and one DOWN: wait, or hold if held/.test(s) && /To rank several tickers/.test(s), who + ': the reads apart mean wait, and a ranking has an order');
       assert(i === 0 || s.indexOf('OPEN SESSION') > at, 'the open note stays last');
     }

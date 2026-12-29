@@ -410,8 +410,8 @@ rail as it was until that day; the rules it records (the ticker never abbreviate
 `touch-action: manipulation`, the stacked 220px cap) all still hold.
 
 **The widths.** `.wb-grid`'s first column is **170px** (it was 154): `.wb-rail-pos` and `.wb-rail-manual` are `flex: 0 0 54px`, `.wb-rail-roster` takes the
-rest (54px), and `.wb-rail-cols` has a **4px** gap (it was 8). The chart gives up 16px, about 5px a pane, so **Pro 3 was NOT asked for more** — the three
-panes stay equal (`pw = (W - GAP*(n-1))/n`, and the pane header bars are `flex: 1`), and taking width from Pro 3 alone would have meant unequal panes in the
+rest (54px), and `.wb-rail-cols` has a **4px** gap (it was 8). The chart gives up 16px, about 5px a pane, so **the Daily chart (Pro 3 then) was NOT asked for more** — the three
+panes stay equal (`pw = (W - GAP*(n-1))/n`, and the pane header bars are `flex: 1`), and taking width from it alone would have meant unequal panes in the
 SVG and in the bars, for 5px. Stacked (≤860px) the three share the row evenly (`.wb-rail-pos, .wb-rail-manual { flex: 1 1 0 }`, in the SECOND 860px block,
 after the base rule — the same source-order trap as before).
 
@@ -459,7 +459,7 @@ carry the whole name, as before.
   roster symbol), resets the pan and bumps `wbLoadGen` so a lookup still running cannot chart it later. A lookup that LANDS after Lock is purged on landing. A symbol
   the owner picks by any remembered route (`wbPick` without `noStore`) leaves the set, because that is a public choice; a symbol the feed already carried is never
   in it. S68 runs this through the REAL loader against a stubbed quote feed (the stubbed-loader checks above could not see it).
-  **Three corners of the same rule (Codex round 3, PR #325).** (1) A pane may pin its own ticker (`cfg.sym`, saved in `wb_cfg_v3`; the gear's Ticker dropdown lists every
+  **Three corners of the same rule (Codex round 3, PR #325).** (1) A pane may pin its own ticker (`cfg.sym`, saved in `wb_cfg_v4`; the gear's Ticker dropdown lists every
   `wbState.data.symbols` key): pinning one through the dropdown is a REMEMBERED choice, so it leaves `wbPosLoaded` like any other remembered pick; and a pane pinned
   EARLIER to a symbol that Lock purges counts as on screen, so the purge repaints the panes (`effSym` falls back to the desk symbol) — the pin itself is left alone,
   it is the owner's. (2) `loadCharts` removes from `wbPosLoaded` every symbol a feed payload carries: a symbol the public feed supplies is public whatever fetched

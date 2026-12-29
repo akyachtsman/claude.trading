@@ -693,11 +693,11 @@
      split and the padding are pure waste removed. */
   /* 154 → 170px when the rail took a THIRD column (owner 2026-10-12: "make the width of these columns narrow enough to add one more column, the leftmost
      … my current positions … I see a lot of wasted space"). Three columns of 54px and two 4px gaps; the ticker rule below is kept by stepping the TYPE
-     down by length (`.wb-side-sym.is-long`), not by widening. The chart gives up 16px, about 5px a pane, so Pro 3 was not asked for more. */
+     down by length (`.wb-side-sym.is-long`), not by widening. The chart gives up 16px, about 5px a pane, so the Daily pane was not asked for more. */
   .wb-grid { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: var(--space-3); }
   /* Below 860px the rail goes ABOVE the chart instead of beside it. At a 393px
      phone width a 200px rail leaves the canvas ~150px — the three pane bars
-     then wrap so far that #wbBar-p3 overlaps Pro 1's gear and swallows clicks
+     then wrap so far that #wbBar-daily overlaps its neighbour's gear and swallows clicks
      meant for it. One flat rail cost 96px and survived that; two columns do
      not, so the split has to stop being a side rail on a narrow screen. Its own
      three columns stay side by side — they are the point — and the chart gets the
@@ -1146,8 +1146,8 @@
     --ly-ma50: #F5C518;
     --ly-ma200: #CBD2DE;
     --ly-wk: #FF6B6B;           /* 13-week stochastic */
-    --ly-dk: #22D3EE;           /* daily stochastic */
-    --ly-dd: #FACC15;           /* the daily stochastic's %D (signal line) in a hover picture */
+    --ly-dk: #22D3EE;           /* Short stochastic (14-3-3) */
+    --ly-dd: #FACC15;           /* the Short stochastic's %D (signal line) in a hover picture */
     --ly-s1: #F2A33C;           /* a hover picture's first comparison series (a sector fund, oil, Fear & Greed) */
     --ly-s2: #8AB4F8;           /* its second (SPY, the dollar index) */
     --color-bg: var(--ly-canvas);

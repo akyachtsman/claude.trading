@@ -22,8 +22,8 @@ function captureWbReadings(panes) {
   const out = [];
   for (const [bars, st, , title, opts] of panes) {
     if (!opts || !opts.tier) continue;
-    /* Pro 2's SIGNAL strip is the weekly one — it is what colours the candles —
-       so report that as the pane's stochastic and label it. Pro 1 and Pro 3
+    /* Long's SIGNAL strip is the weekly one — it is what colours the candles —
+       so report that as the pane's stochastic and label it. Short and Daily
        report their own native strip. */
     const signal = opts.stW || st;
     out.push({
@@ -33,7 +33,7 @@ function captureWbReadings(panes) {
       lastClose: bars && bars.c ? last(bars.c) : null,
       stochK: signal ? last(signal.k) : null,
       stochD: signal ? last(signal.d) : null,
-      /* the pane's OWN caption, not a guess from the tier: Pro 3 falls back to
+      /* the pane's OWN caption, not a guess from the tier: Daily falls back to
          EOD daily bars when the intraday feed is absent, and labelling that
          "intraday 10-3-3" would name a scale the pane is not showing */
       stochScale: (opts.stW ? opts.stochWCaption : opts.stochCaption) || null,
@@ -66,7 +66,7 @@ function buildWbSettings() {
 /* One pane's settings column: its title, then what wbSettingsTicker and wbSettingsStyle add, then the checkbox
    groups that pane has. */
 function wbSettingsColumn(key) {
-  const title = { p2: 'PRO 1 · LONG-TERM', p1: 'PRO 2 · SWING', p3: 'PRO 3 · DAY TRADING' }[key];
+  const title = { long: 'LONG STOCHASTIC', short: 'SHORT STOCHASTIC', daily: 'DAILY STOCHASTIC' }[key];
   const cfg = wbState.cfg[key];
   const col = el('div', 'wb-set-col');
   col.appendChild(el('h3', 'wb-set-title', title));
@@ -87,38 +87,38 @@ function wbSettingsColumn(key) {
       col.appendChild(lab);
     }
   };
-  /* Pro 3 (day trading) keeps a slim panel by owner ruling: Bollinger Bands
-     / Volume / Stochastic only — no MAs or S/R. Pro 1/2 carry the full set.
-     The weekly-stoch overlay now lives on Pro 2 ALONE (owner ruling
-     2026-07-17); Pro 1/Pro 3 render their native stoch only, so no overlay
+  /* Daily (day trading) keeps a slim panel by owner ruling: Bollinger Bands
+     / Volume / Stochastic only — no MAs or S/R. Short and Long carry the full set.
+     The weekly-stoch overlay now lives on Long ALONE (owner ruling
+     2026-07-17); Short/Daily render their native stoch only, so no overlay
      toggle is offered there. */
-  const full = key !== 'p3';
+  const full = key !== 'daily';
   const ind = [
     ['Bollinger Bands', () => cfg.bb, v => { cfg.bb = v; }],
     ['Volume', () => cfg.vol, v => { cfg.vol = v; }],
     ['Stochastic', () => cfg.stoch, v => { cfg.stoch = v; }],
-    ...(key === 'p2' ? [['Stochastic (weekly)', () => cfg.stochW, v => { cfg.stochW = v; }]] : []),
+    ...(key === 'long' ? [['Stochastic (weekly)', () => cfg.stochW, v => { cfg.stochW = v; }]] : []),
   ];
   group('Indicators', ind);
-  /* Pro 2 alone colours by the crossover, so it alone gets this option.
+  /* Long alone colours by the crossover, so it alone gets this option.
      Off by default: it recolours 21% of bars (measured over ~2y across the
      25 charted symbols), and silently changing what every candle means on a
      pane the owner reads for entries is not a default to assume.
      The label names WHERE the ignored crosses are, not how big they are —
      a cross inside the band always acts, however slight. */
-  if (key === 'p2') {
+  if (key === 'long') {
     group('Candle colour', [
       ['Steady (ignore crosses in the extremes)', () => cfg.stochSteady, v => { cfg.stochSteady = v; }],
     ]);
   }
-  /* Pro 3 alone trades on intraday bars, so it alone can show the extended
+  /* Daily alone trades on intraday bars, so it alone can show the extended
      session (owner request 2026-07-29). */
-  if (key === 'p3') group('Session', [['Extended hours (4am–8pm ET)', () => cfg.ext, v => {
+  if (key === 'daily') group('Session', [['Extended hours (4am–8pm ET)', () => cfg.ext, v => {
     /* Rescale the window and pan offset across the flip so the pane keeps the
        same CALENDAR span — 64 bars/day extended vs 26 regular. Without this,
        switching on would shrink the view to well under a single day. */
-    const before = cfg.ext ? WB_P3_BARS_EXT : WB_P3_BARS_REG;
-    const after = v ? WB_P3_BARS_EXT : WB_P3_BARS_REG;
+    const before = cfg.ext ? WB_DAILY_PANE_BARS_EXT : WB_DAILY_PANE_BARS_REG;
+    const after = v ? WB_DAILY_PANE_BARS_EXT : WB_DAILY_PANE_BARS_REG;
     cfg.ext = v;
     wbState.days3 = Math.max(20, Math.round(wbState.days3 * after / before));
     wbState.off3 = Math.round(wbState.off3 * after / before);
@@ -156,7 +156,7 @@ function wbSettingsTicker({ cfg, col, title }) {
   tsel.value = cfg.sym && wbState.data.symbols[cfg.sym] ? cfg.sym : '';
   tsel.addEventListener('change', () => {
     cfg.sym = tsel.value || null; saveWbCfg();
-    if (cfg.sym) wbPosLoaded.delete(cfg.sym);   /* a pinned ticker is saved in wb_cfg_v3: a remembered, public choice, so Lock no longer owes it a purge */
+    if (cfg.sym) wbPosLoaded.delete(cfg.sym);   /* a pinned ticker is saved in wb_cfg_v4: a remembered, public choice, so Lock no longer owes it a purge */
     renderCharts(wbState.data, wbState.lamp);
   });
   col.appendChild(tsel);
@@ -212,7 +212,7 @@ function wbWireZoom() {
   };
   wireZoom('chartZoom', WB_ZOOMS, 63, spec => { wbState.days = spec; wbState.off = 0; writeWbSticky({ z1: spec }); });
   wireZoom('chartZoom2', WB2_ZOOMS, 126, spec => { wbState.wdays = spec; wbState.woff = 0; writeWbSticky({ z2: spec }); });
-  /* Pro 3 has no window presets: its intraday feed only carries ~5 trading
+  /* Daily has no window presets: its intraday feed only carries ~5 trading
      days of 5-min bars, so discrete day-presets all collapsed to one window.
      Range control is the bottom navigator instead — drag it to zoom anywhere
      within the session (owner ruling 2026-07-14). */
@@ -220,13 +220,12 @@ function wbWireZoom() {
 
 function wbWireLayout() {
   const layoutSeg = document.getElementById('chartLayout');
-  /* label -> CFG KEY, and the two are deliberately crossed: the number is
-     positional (Pro 1 is the leftmost pane, which is LONG-TERM = cfg.p2)
-     while the key still names the doctrine. See the display-order note in
-     renderCharts. */
-  for (const [label, mode] of [['Split', 'split'], ['Pro 1', 'p2'], ['Pro 2', 'p1'], ['Pro 3', 'p3']]) {
+  /* label -> cfg key. The bare word is enough on the button, inside the Stochastic charts panel;
+     its accessible name says the whole thing. */
+  for (const [label, mode] of [['Split', 'split'], ['Long', 'long'], ['Short', 'short'], ['Daily', 'daily']]) {
     const b = document.createElement('button');
     b.type = 'button'; b.textContent = label;
+    if (mode !== 'split') b.setAttribute('aria-label', label + ' stochastic');
     b.setAttribute('aria-pressed', String(mode === 'split'));
     b.addEventListener('click', () => {
       if (!wbState) return;
@@ -341,7 +340,7 @@ function wbWireSymbolBox() {
 function wbWireGears() {
   /* one header bar per chart — its gear opens that pane's own popover,
      anchored above the pane like the reference platform */
-  const gears = ['p1', 'p2', 'p3'].map(k => [k, document.getElementById('wbGear-' + k), document.getElementById('wbSettings-' + k)]);
+  const gears = ['short', 'long', 'daily'].map(k => [k, document.getElementById('wbGear-' + k), document.getElementById('wbSettings-' + k)]);
   const closePop = () => {
     wbSetPane = null;
     for (const [, b, pop] of gears) { pop.hidden = true; b.setAttribute('aria-expanded', 'false'); }
@@ -366,7 +365,7 @@ function wbWireGears() {
 
 function wbWireLocks() {
   /* scroll-zoom lock toggle — one small button per pane, next to its gear */
-  for (const k of ['p1', 'p2', 'p3']) {
+  for (const k of ['short', 'long', 'daily']) {
     const lockBtn = document.getElementById('wbLock-' + k);
     if (!lockBtn) continue;
     lockBtn.addEventListener('click', () => {
