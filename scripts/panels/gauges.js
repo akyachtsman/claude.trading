@@ -374,7 +374,7 @@ function ggPaintAlert(w, turn) {
      (still holding at its start, or standing still under reduced motion) takes them at once. New EVENTS do not wait:
      they start the line afresh, so a new danger is read first. */
   if (ev === ggAlertEv && old && old.firstElementChild) {
-    const view = old.parentNode, under = bar.dataset.scroll === '1' && view.getBoundingClientRect().left - old.firstElementChild.getBoundingClientRect().left > 0.5;
+    const view = old.parentNode, under = view.getBoundingClientRect().left - old.firstElementChild.getBoundingClientRect().left > 0.5;   /* a pass is under way */
     if (under && !turn) { ggAlertLate = true; return; }
     ggAlertSig = sig; ggAlertLate = false;
     old.replaceChildren(ggAlertRun(w.alerts, false, news), ggAlertRun(w.alerts, true, news));
