@@ -649,7 +649,8 @@ function ggDetailRebind() {
   const back = document.getElementById('ggDetailBackdrop'), held = document.activeElement;
   /* back to where it was opened from: the dial's own button, or the news line's when the list was opened there and
      the line still stands (the line's button comes first in the panel, so the dial's is asked for by its class) */
-  const btn = (ggOpenLine && document.querySelector('#ggAlert [data-open="' + ggOpen + '"]')) || document.querySelector('#gaugesPanel .gg-open[data-open="' + ggOpen + '"]');
+  const line = document.querySelector('#ggAlert [data-open="' + ggOpen + '"]');   /* also the way back when the dial has no button left (a watch gone off, its line still saying why) */
+  const btn = (ggOpenLine && line) || document.querySelector('#gaugesPanel .gg-open[data-open="' + ggOpen + '"]') || line;
   if (!back || back.hidden || !btn) return;
   openModal(back, { initialFocus: back.contains(held) ? held : document.getElementById('ggDetailClose'), restoreFocusTo: btn, onDismiss: closeGaugeDetail });
 }

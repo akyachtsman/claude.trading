@@ -825,6 +825,9 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   expect(full.sep, 'the mark says what follows').toEqual([['Today\u2019s headlines', 'uppercase']]);
   expect(full.hl, 'the News panel\'s first six rows, each with its source').toEqual(rows.slice(0, 6).map(r => [r[0], r[0] + ' ' + r[1]]));
   expect(full.threatInk, 'a headline never wears an event\'s class or a threat\'s ink').toBe(false);
+  /* the mark scrolls away while the label and a threat's paint stay, so every headline carries its own small tag */
+  expect(await alertBar.evaluate(b => [...b.querySelectorAll('.gg-alert-run:not([aria-hidden]) > *')].map(k => { const cs = getComputedStyle(k, '::before'); return k.classList.contains('gg-alert-hl') ? cs.content + ' ' + cs.textTransform : cs.content; })),
+    'each headline is tagged News; no event and no mark is').toEqual([...Array(5).fill('none'), ...Array(6).fill('"News" uppercase')]);
   expect(await alertBar.evaluate(b => getComputedStyle(b.querySelector('.gg-alert-btn')).backgroundColor), 'with a threat listed the line is painted').not.toBe('rgba(0, 0, 0, 0)');
   expect([full.copies, full.scroll, full.lines, full.page], 'both copies carry them, on the one moving line, with no side scroll').toEqual([[6, 6], '1', 1, true]);
   /* the watch on and nothing listed: headlines alone, under a label that says only that, with no mark to cross */
@@ -941,6 +944,16 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
     await expect(page.locator('#ggDetailBackdrop')).toBeHidden();
     expect(await page.evaluate(s => document.activeElement === document.querySelector(s), sel), 'opened from the ' + from + ': Escape returns there').toBe(true);
   }
+  /* the list opened from the DIAL, then the dial loses its button (the watch gone off, the line still saying why): the line is the way back */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; renderGauges(); });
+  await page.locator('#gaugesPanel .gg-tile[data-k="news"] .gg-open').click();
+  await expect(page.locator('#ggDetailBackdrop')).toBeVisible();
+  await page.evaluate(() => { ggWatchGood = null; ggTakeWatch({ ok: true, watch: { state: 'off' } }); });
+  expect(await page.evaluate(() => [!!document.querySelector('#gaugesPanel .gg-tile[data-k="news"] .gg-open'), !!document.querySelector('#ggAlert .gg-alert-btn')]), 'no button on the dial, one on the line').toEqual([false, true]);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#ggDetailBackdrop')).toBeHidden();
+  expect(await page.evaluate(() => document.activeElement === document.querySelector('#ggAlert .gg-alert-btn')), 'the focus returns to the line').toBe(true);
+  await page.evaluate(() => { document.activeElement.blur(); ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; renderGauges(); });
   /* the list opened from the line, then the line's button goes (no event, no headline): Escape still has a way back */
   await page.evaluate(() => { ggWatchGood.alerts = []; renderGauges(); });
   await alertBar.locator('.gg-alert-btn').click();
