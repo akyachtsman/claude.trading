@@ -876,6 +876,14 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   expect(turnedOn.fromStart).toBeGreaterThanOrEqual(-0.5);
   expect(turnedOn.runW, 'six long headlines are wider than the line, so the pass takes longer than the two rows did').toBeGreaterThan(turnedOn.viewW + 20);
   expect([turnedOn.secs > kept.secs + 0.3, Math.abs(turnedOn.runW / turnedOn.secs - 40) < 1], 'and the speed is the same 40 px a second: ' + [kept.secs, turnedOn.secs, turnedOn.runW]).toEqual([true, true]);
+  /* the browser's word that the pass has turned is enough: the waiting rows go on even when the frame that brings it
+     finds the line a pixel into its next pass (a second look at the line's place would leave them waiting a whole pass more) */
+  const late = await page.evaluate(() => { const bar = document.getElementById('ggAlert'), anim = bar.querySelector('.gg-alert-track').getAnimations()[0], tm = anim.effect.getComputedTiming();
+    anim.currentTime = tm.delay + 0.5 * tm.duration;   /* stands for that pixel, writ large */
+    DESK.data.news = [{ t: '09:35', src: 'Demo wire', h: 'Waiting for the turn' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
+    const a = [bar.querySelector('.gg-alert-hl').textContent, ggAlertLate]; ggAlertTurn();
+    return [a, [bar.querySelector('.gg-alert-hl').textContent, ggAlertLate]]; });
+  expect(late, 'waiting, then on at the turn').toEqual([['Demo wire A second demo headline, newly arrived', true], ['Demo wire Waiting for the turn', false]]);
   /* a line still holding at its start takes newer headlines at once, and keeps its two-second hold: the newest row is
      never put on behind the reader. So does a line that stands still under reduced motion. */
   const atStart = await page.evaluate(() => { const bar = document.getElementById('ggAlert'), first = () => bar.querySelector('.gg-alert-hl').textContent;
