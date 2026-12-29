@@ -960,3 +960,115 @@ test('S91: before the open, a feed that already carries today\'s date reads EOD 
   await expect(page.locator('#mktStamp')).toContainText('refresh overdue');
   expect(errs, 'no page errors').toEqual([]);
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S97 — What the page tells the public feeds, and what it does when its PIN is refused (review of 2026-12-29). desk-news
+// used to read the owner's accounts and mark their stocks on a reply anyone could ask for; now the unlocked page sends its
+// own tickers, and only once the accounts are in. desk-layers and desk-options name watchlist stocks, so both get the
+// tab's PIN. A door that refuses that PIN (changed in another tab) locks this one at once: its polls would otherwise spend
+// a counted miss each and lock the desk for an hour.
+// ─────────────────────────────────────────────────────────────────────────────
+test('S97: the news is asked for with the tickers held, the sweeps with the PIN, and a refused PIN locks the tab instead of being sent again', async ({ page, renderWitness }) => {
+  renderWitness();
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+  const json = (body, status = 200) => ({ status, contentType: 'application/json', headers: cors, body: JSON.stringify(body) });
+  const sent = { news: [], layers: [], options: [], watch: [] };
+  let refuse = false;
+  await page.route(`${LIVE_BACKEND}/**`, r => r.fulfill(json({}, 503)));
+  await page.route(/cnbc\.com/, r => r.abort());
+  /* liveUnlockedStub seeds the PIN on EVERY load; here the reload after the lock has to find the tab as the lock left it */
+  await page.addInitScript(() => { if (sessionStorage.getItem('s97')) return; sessionStorage.setItem('s97', '1'); sessionStorage.setItem('desk_pin', 'stub-pin'); sessionStorage.setItem('desk_pin_at', String(Date.now())); });
+  await page.route(`${LIVE_BACKEND}/rest/v1/rpc/desk_login`, r => r.fulfill(json({ ok: true })));
+  const pos = [['ZZA', 5, 100], ['ZZZ B', 1, 900], ['ZZOPT 270115C00100000', 1, 5000], ['ZZOUT', 0, 800]].map(([sym, qty, mkt]) => ({ sym, qty, mkt, dayPct: 1, unrl: 1 }));
+  await page.route(`${LIVE_BACKEND}/rest/v1/rpc/desk_get_dashboard`, r => r.fulfill(json({ ok: true,
+    accounts: [{ account_key: 1, label: 'A', nav: 1000, day_pnl: 1, total_unrl: 1, cash: 1, as_of: '2026-12-28', positions: pos }], equity: [{ as_of: '2026-12-28', account_key: 1, nav: 1000 }] })));
+  await page.route(`${LIVE_BACKEND}/functions/v1/desk-news`, r => {
+    const b = r.request().postDataJSON() || {};
+    if (!b.action) sent.news.push(b.tickers || null);
+    const h = b.tickers ? 'Marked for ' + b.tickers.join(' ') : 'The general wire';
+    return r.fulfill(json({ ok: true, topic: '', query: '', asOf: '2026-12-29', generatedAt: new Date().toISOString(), items: [{ t: '10:00', ts: new Date().toISOString(), src: 'Wire', h, url: null, chips: (b.tickers || []).map(s => [s, 1]) }] }));
+  });
+  for (const [fn, key] of [['desk-layers', 'layers'], ['desk-options', 'options']]) {
+    await page.route(`${LIVE_BACKEND}/functions/v1/${fn}`, r => { sent[key].push((r.request().postDataJSON() || {}).pin); return r.fulfill(json({ ok: true, ready: false, target: '', done: 0, total: 0 })); });
+  }
+  await page.route(`${LIVE_BACKEND}/functions/v1/desk-watchlist`, r => {
+    sent.watch.push((r.request().postDataJSON() || {}).pin);
+    return r.fulfill(refuse ? json({ ok: false, error: 'PIN not recognized.' }, 401) : json({ ok: true, source: 'config', missing: ['ZZQ'], generatedAt: new Date().toISOString(), asOf: new Date().toISOString(), range: '1d', lists: [{ title: 'One', symbols: ['ZZA', 'ZZQ'], rows: [] }] }));
+  });
+  await page.goto('./');
+  await expect(page.getByText('Marked for ZZZ.B ZZA').first(), 'the stocks held, largest first, a share class in one spelling; no option, no closed position').toBeVisible({ timeout: 15000 });
+  expect(sent.news.at(-1)).toEqual(['ZZZ.B', 'ZZA']);
+  await expect.poll(() => sent.layers[0]).toBe('stub-pin');
+  await expect(page.locator('#wlMissing'), 'the built-in lists are named as such').toContainText('Your saved lists could not be read');
+  expect(await page.evaluate(() => buildAskContext().watchlist[0].unresolved), 'and the assistant is told which ticker had no price').toEqual(['ZZQ']);
+  // the PIN is changed elsewhere: the next poll is refused, once
+  refuse = true;
+  const n = sent.watch.length;
+  await Promise.all([page.waitForNavigation(), page.evaluate(() => { loadWatchlist(); })]).catch(() => {});
+  await expect(page.locator('#deskLockScreen')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#deskLockMsg')).toContainText('no longer right');
+  expect(sent.watch.length, 'the refused PIN went out once').toBe(n + 1);
+});
+
+// S98 — The review's smaller page faults, each on the page's own functions with a made-up feed (2026-12-29).
+test('S98: a hand-loaded chart follows the day, a 5-minute move is never the day\'s change, and the round-the-clock maps are lamped by their age', async ({ page, renderWitness }) => {
+  renderWitness();
+  await gotoDemo(page, '#wbChart', 15000, 500);
+  const got = await page.evaluate(async () => {
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const real = window.fetch, asked = [];
+    const some = Object.values(wbState.data.symbols)[0];
+    const series = last => ({ ...some, x: some.c.map(() => 0), c: [...some.c.slice(0, -1), last] });
+    let last = 101, live = true;
+    window.fetch = (url, init) => {
+      const b = init && init.body ? JSON.parse(init.body) : {};
+      if (!String(url).includes('/quote-proxy')) return Promise.resolve(new Response('{"ok":false}', { status: 503 }));
+      asked.push(b.symbol + ' ' + b.kind);
+      return Promise.resolve(new Response(JSON.stringify(b.kind === 'daily' && live ? { ok: true, series: series(last) } : { ok: false, error: 'x' }), { status: 200 }));
+    };
+    DESK.mode = 'live';
+    const out = {};
+    const daily = () => asked.filter(a => a === 'ZZHAND daily').length;
+    const close = () => wbState.data.symbols.ZZHAND.c.at(-1);
+    await wbLoadSymbol('ZZHAND', true);
+    out.loaded = [daily(), close()];
+    last = 109;
+    renderCharts(wbState.data, wbState.lamp); await wait(50);
+    out.soon = [daily(), close()];
+    wbDailyAt.set('ZZHAND', Date.now() - 6 * 60000);
+    renderCharts(wbState.data, wbState.lamp); await wait(50);
+    out.later = [daily(), close()];
+    live = false; wbDailyAt.set('ZZHAND', 0);
+    renderCharts(wbState.data, wbState.lamp); await wait(50); renderCharts(wbState.data, wbState.lamp); await wait(50);
+    out.failed = [daily(), close()];
+    /* the symbol window, its price lookup down */
+    const bars = { c: [95, 96, 99.9, 100] }, quote = () => document.getElementById('wlDetailQuote').textContent;
+    renderWlDetailQuote(null, bars, true); out.oneDay = quote();
+    renderWlDetailQuote(null, bars, false); out.daily = quote();
+    /* the crypto map */
+    if (!heatBase) heatBase = { hm: buildDemoHeatmap(), lamp: { cls: 'lamp--demo', text: 'Demo' } };
+    const at = ago => { heatExtra = { asOf: '2026-12-29', generatedAt: new Date(Date.now() - ago).toISOString(), cuts: { crypto: { sectors: heatBase.hm.sectors } } }; mapView.key = 'crypto'; applyMapView();
+      return [document.getElementById('heatLamp').textContent, /refresh overdue/.test(document.getElementById('heatStamp').textContent)]; };
+    out.mapNew = at(30000); out.mapOld = at(3 * 86400000);
+    /* the 3-month VIX: a failure is asked again, never in a loop */
+    const fed = { asOf: '2026-12-29', market: {} }; ggInput = [fed, 50, fed]; ggVix3mFor = ''; ggVix3m = null;
+    const vix = () => asked.filter(a => a === '^VIX3M daily').length;
+    ggLoadEvents(fed, 50); await wait(50); ggLoadEvents(fed, 50); await wait(50);
+    out.vix = [vix(), !!ggVix3mTry.timer, ggVix3mFor];
+    clearTimeout(ggVix3mTry.timer); ggVix3mTry.timer = 0; ggLoadEvents(fed, 50); await wait(50);
+    out.vixAgain = vix();
+    clearTimeout(ggVix3mTry.timer);
+    window.fetch = real; DESK.mode = 'demo';
+    return out;
+  });
+  expect(got.loaded).toEqual([1, 101]);
+  expect(got.soon, 'not asked again within five minutes').toEqual([1, 101]);
+  expect(got.later, 'then the unfinished day moves on').toEqual([2, 109]);
+  expect(got.failed, 'a failure is not asked again on every render, and the bars stay').toEqual([3, 109]);
+  expect(got.oneDay, 'the price alone').toBe('100.00');
+  expect(got.daily).toContain('+0.10 (+0.10%)');
+  expect(got.mapNew).toEqual(['LIVE', false]);
+  expect(got.mapOld).toEqual(['STALE', true]);
+  expect(got.vix).toEqual([1, true, '']);
+  expect(got.vixAgain).toBe(2);
+});

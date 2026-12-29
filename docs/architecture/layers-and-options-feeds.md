@@ -7,7 +7,11 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   - **`desk-layers`** (the Layers Heat Map's daily inputs; `verify_jwt` ON like the other anon-callable feeds): every request moves a time-boxed sweep on (one `desk_feed_cache` row per Yahoo symbol,
     `layers:y:<SYM>`; FRED + Fear & Greed in `layers:macro`), and once every symbol is in for the settled session (16:15 ET)
     ONE request assembles `layers:body`, gzipped; it serves the newest body as gzip bytes the page inflates (`deskLayers`,
-    `layersDecode`). It scores nothing. Only regex-validated tickers are read from the anon-writable watchlists (≤300).
+    `layersDecode`). It scores nothing. Only regex-validated tickers are read from the watchlists (≤300).
+    **The watchlists' names need the PIN (2026-12-29).** With the tab's PIN (`desk_pin_who`) the reply is the whole body; without
+    one it is `publicPayload`: the S&P 500, the sectors and the market series (made once from each body, kept in
+    `layers:body:public`); a wrong PIN is a 401 and a counted miss. `desk-options`, whose stocks are the same, answers only
+    with the PIN (POST). The page sends it in `deskGzFeed`.
     **v1 DEPLOYED 2026-11-14** (owner: "Deploy it now" on the offered deploy; `verify_jwt` ON; from `main` at `e1b754d`, PR #373;
     read back byte-identical, 37,793 bytes, md5 `cf57df8b43b6c70a9c2f5098ca61531a`). The first day's sweep on Supabase took
     three requests (7–9 s each) for 633 symbols, session 2026-11-13 (632 carried it, one had no price data); the stored body

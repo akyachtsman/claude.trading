@@ -79,6 +79,7 @@ const SETTLE_MIN = 16 * 60 + 15;   // the rules file's 16:15 ET
 const LATE_RETRY_MS = 2 * 3600_000;
 const WATCH_CAP = 300;             // non-S&P watchlist symbols read (anon-writable roster)
 const BODY_KEY = 'layers:body';
+const PUBLIC_KEY = 'layers:body:public';   // the same body without the watchlists' names (publicPayload)
 const MACRO_KEY = 'layers:macro';
 const ROW_PREFIX = 'layers:y:';
 
@@ -526,7 +527,7 @@ async function macroFor(target: string): Promise<unknown | null> {
 }
 
 // ── assembling the body ──────────────────────────────────────────────────────
-export type Excluded = { sym: string; name: string; why: string };
+export type Excluded = { sym: string; name: string; why: string; sp?: 1 };   // sp: an S&P member, not a watchlist name
 /* Everything stored for `target` → the payload the page decodes. Pure. */
 // deno-lint-ignore no-explicit-any
 export function buildPayload(target: string, roster: { members: Member[]; watch: string[] }, rows: Map<string, any>, macro: any, built: string) {
@@ -537,7 +538,7 @@ export function buildPayload(target: string, roster: { members: Member[]; watch:
   const etfs: { s: string; n: string; b: Bars }[] = [];
   for (const m of roster.members) {
     const b = bars(m.sym);
-    if (!b) { excluded.push({ sym: m.sym, name: m.name, why: 'no price data' }); continue; }
+    if (!b) { excluded.push({ sym: m.sym, name: m.name, why: 'no price data', sp: 1 }); continue; }
     stocks.push({ s: m.sym, n: m.name, sec: m.sector, sub: m.sub, sp: 1, b });
   }
   for (const sym of roster.watch) {
@@ -588,7 +589,7 @@ function fromB64(b: string): Uint8Array {
   for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
   return u;
 }
-type Body = { asOf: string; gz: Uint8Array; n: number };
+type Body = { asOf: string; gz: Uint8Array; n: number; built: string };
 let bodyCache: { body: Body; at: number } | null = null;
 async function readBody(): Promise<Body | null> {
   if (bodyCache && Date.now() - bodyCache.at < 600_000) return bodyCache.body;
@@ -596,9 +597,40 @@ async function readBody(): Promise<Body | null> {
   // deno-lint-ignore no-explicit-any
   const p = rows.get(BODY_KEY) as any;
   if (!p || typeof p.gz !== 'string' || !ISO_RE.test(String(p.asOf))) return null;
-  const body = { asOf: p.asOf, gz: fromB64(p.gz), n: Number(p.n) || 0 };
+  const body = { asOf: p.asOf, gz: fromB64(p.gz), n: Number(p.n) || 0, built: String(p.built || '') };
   bodyCache = { body, at: Date.now() };
   return body;
+}
+async function gunzip(gz: Uint8Array): Promise<string> {
+  return await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+}
+/* What a request WITHOUT the desk PIN gets (2026-12-29): the S&P 500, its sectors and the market series. Every
+   other name is there only because it is on one of the owner's watchlists, which have been PIN-only since
+   2026-11-16: the stocks marked `sp: 0`, the ETFs, and the names left out of the scoring (but the S&P's own). */
+// deno-lint-ignore no-explicit-any
+export function publicPayload(p: any) {
+  const list = (v: unknown): { sp?: number }[] => Array.isArray(v) ? v : [];
+  return { ...p, stocks: list(p.stocks).filter((s) => s.sp === 1), etfs: [], excluded: list(p.excluded).filter((x) => x.sp === 1) };
+}
+/* Made once from each stored body, then stored beside it: inflating and packing ~2 MB again on every such request
+   would be CPU anyone could spend. `built` ties it to the body it was made from. */
+let publicCache: { built: string; gz: Uint8Array } | null = null;
+let publicBusy: Promise<Uint8Array> | null = null;
+async function publicGz(body: Body): Promise<Uint8Array> {
+  if (publicCache && publicCache.built === body.built) return publicCache.gz;
+  publicBusy ??= (async () => {
+    // deno-lint-ignore no-explicit-any
+    const p = (await readRows([PUBLIC_KEY]).catch(() => new Map<string, any>())).get(PUBLIC_KEY) as any;
+    let gz: Uint8Array;
+    if (p && typeof p.gz === 'string' && p.asOf === body.asOf && p.built === body.built) gz = fromB64(p.gz);
+    else {
+      gz = await gzip(JSON.stringify(publicPayload(JSON.parse(await gunzip(body.gz)))));
+      await writeRows([{ key: PUBLIC_KEY, payload: { asOf: body.asOf, built: body.built, gz: toB64(gz) } }]);
+    }
+    publicCache = { built: body.built, gz };
+    return gz;
+  })().finally(() => { publicBusy = null; });
+  return await publicBusy;
 }
 async function assemble(target: string, roster: Roster, macro: unknown): Promise<Body | null> {
   const syms = rosterSymbols(roster);
@@ -611,7 +643,7 @@ async function assemble(target: string, roster: Roster, macro: unknown): Promise
     return null;   // a broken sweep must never replace a good body
   }
   const gz = await gzip(JSON.stringify(payload));
-  const body = { asOf: target, gz, n: payload.stocks.length };
+  const body = { asOf: target, gz, n: payload.stocks.length, built: payload.built };
   if (await writeRows([{ key: BODY_KEY, payload: { asOf: target, n: body.n, built: payload.built, gz: toB64(gz) } }])) bodyCache = { body, at: Date.now() };
   return body;
 }
@@ -634,8 +666,37 @@ async function advance(target: string): Promise<{ done: number; total: number; b
   return { done, total: syms.length, body };
 }
 
+/* THE PIN (2026-12-29): the page sends the tab's, and only an accepted one gets the watchlists' names. No PIN is
+   the public body, never an error; a wrong one is refused (and counted) like at desk-watchlist's door, so the page
+   learns its PIN is no longer right instead of quietly losing names. The gate's text is desk-watchlist's. */
+const PIN_TIMEOUT_MS = 5000;
+async function pinGate(pin: unknown): Promise<Response | null> {
+  if (typeof pin !== 'string' || !pin) return reply(401, { ok: false, error: 'The desk PIN is required.' });
+  const url = Deno.env.get('SUPABASE_URL');
+  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!url || !key) return reply(502, { ok: false, error: 'auth backend unavailable' });
+  const res = await fetch(`${url}/rest/v1/rpc/desk_pin_who`, {
+    method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ pin }), signal: AbortSignal.timeout(PIN_TIMEOUT_MS),
+  }).catch(() => null);
+  if (!res || !res.ok) return reply(502, { ok: false, error: 'auth backend unavailable' });
+  const who: { ok?: unknown; id?: unknown; locked_until?: unknown } | null = await res.json().catch(() => null);
+  if (who && who.ok === true && typeof who.id === 'string' && who.id) return null;
+  if (who && typeof who.locked_until === 'string') {
+    return reply(429, { ok: false, error: 'Too many wrong PINs — the desk is locked for now.', lockedUntil: who.locked_until });
+  }
+  if (!who || who.ok !== false) return reply(502, { ok: false, error: 'auth backend unavailable' });
+  return reply(401, { ok: false, error: 'PIN not recognized.' });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
+  const pin = req.method === 'POST' ? (await req.json().catch(() => null))?.pin : null;
+  const asked = pin !== undefined && pin !== null && pin !== '';
+  if (asked) {
+    const refused = await pinGate(pin);
+    if (refused) return refused;
+  }
   const target = targetSession(new Date());
   let state: { done: number; total: number; body: Body | null };
   let failed = false;
@@ -655,7 +716,12 @@ Deno.serve(async (req) => {
   const head: Record<string, string> = { 'x-layers-target': target, 'x-layers-done': String(state.done), 'x-layers-total': String(state.total) };
   if (failed) head['x-layers-failed'] = '1';
   if (!state.body) return failed ? reply(503, { ok: false, error: 'the sweep failed' }, head) : reply(200, { ok: true, ready: false, target, done: state.done, total: state.total }, head);
-  return new Response(state.body.gz, {
+  let gz = state.body.gz;
+  if (!asked) {
+    try { gz = await publicGz(state.body); }
+    catch (e) { console.error('desk-layers: public body', scrubbed((e as Error)?.message || e)); return reply(503, { ok: false, error: 'the feed could not be prepared' }, head); }
+  }
+  return new Response(gz, {
     status: 200,
     headers: { ...CORS, ...head, 'x-layers-asof': state.body.asOf, 'content-type': 'application/octet-stream', 'cache-control': 'no-store' },
   });

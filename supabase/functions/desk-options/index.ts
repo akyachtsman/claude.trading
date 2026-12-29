@@ -48,7 +48,8 @@
 // yesterday's label, so a row whose quote is not dated the target session is stored as
 // MISSED (no reading for that session, said so), never as a reading. No migration.
 //
-// Anon-callable: public market data only. The caller sends nothing that reaches an upstream
+// Behind the desk PIN since 2026-12-29 (POST only): its stocks include the watchlists' own, which are PIN-only.
+// The data is public market data. The caller sends nothing else, and nothing that reaches an upstream
 // URL; the stocks come from desk-layers' rows (themselves regex-validated), ~3 Yahoo
 // requests a stock a day.
 
@@ -657,8 +658,32 @@ async function advance(target: string): Promise<{ done: number; total: number; b
   return { done, total: syms.length, body };
 }
 
+/* THE PIN GATE (2026-12-29), desk-watchlist's text: no PIN or a wrong one is a 401, a locked desk a 429. */
+const PIN_TIMEOUT_MS = 5000;
+async function pinGate(pin: unknown): Promise<Response | null> {
+  if (typeof pin !== 'string' || !pin) return reply(401, { ok: false, error: 'The desk PIN is required.' });
+  const url = Deno.env.get('SUPABASE_URL');
+  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+  if (!url || !key) return reply(502, { ok: false, error: 'auth backend unavailable' });
+  const res = await fetch(`${url}/rest/v1/rpc/desk_pin_who`, {
+    method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ pin }), signal: AbortSignal.timeout(PIN_TIMEOUT_MS),
+  }).catch(() => null);
+  if (!res || !res.ok) return reply(502, { ok: false, error: 'auth backend unavailable' });
+  const who: { ok?: unknown; id?: unknown; locked_until?: unknown } | null = await res.json().catch(() => null);
+  if (who && who.ok === true && typeof who.id === 'string' && who.id) return null;
+  if (who && typeof who.locked_until === 'string') {
+    return reply(429, { ok: false, error: 'Too many wrong PINs — the desk is locked for now.', lockedUntil: who.locked_until });
+  }
+  if (!who || who.ok !== false) return reply(502, { ok: false, error: 'auth backend unavailable' });
+  return reply(401, { ok: false, error: 'PIN not recognized.' });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
+  if (req.method !== 'POST') return reply(405, { ok: false, error: 'POST with the desk PIN' });
+  const refused = await pinGate((await req.json().catch(() => null))?.pin);
+  if (refused) return refused;
   const target = targetSession(new Date());
   let state: { done: number; total: number; body: Body | null };
   let failed = false;

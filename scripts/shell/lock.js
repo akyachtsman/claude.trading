@@ -148,10 +148,16 @@ const DESK_UNLOCK_MS = 60 * 60_000;
 let deskLockTimer = 0, deskUnlockBusy = false;
 function deskUnlockedAt() { try { return Number(sessionStorage.getItem('desk_pin_at')) || 0; } catch { return 0; } }
 function deskUnlockLeft(now = Date.now()) { const at = deskUnlockedAt(); return at ? at + DESK_UNLOCK_MS - now : 0; }
-function deskLockNow() {
+/* `why`: shown on the lock screen after the reload, when it was not the Lock button or the hour. */
+const DESK_LOCK_WHY_KEY = 'desk_lock_why';
+function deskLockWhy() {
+  try { const w = sessionStorage.getItem(DESK_LOCK_WHY_KEY) || ''; sessionStorage.removeItem(DESK_LOCK_WHY_KEY); return w; } catch { return ''; }
+}
+function deskLockNow(why) {
   clearTimeout(deskLockTimer);
   deskPinForget();
   DESK.authed = false;
+  if (typeof why === 'string') { try { sessionStorage.setItem(DESK_LOCK_WHY_KEY, why); } catch { /* the lock screen then gives no reason */ } }
   if (resolveMode() !== 'demo') { location.reload(); return; }
   /* a ?demo=1 page a test forced live has no lock screen to reload into: it locks in place, as Lock did before */
   renderPrivate(); renderMasthead(); renderWatchlist();

@@ -464,6 +464,7 @@ async function restoreStickySymbols() {
     try { out = await deskQuote(sym, 'daily'); } catch { return; /* skip a ticker the proxy can't serve */ }
     if (out.ok && out.series && out.series.c.length >= 30) {
       wbState.data.symbols[sym] = out.series;
+      wbDailyAt.set(sym, Date.now());
       wbRealSyms.add(sym);        /* re-hydrated ad-hoc ticker is real → eligible for fundamentals */
       if (saved.sel === sym && !wbUserPicked) wbState.sym = sym;
       /* a render fault is logged, not filed under "proxy can't serve" — and must

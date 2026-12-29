@@ -267,6 +267,11 @@ function stubStore(seed = {}) {
       return Response.json(keys.map((k) => ({ key: k, at: rows.get(k).at, payload: rows.get(k).payload,
         last: rows.get(k).payload?.last ?? null, sector: rows.get(k).payload?.sector ?? null, ind: rows.get(k).payload?.ind ?? null })));
     }
+    if (url === 'https://store.test/rest/v1/rpc/desk_pin_who') {
+      if (box.failPin) return new Response('{}', { status: 500 });
+      if (box.locked) return Response.json({ ok: false, locked_until: '2026-11-14T03:00:00Z' });
+      return Response.json(JSON.parse(init.body).pin === 'right' ? { ok: true, id: 'u1' } : { ok: false });
+    }
     if (url.startsWith('https://store.test/rest/v1/desk_watchlists')) return box.failWatch ? new Response('{}', { status: 503 }) : Response.json([{ symbols: ['PLTR'] }]);
     if (url.includes('constituents.csv')) return new Response(csv());
     if (url.includes('/v8/finance/chart/')) { if (box.clock) box.clock.now += 400; return Response.json(chart(DAYS.slice(0, 5))); }
@@ -277,7 +282,8 @@ function stubStore(seed = {}) {
   };
   return { fetch, calls, rows, box };
 }
-const post = () => new Request('https://fn.test/desk-layers', { method: 'POST', body: '{}' });
+/* the page's request: it carries the tab's PIN. `post({})` is a request without one. */
+const post = (body = { pin: 'right' }) => new Request('https://fn.test/desk-layers', { method: 'POST', body: JSON.stringify(body) });
 test('a stored body for the target is served as gzip bytes, with no upstream call', async () => {
   const { gzipSync } = await import('node:zlib');
   const gz = gzipSync(JSON.stringify({ ok: true, asOf: '2026-11-13' })).toString('base64');
@@ -291,6 +297,38 @@ test('a stored body for the target is served as gzip bytes, with no upstream cal
   assert.match(res.headers.get('access-control-expose-headers'), /x-layers-done/);
   assert.deepEqual(JSON.parse(gunzipSync(Buffer.from(await res.arrayBuffer()))), { ok: true, asOf: '2026-11-13' });
   assert.ok(s.calls.every((c) => c.url.startsWith('https://store.test/')));
+});
+test('the watchlists\' names need the PIN: none gets the S&P body, made once and stored; a wrong one or a lock is refused before any work', async () => {
+  const { gzipSync } = await import('node:zlib');
+  const full = { ok: true, asOf: '2026-11-13', built: 'B1', cal: ['2026-11-13'], market: { spy: 1 }, stocks: [{ s: 'AAPL', sp: 1 }, { s: 'ZZWL', sp: 0 }], etfs: [{ s: 'ZZET' }],
+    excluded: [{ sym: 'ZZFD', name: 'x', why: 'a fund' }, { sym: 'BF.B', name: 'y', why: 'no price data', sp: 1 }] };
+  const row = (b) => ({ at: '2026-11-13T22:00:00Z', payload: { asOf: b.asOf, built: b.built, n: 2, gz: gzipSync(JSON.stringify(b)).toString('base64') } });
+  const s = stubStore({ 'layers:body': row(full) });
+  const now = at('2026-11-14T02:00:00Z'), e = edge({ env: ENV, fetch: s.fetch, now });
+  const read = async (r) => JSON.parse(gunzipSync(Buffer.from(await r.arrayBuffer())));
+  const open = await e.handler(post({}));
+  assert.equal(open.status, 200);
+  const got = await read(open);
+  assert.deepEqual(got, { ...full, stocks: [full.stocks[0]], etfs: [], excluded: [full.excluded[1]] });
+  assert.ok(!/ZZ/.test(JSON.stringify(got)), 'no watchlist name');
+  assert.ok(!s.calls.some((c) => c.url.includes('desk_pin_who')), 'no PIN, no question to the database');
+  for (const b of [{ pin: '' }, { pin: null }]) assert.ok(!/ZZ/.test(JSON.stringify(await read(await e.handler(post(b))))), JSON.stringify(b));
+  assert.ok(!/ZZ/.test(JSON.stringify(await read(await e.handler(new Request('https://fn.test/desk-layers'))))), 'a GET');
+  assert.equal(s.calls.filter((c) => c.init.method === 'POST' && /desk_feed_cache/.test(c.url)).length, 1, 'packed and stored once');
+  const cold = edge({ env: ENV, fetch: s.fetch, now });
+  assert.deepEqual(await read(await cold.handler(post({}))), got, 'another instance reads the stored one');
+  assert.equal(s.calls.filter((c) => c.init.method === 'POST' && /desk_feed_cache/.test(c.url)).length, 1);
+  s.rows.set('layers:body', row({ ...full, built: 'B2', stocks: [{ s: 'MSFT', sp: 1 }, { s: 'ZZWL', sp: 0 }] }));
+  const next = edge({ env: ENV, fetch: s.fetch, now });
+  assert.deepEqual((await read(await next.handler(post({})))).stocks, [{ s: 'MSFT', sp: 1 }], 'a new body is not answered with the old public one');
+  assert.deepEqual((await read(await cold.handler(post()))).stocks, full.stocks, 'the right PIN gets every name');
+  const n = s.calls.length;
+  const bad = await e.handler(post({ pin: 'wrong' }));
+  assert.equal(bad.status, 401);
+  assert.equal(s.calls.length, n + 1, 'nothing but the PIN check was asked');
+  assert.equal((await e.handler(post({ pin: 7 }))).status, 401);
+  s.box.locked = true; assert.equal((await e.handler(post())).status, 429); s.box.locked = false;
+  s.box.failPin = true; assert.equal((await e.handler(post())).status, 502, 'fail closed');
 });
 test('with no body yet a request moves the sweep on, stores what it fetched, and says it is not ready', async () => {
   const s = stubStore();

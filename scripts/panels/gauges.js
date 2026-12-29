@@ -542,16 +542,25 @@ function renderGauges() {
 function ggWithEvents(input) {
   return input && input.market && !input.market.vix3m && ggVix3m ? { ...input, market: { ...input.market, vix3m: ggVix3m } } : input;
 }
-/* Live only: one request for the 3-month VIX per scored close. A failure leaves the alarm without a reading (the
-   tile says so and nothing is held); the next close, or a reload, asks again. */
+/* Live only: one request for the 3-month VIX per scored close. A failure, or an answer that does not hold that close
+   yet, leaves the alarm without a reading (the tile says so and nothing is held) and is asked again every 5 minutes, 12
+   times at most; the next close starts over. */
+const GG_VIX3M_AGAIN_MS = 5 * 60_000, GG_VIX3M_TRIES = 12;
+let ggVix3mTry = { asOf: '', n: 0, timer: 0 };
+function ggEventsAgain(input, breadth) {
+  if (ggVix3mTry.asOf !== input.asOf) { clearTimeout(ggVix3mTry.timer); ggVix3mTry = { asOf: input.asOf, n: 0, timer: 0 }; }
+  if (++ggVix3mTry.n > GG_VIX3M_TRIES) { ggVix3mFor = input.asOf; return; }
+  ggVix3mTry.timer = setTimeout(() => { ggVix3mTry.timer = 0; if (ggInput && ggInput[2] === input) ggLoadEvents(input, breadth); }, GG_VIX3M_AGAIN_MS);
+}
 function ggLoadEvents(input, breadth) {
-  if (!input.market || input.market.vix3m || ggVix3mBusy || ggVix3mFor === input.asOf || typeof deskQuote !== 'function') return;
+  if (!input.market || input.market.vix3m || ggVix3mBusy || ggVix3mFor === input.asOf || (ggVix3mTry.timer && ggVix3mTry.asOf === input.asOf) || typeof deskQuote !== 'function') return;
   ggVix3mBusy = true;
   deskQuote('^VIX3M', 'daily').then(out => {
     const s = out && out.ok && out.series;
     if (!s || !Array.isArray(s.t) || !Array.isArray(s.c)) throw new Error((out && out.error) || 'no series');
-    ggVix3m = { t: s.t, c: s.c }; ggVix3mFor = input.asOf;
-  }).catch(e => { ggVix3mFor = input.asOf; console.warn('Gauges: the 3-month VIX did not load', e && e.message); })
+    ggVix3m = { t: s.t, c: s.c };
+    if (s.t.includes(input.asOf)) ggVix3mFor = input.asOf; else ggEventsAgain(input, breadth);
+  }).catch(e => { ggEventsAgain(input, breadth); console.warn('Gauges: the 3-month VIX did not load', e && e.message); })
     .finally(() => { ggVix3mBusy = false; if (ggVix3m && ggInput && ggInput[2] === input) ggSetInput(input, breadth, true); });
 }
 /* Take the server's answer to the news watch: a list replaces the last one; anything else keeps the last list and

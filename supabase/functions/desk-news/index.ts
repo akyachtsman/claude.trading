@@ -4,12 +4,12 @@
 // per-held-ticker Yahoo RSS → Google News fallback → text-match degrade),
 // same ranking, same payload shape.
 //
-// Service-key note (plan §desk-news, accepted residual): held tickers come
-// from the PRIVATE snapshots via SUPABASE_SERVICE_ROLE_KEY — the same key
-// quote-proxy already holds — but only PUBLIC headlines and public day-%
-// leave this function, byte-shape-identical to the news.json that was
-// previously committed to the public repo. No caller input reaches the
-// upstream URLs or the database query.
+// Held tickers (since 2026-12-29): this function no longer reads any account. A public reply
+// marked with the owner's holdings told anyone what they were (audit finding I13), so the
+// UNLOCKED PAGE sends its own tickers (`tickers`, cleanTickers) and the reply marks those only:
+// it can say nothing the caller did not say first. No tickers (no PIN, no positions) = the
+// general wires alone, no chips. Tickers are honoured only from the site's Origin (a speed
+// bump: each costs feed and quote calls), are never logged, and key the cache.
 //
 // Anon-callable; module cache TTL is session-aware (5/60 min).
 //
@@ -186,33 +186,20 @@ async function fetchFeed(url: string, src: string): Promise<Item[]> {
   return parseFeed(await res.text(), src);
 }
 
-// ── held tickers (private read, public output only — FR-N2) ─────────────────
-async function heldTickers(): Promise<string[]> {
-  const supaUrl = Deno.env.get('SUPABASE_URL');
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!supaUrl || !serviceKey) return [];
-  // Degrading to "no held tickers" is intended (rows just lose their chips and
-  // holdings-first rank), but never SILENTLY: a 401 here used to be
-  // indistinguishable from an owner with no positions. Status only, never the key.
-  try {
-    const headers = { apikey: serviceKey, authorization: `Bearer ${serviceKey}` };
-    const uRes = await tfetch(`${supaUrl}/rest/v1/desk_users?select=id&is_test=eq.false&limit=1`, { headers });
-    if (!uRes.ok) { console.warn('desk-news: desk_users read HTTP', uRes.status); return []; }
-    const users = await uRes.json();
-    if (!users?.length) return [];
-    const sRes = await tfetch(
-      `${supaUrl}/rest/v1/desk_account_snapshots?select=account_key,as_of,positions&user_id=eq.${users[0].id}&order=as_of.desc&limit=40`,
-      { headers },
-    );
-    if (!sRes.ok) { console.warn('desk-news: desk_account_snapshots read HTTP', sRes.status); return []; }
-    const rows = await sRes.json();
-    const latest = new Map<number, { positions?: { sym?: string; mkt?: number }[] }>();
-    for (const r of rows || []) if (!latest.has(r.account_key)) latest.set(r.account_key, r);
-    const positions = [...latest.values()].flatMap((s) => Array.isArray(s.positions) ? s.positions : []);
-    positions.sort((a, b) => Math.abs(b.mkt || 0) - Math.abs(a.mkt || 0));
-    return [...new Set(positions.map((p) => String(p.sym || '').toUpperCase()).filter((s) => /^[A-Z.]{1,6}$/.test(s)))].slice(0, MAX_TICKERS);
-  } catch (e) { console.warn('desk-news: held-ticker read failed —', (e as Error)?.name); return []; }
+// ── held tickers: the caller's own, never read here ────────────────────────
+/* At most MAX_TICKERS plain stock tickers (a class share as BRK.B or BRK-B), upper-cased,
+   each once, SORTED so one set is one cache slot. Anything else is dropped. */
+export function cleanTickers(v: unknown): string[] {
+  const out = new Set<string>();
+  for (const x of Array.isArray(v) ? v.slice(0, 50) : []) {
+    const s = typeof x === 'string' ? x.trim().toUpperCase() : '';
+    if (/^[A-Z]{1,6}(?:[.-][A-Z])?$/.test(s)) out.add(s.replace('-', '.'));
+    if (out.size >= MAX_TICKERS) break;
+  }
+  return [...out].sort();
 }
+/* Yahoo writes a share class with a hyphen (BRK.B → BRK-B), as quote-proxy does. */
+const toYahoo = (s: string) => s.replace(/\.([A-Z])$/, '-$1');
 
 // ── ranking (verbatim port of dedupeRank) ───────────────────────────────────
 /* `heldFirst` (owner report 2026-08-17) — chips and RANKING are two different
@@ -328,7 +315,7 @@ async function stooqDayPct(symbol: string): Promise<number | null> {
 }
 async function dayPctFor(symbol: string): Promise<number | null> {
   try {
-    const via = await yahooDayPct(symbol).catch(() => null);
+    const via = await yahooDayPct(toYahoo(symbol)).catch(() => null);
     if (via !== null) return via;
     return await stooqDayPct(symbol).catch(() => null);
   } catch { return null; }
@@ -758,7 +745,7 @@ async function newsWatch(origin: string | null): Promise<WatchBody> {
   return watchRun;
 }
 
-/* Cache and single-flight are keyed BY THE SEARCH PHRASE (`query`), not by what
+/* Cache and single-flight are keyed BY THE SEARCH PHRASE (`query`) and the caller's tickers, not by what
    was typed — two phrases are two different payloads, and a shared slot would
    serve one search to the next caller, while two SPELLINGS that resolve to one
    phrase are one search (specs/news-topic-ai D5). The cached body therefore
@@ -773,11 +760,11 @@ const MAX_SLOTS = 8;
 const cache = new Map<string, { at: number; body: unknown }>();
 const inflight = new Map<string, Promise<unknown>>();
 
-async function refresh(query: string): Promise<unknown> {
+async function refresh(query: string, tickers: string[]): Promise<unknown> {
   {
     const cfgRes = await tfetch(CONFIG_URL, { headers: UA }).catch(() => null);
     const cfg = mergeFeedConfig(cfgRes && cfgRes.ok ? await cfgRes.json().catch(() => null) : null);
-    const held = cfg.perTicker.enabled ? await heldTickers() : [];
+    const held = cfg.perTicker.enabled ? tickers : [];
 
     /* A TOPIC REPLACES THE WHOLE SWEEP, not just the broad wire (owner report
        2026-08-17: typed one held ticker, still saw another held ticker's headlines above it). The first
@@ -802,7 +789,7 @@ async function refresh(query: string): Promise<unknown> {
 
     const tickerResults = await Promise.allSettled((query ? [] : held).map(async (sym) => {
       let got: Item[] = [];
-      try { got = await fetchFeed(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${sym}&region=US&lang=en-US`, 'Yahoo Finance'); }
+      try { got = await fetchFeed(`https://feeds.finance.yahoo.com/rss/2.0/headline?s=${encodeURIComponent(toYahoo(sym))}&region=US&lang=en-US`, 'Yahoo Finance'); }
       catch { /* fall through */ }
       if (!got.length) {
         try { got = await fetchFeed(`https://news.google.com/rss/search?q=${encodeURIComponent(sym + ' stock')}&hl=en-US&gl=US&ceid=US:en`, 'Google News'); }
@@ -876,12 +863,14 @@ Deno.serve(async (req) => {
   // force (owner request 2026-07-27): the dashboard's manual "Refresh now"
   // button bypasses this cache so a click guarantees a fresh upstream pull.
   let force = false, topic = '', search = '', interpret = false, watch = false;
+  let tickers: string[] = [];
   if (req.method === 'POST') {
     const body = await req.json().catch(() => ({}));
     force = body?.force === true;
     topic = cleanTopic(body?.topic);
     interpret = body?.action === 'interpret';
     watch = body?.action === 'watch';
+    if (req.headers.get('origin') === SITE_ORIGIN) tickers = cleanTickers(body?.tickers);
     /* The phrase actually SEARCHED. The page sends the phrase an earlier
        interpretation of the typed topic gave (`query`); it is cleaned exactly
        like a typed topic because anyone can send anything, and it means nothing
@@ -901,24 +890,26 @@ Deno.serve(async (req) => {
      whose `topic` is not the one it is showing, so a cached topic from another
      caller's spelling would make this caller's reply look stale. */
   const stamp = (b: unknown) => ({ ...(b as Record<string, unknown>), topic, query: search });
+  /* One slot per phrase AND ticker set: rows marked for one caller's tickers must never answer another's. */
+  const slot = search + '\n' + tickers.join(',');
   let stampedFrom: number | null = null;   // the stamp this request replaced, so a failure can restore it
   if (force) {
-    const now = Date.now(), prev = lastForceAt.get(search) ?? 0;
-    if (now - prev >= FORCE_MIN_GAP_MS) { stampedFrom = prev; lastForceAt.set(search, now); }
+    const now = Date.now(), prev = lastForceAt.get(slot) ?? 0;
+    if (now - prev >= FORCE_MIN_GAP_MS) { stampedFrom = prev; lastForceAt.set(slot, now); }
     else force = false;
   }
 
-  const hit = cache.get(search);
+  const hit = cache.get(slot);
   if (!force && hit && Date.now() - hit.at < ttlMs()) return reply(200, stamp(hit.body));
 
   try {
-    let run = inflight.get(search);
+    let run = inflight.get(slot);
     if (!run) {
-      run = refresh(search).finally(() => inflight.delete(search));
-      inflight.set(search, run);
+      run = refresh(search, tickers).finally(() => inflight.delete(slot));
+      inflight.set(slot, run);
     }
     const body = await run;
-    cache.set(search, { at: Date.now(), body });
+    cache.set(slot, { at: Date.now(), body });
     /* Evict oldest-inserted once over the cap. Map preserves insertion order,
        so the first key is the oldest — re-set on write would make this LRU, but
        the roster here is one or two phrases and the extra churn buys nothing. */
@@ -930,7 +921,7 @@ Deno.serve(async (req) => {
     return reply(200, stamp(body));
   } catch (e) {
     if (stampedFrom !== null) {  // failed forced refresh: don't lock out the retry
-      if (stampedFrom > 0) lastForceAt.set(search, stampedFrom); else lastForceAt.delete(search);
+      if (stampedFrom > 0) lastForceAt.set(slot, stampedFrom); else lastForceAt.delete(slot);
     }
     if (hit) return reply(200, stamp(hit.body)); // stale-but-honest, for THIS search
     return reply(502, { ok: false, error: String((e as Error)?.message || e) });

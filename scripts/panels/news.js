@@ -266,6 +266,19 @@ function wireNewsTopic() {
   clear.addEventListener('click', () => { box.value = ''; commit(); box.focus(); });
 }
 
+/* The stocks the unlocked desk holds, largest first, for the feed to look up and mark (2026-12-29). The function reads no
+   account itself any more: marking the owner's holdings on a reply anyone could ask for told anyone what they were. So
+   the page sends its own, and only once the PIN door has answered with the real accounts (DESK.privateAsOf). */
+const NEWS_HELD_MAX = 8;   /* desk-news's MAX_TICKERS */
+function newsHeldTickers() {
+  if (DESK.mode === 'demo' || !DESK.authed || !DESK.privateAsOf) return [];
+  const pos = ((DESK.data && DESK.data.accounts) || []).flatMap(a => a.positions || []);
+  const by = pos.filter(p => Number(p.qty) !== 0 && /^[A-Z]{1,6}([.-][A-Z])?$/.test(String(p.sym))).sort((a, b) => Math.abs(b.mkt || 0) - Math.abs(a.mkt || 0));
+  return [...new Set(by.map(p => p.sym))].slice(0, NEWS_HELD_MAX);
+}
+let newsHeldAsked = '';   /* the tickers the last request carried */
+/* The accounts landed (or changed) after the news was asked for: ask again with their tickers, only if they differ. */
+function newsHeldChanged() { if (DESK.mode !== 'demo' && newsHeldTickers().join() !== newsHeldAsked) refreshNews(); }
 async function refreshNews(force) {
   const topic = readNewsTopic();
   try {
@@ -279,6 +292,9 @@ async function refreshNews(force) {
     if (force) body.force = true;
     if (topic) body.topic = topic;
     if (topic && query && query !== cleanNewsTopic(topic)) body.query = query;
+    const held = newsHeldTickers();
+    newsHeldAsked = held.join();
+    if (held.length) body.tickers = held;
     const news = await deskFeed('desk-news', Object.keys(body).length ? body : undefined);
     /* Drop a reply whose topic is not the one currently asked for: a slow
        search can otherwise land after the owner has retyped and repaint the
@@ -291,6 +307,8 @@ async function refreshNews(force) {
     if (news.topic !== undefined && (news.topic || '') !== cleanNewsTopic(readNewsTopic())) return;
     /* ...and the SAME for the phrase: rows for the old reading must not land under a newer one (or under "as typed") */
     if (news.query !== undefined && (news.query || '') !== newsQueryInForce()) return;
+    /* ...and the holdings: rows asked for before the accounts landed must not replace the ones asked for with them */
+    if (held.join() !== newsHeldTickers().join()) return;
     clearTimeout(newsRetry.timer); newsRetry.wait = 0;
     /* the feed's row clocks are UTC HH:mm — display Pacific (owner ruling) */
     /* newsWhen() overwrites `t` with the Pacific clock and adds `d`/`full`.

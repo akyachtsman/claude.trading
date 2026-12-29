@@ -529,20 +529,45 @@ const TESTS = [
     }
   }],
 
-  ['a topic search reads no holdings and ranks purely by recency; the default sweep still reads them; a topic nobody wrote about is a 200 with no rows', async (code) => {
+  ['a topic search looks up no holdings and ranks purely by recency; the default sweep looks up the tickers sent; a topic nobody wrote about is a 200 with no rows', async (code) => {
     const titles = ['Cerebras IPO priced', 'Chip stocks rally', 'Apple AAPL earnings preview'];   // the held name is the OLDEST row
-    const topic = boot(code, { held: ['AAPL', 'NVDA'], google: (q) => new Response(feedJson({ now: T0 }, titles), { status: 200 }) });
-    const r = await topic.call({ topic: 'cerebras' });
+    const tickers = ['AAPL', 'NVDA'];
+    const topic = boot(code, { google: (q) => new Response(feedJson({ now: T0 }, titles), { status: 200 }) });
+    const r = await topic.call({ topic: 'cerebras', tickers });
     eq(r.status, 200);
     eq(r.json.items.map((i) => i.h), titles, 'topic search: newest first, the held name NOT lifted to the top');
+    eq(r.json.items.map((i) => i.chips.map((c) => c[0])), [[], [], ['AAPL']], 'and the ticker sent is marked where a headline names it');
     eq(topic.calls.filter((c) => /feeds\.finance\.yahoo\.com/.test(c.url)).length, 0, 'no per-holding lookups under a topic');
     eq(topic.searches, ['cerebras'], 'and no "<holding> stock" fallback search either');
-    const sweep = boot(code, { held: ['AAPL', 'NVDA'] });
-    await sweep.call({});
-    ok(sweep.calls.filter((c) => /feeds\.finance\.yahoo\.com/.test(c.url)).length >= 2, 'the default sweep still looks up each holding');
+    const sweep = boot(code);
+    const d = await sweep.call({ tickers });
+    ok(sweep.calls.filter((c) => /feeds\.finance\.yahoo\.com/.test(c.url)).length >= 2, 'the default sweep looks up each ticker sent');
+    ok(d.json.items.length && d.json.items[0].chips.length, 'and its rows come first, marked');
     const none = boot(code, { google: () => new Response(feedJson({ now: T0 }, []), { status: 200 }) });
     const e = await none.call({ topic: 'zzzzzz', query: 'zzzzzz qqq' });
     eq([e.status, e.json.ok, e.json.items, e.json.topic, e.json.query], [200, true, [], 'zzzzzz', 'zzzzzz qqq'], 'a search that ran and found nothing is an empty success, not a failure that keeps the old rows');
+  }],
+
+  ['the holdings never leave: no account is read, a request with no tickers (or from another site) is marked with nothing, and one caller\'s rows never answer another', async (code) => {
+    const held = ['AAPL', 'NVDA'], chips = (r) => [...new Set(r.json.items.flatMap((i) => i.chips.map((c) => c[0])))].sort();
+    const titles = ['Apple AAPL earnings preview', 'NVDA rallies'];
+    const e = boot(code, { held, wire: () => new Response(feedJson({ now: T0 }, titles), { status: 200 }), google: () => new Response(feedJson({ now: T0 }, titles), { status: 200 }) });
+    eq(chips(await e.call({ tickers: held })), held, 'the page gets its own tickers marked');
+    eq(chips(await e.call({})), [], 'the next caller, sending none, is not answered from that slot');
+    eq(chips(await e.call({ topic: 'aapl' })), [], 'nor can a topic search test a ticker');
+    eq(chips(await e.call({ tickers: held }, { origin: null })), [], 'no Origin: the tickers are ignored');
+    eq(chips(await e.call({ tickers: held }, { origin: 'https://evil.example' })), [], 'another site: ignored');
+    eq(e.calls.filter((c) => /desk_users|desk_account_snapshots/.test(c.url)).length, 0, 'no account table is ever read');
+    ok(!/AAPL|NVDA/.test(e.warns.join(' ')), 'and no ticker is logged');
+    const n = e.calls.length;
+    await e.call({ tickers: ['NVDA', 'AAPL'] });
+    eq(e.calls.length, n, 'the same set in another order is the same slot');
+    eq([...e.api.cleanTickers(['brk-b', ' BRK.B ', 'SPY   261218C00200000', 'A B', '../x', 7, null, 'TSLA'])], ['BRK.B', 'TSLA'], 'plain tickers only, each once');
+    eq(e.api.cleanTickers([...'ABCDEFGHIJKL']).length, 8, 'at most eight');
+    eq([...e.api.cleanTickers('AAPL')], []);
+    const b = boot(code);
+    await b.call({ tickers: ['BRK.B'] });
+    ok(b.calls.some((c) => /headline\?s=BRK-B&/.test(c.url)), 'a share class is asked for in Yahoo\'s spelling');
   }],
 
   // Part 4 — the NEWS WATCH ({action:'watch'}, owner request 2026-12-27): what is read, what is asked, and what ANY outcome looks like.
@@ -1004,7 +1029,7 @@ const MUTANTS = [
  ],
  [
   "the cache is looked up by the typed topic",
-  "const hit = cache.get(search);",
+  "const hit = cache.get(slot);",
   "const hit = cache.get(topic);"
  ],
  [
@@ -1081,6 +1106,16 @@ const MUTANTS = [
   "a topic nobody wrote about is a failure again (the old rows stay under the new topic's name)",
   "if (!items.length && !(query && generalOk)) throw",
   "if (!items.length) throw"
+ ],
+ [
+  "tickers are honoured from any site",
+  "if (req.headers.get('origin') === SITE_ORIGIN) tickers = cleanTickers",
+  "tickers = cleanTickers"
+ ],
+ [
+  "one caller's marked rows answer the next caller",
+  "const slot = search + '\\n' + tickers.join(',');",
+  "const slot = search;"
  ],
  [
   "a topic search looks up the holdings again",

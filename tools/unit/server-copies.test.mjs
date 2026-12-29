@@ -87,9 +87,8 @@ test('a function that knows the early closes carries the page\'s own, for the ye
   }
   assert.ok(seen >= 1, 'desk-news carries them');
 });
-const EARLY_PENDING = new Set(['desk-market', 'desk-heatmap']);   /* desk-news was brought in line with the news watch (2026-12-28) */
 for (const f of ['desk-market', 'desk-heatmap', 'desk-news']) {
-  test(`${f}: the market is shut after 1 PM ET on an early-close day, as on the page`, EARLY_PENDING.has(f) ? { todo: 'brought in line at the function\'s next approved deploy' } : {}, () => {
+  test(`${f}: the market is shut after 1 PM ET on an early-close day, as on the page`, () => {
     const at = new Date('2026-12-24T19:00:00Z');   /* 2 PM ET on Christmas Eve, an hour after the early close */
     assert.equal(loadData().marketSessionOpen(at), false, 'the page');
     const edge = loadEdge(f, ['marketSessionOpen'], { require: { 'npm:fast-xml-parser@4': { XMLParser: class {} } } }).marketSessionOpen;

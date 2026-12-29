@@ -416,7 +416,7 @@ function simNumbersOf(tr, today) {
   return simTradeNumbers({
     side: tr.side, qty: tr.qty, mult: tr.mult || p.mult, entry: tr.entry,
     openedDay: simNyDay(new Date(tr.openedAt)), closedDay: tr.closedAt ? simNyDay(new Date(tr.closedAt)) : null, exit: tr.exit,
-  }, q, today);
+  }, q, today, simPriceDay());
 }
 
 /* ── the panel ── */
