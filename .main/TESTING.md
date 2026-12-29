@@ -33,7 +33,7 @@ Read by `ui-tester` and the Playwright kit at runtime.
   run is alive (`tests/lib/turn.js`): the tablet and iphone projects never run side by side. Keep it worker-scoped.
 - The auto fixture `pinGuard` in `tests/lib/desk.js` answers every live-backend request carrying a PIN other than
   `TEST_AUTH_CREDENTIAL`, lets only S11's one miss through, and fails a scenario whose fake PIN reaches a
-  real server. Never remove it or widen its exception. The `layersFeedStub` fixture keeps every other
+  real server. Never remove it or widen its exception. It answers a feed's fake PIN with a 503, because a 401 locks the page. The `layersFeedStub` fixture keeps every other
   scenario off the real `desk-layers`.
 - DISMISS sweeps the first 30 buttons and runs `fitProblems()` on each overlay (a check over its 2 s cap is
   a `fit-budget` note); it skips on the PIN-gated desk without a credential, so S48 carries the fit check
@@ -148,6 +148,8 @@ Full record: `docs/testing/sandboxed-local-runs.md`.
 | S94 | The browser tab icon: every icon the page names loads and shows its green and red arrows at its own size |
 | S95 | The news line and an open list keep the keyboard's place, and a watch with no list says so on the line |
 | S96 | A click on the news line lists all the news, one short paragraph an item; the News watch dial keeps its write-up |
+| S97 | The news is asked for with the tickers held, the sweeps with the PIN; a refused PIN locks the tab and is not sent again |
+| S98 | A hand-loaded chart follows the day; a 5-minute move is never the day's change; round-the-clock maps lamped by age |
 
 ## AI answer check
 `tools/ai-answers/` asks the app's own committed AI code (desk-ask, desk-news) a fixed set of questions with the real models,

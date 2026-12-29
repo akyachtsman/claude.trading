@@ -16,7 +16,20 @@ import { loadEdge, loadData } from './lib.mjs';
 const NAMES = ['targetSession', 'settleMs', 'isTradingDay', 'daysBetween', 'expiryDate', 'parseChain', 'pickExpiries', 'readings', 'rowFor', 'keptRead', 'isNoChain',
   'parseIndex', 'upTo', 'atmPair', 'rosterFrom', 'buildPayload', 'isIn', 'GEN', 'EXPIRY', 'UNUSUAL', 'EXTRA_SYMS', 'INDEXES', 'yahooTicker', 'unusualSums',
   'PLAN', 'pickPlanExpiry', 'planFrom', 'earnFrom'];
-const edge = (opts = {}) => loadEdge('desk-options', NAMES, opts);
+/* The function answers only with the desk PIN: its question to the database is answered here for every test ('right' is
+   the PIN), so each test's own `fetch` sees only what the feed itself asks for. */
+const pinAnswer = async (u, init) => (JSON.parse(init.body).pin === 'right' ? Response.json({ ok: true, id: 'u1' }) : Response.json({ ok: false }));
+const edge = (opts = {}) => loadEdge('desk-options', NAMES, { ...opts, ...(opts.fetch ? { fetch: (u, init) => (String(u).endsWith('/rpc/desk_pin_who') ? pinAnswer(u, init) : opts.fetch(u, init)) } : {}) });
+test('the feed is behind the desk PIN: none, a wrong one or a GET is refused, and nothing is read or swept', async () => {
+  let n = 0;
+  const e = edge({ env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: async () => { n++; return Response.json([]); } });
+  const ask = async (init) => (await e.handler(new Request('https://f/', init))).status;
+  assert.equal(await ask({ method: 'POST', body: '{}' }), 401);
+  assert.equal(await ask({ method: 'POST', body: 'junk' }), 401);
+  assert.equal(await ask({ method: 'POST', body: '{"pin":"wrong"}' }), 401);
+  assert.equal(await ask({ method: 'GET' }), 405);
+  assert.equal(n, 0);
+});
 const page = () => loadData({ now: Date.parse('2026-12-09T02:00:00Z'), also: ['scripts/layers.js'] });
 const J_ = (x) => JSON.parse(JSON.stringify(x));
 const epoch = (iso) => Date.parse(iso + 'T00:00:00Z') / 1000;
@@ -257,7 +270,7 @@ test('a new generation gathers an older one\'s rows again, once: a read session 
   const oldBody = gzipSync(Buffer.from(JSON.stringify({ ok: true, v: 1, asOf: T, built: 'old', n: 5, missed: 0, stocks: [], idx: {} })));
   st.store.set('options:body', { at: '2026-12-09T01:10:00Z', payload: { asOf: T, n: 5, built: 'old', gz: oldBody.toString('base64') } });
   const e2 = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st.fetch });
-  const r1 = await e2.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const r1 = await e2.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   assert.equal(r1.status, 200); assert.equal(r1.headers.get('x-options-done'), '5'); assert.equal(r1.headers.get('x-options-asof'), T);
   const fresh = JSON.parse(gunzipSync(Buffer.from(await r1.arrayBuffer())).toString('utf8'));
   assert.equal(fresh.v, 2); assert.notEqual(fresh.built, 'old'); assert.equal(fresh.n, 5);
@@ -265,7 +278,7 @@ test('a new generation gathers an older one\'s rows again, once: a read session 
   for (const s of st.syms) { const row = st.store.get('options:y:' + s).payload; assert.equal(row.g, e2.GEN); assert.deepEqual(row.hist.map((h) => h[0]), ['2026-12-05', T], s + ': the session\'s ring entry replaced, not doubled'); }
   // the next request serves that body as it is: nothing is gathered a third time
   const before = st.posts.length;
-  const r2 = await e2.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const r2 = await e2.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   assert.equal(r2.headers.get('x-options-asof'), T); assert.equal(st.posts.length, before);
 
   // …and a stock Yahoo no longer lists a chain for when it is gathered again keeps the session it was read for: it stays
@@ -274,7 +287,7 @@ test('a new generation gathers an older one\'s rows again, once: a read session 
   for (const s of [...st3.syms, 'SPY', 'QQQ']) st3.store.set('options:y:' + s, { at: '2026-12-09T01:00:00Z', payload: { last: T, spot: 10, at: T, read: { cv: 1, pv: 1 }, hist: [['2026-12-05', 1.1, 0.3, 500], [T, 1, 0.3, 2]] } });
   st3.store.set('options:y:S002', { at: '2026-12-09T01:00:00Z', payload: { last: '2026-12-05', spot: 10, at: '2026-12-05', read: { cv: 1, pv: 1 }, hist: [['2026-12-05', 1.1, 0.3, 500]] } });
   const e3 = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st3.fetch });
-  const r3 = await e3.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const r3 = await e3.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   const b3 = JSON.parse(gunzipSync(Buffer.from(await r3.arrayBuffer())).toString('utf8'));
   const k1 = st3.store.get('options:y:S001').payload;
   assert.equal(k1.last, T); assert.equal(k1.kept, true); assert.equal(k1.g, e3.GEN); assert.deepEqual(k1.read, { cv: 1, pv: 1 });
@@ -297,7 +310,7 @@ test('a stock Yahoo lists no chain for (a 200 with an empty result) is "no optio
   const st = bigStore(3, () => null, (sym) => (sym === 'S001' ? 'empty' : null));
   st.store.set('options:y:S001', { at: '2026-12-06T00:00:00Z', payload: { last: '2026-12-05', missed: true, at: '2026-12-04', hist: [['2026-12-04', 1.1, 0.3, 500]] } });
   const ed = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st.fetch });
-  const r = await ed.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const r = await ed.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   assert.equal(r.status, 200);
   assert.equal(r.headers.get('x-options-done'), r.headers.get('x-options-total'), 'the stock counts as in: the sweep is not held open for it');
   assert.equal(r.headers.get('x-options-asof'), T, 'the session\'s body is built');
@@ -310,7 +323,7 @@ test('a stock Yahoo lists no chain for (a 200 with an empty result) is "no optio
   // an empty result WITH an error is a failure: asked again next request, the body is not built from it
   const st2 = bigStore(3, () => null, (sym) => (sym === 'S001' ? 'broken' : null));
   const ed2 = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st2.fetch });
-  const r2 = await ed2.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const r2 = await ed2.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   assert.equal(r2.headers.get('x-options-done'), '4'); assert.equal(r2.headers.get('x-options-total'), '5');
   assert.equal(st2.store.get('options:y:S001').payload.last, '2026-12-05', 'nothing written for it');
 });
@@ -363,7 +376,7 @@ test('a request sweeps the roster, stores rows, assembles a gzip body the page d
   const e = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'service-key' }, fetch });
   const pre = await e.handler(new Request('https://f/', { method: 'OPTIONS' }));
   assert.equal(pre.status, 200);
-  const res = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const res = await e.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('x-options-target'), T);
   assert.equal(res.headers.get('x-options-total'), '5');   // AAA, BBB, NOPE, QQQ, SPY
@@ -396,7 +409,7 @@ test('a request sweeps the roster, stores rows, assembles a gzip body the page d
   assert.deepEqual(J_(opt.idx['^VIX9D']), [{ d: '2026-12-08', v: 14.5 }]);
   // a second request serves the stored body without a single Yahoo call
   const n0 = calls.length;
-  const again = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const again = await e.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   assert.equal(again.headers.get('x-options-asof'), T);
   assert.ok(!calls.slice(n0).some((c) => c.includes('yahoo')));
 });
@@ -451,12 +464,12 @@ function bigStore(n, onRows = () => null, chainFor = null) {
 test('a step writes only the stocks whose rings it read: 80 stocks keep every past session over two requests (Codex P2, PR #391)', async () => {
   const st = bigStore(80);
   const e = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st.fetch });
-  const r1 = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const r1 = await e.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   assert.equal(r1.status, 200);
   assert.equal(r1.headers.get('x-options-total'), '82');          // 80 + SPY + QQQ
   assert.equal(r1.headers.get('x-options-done'), '72');           // LANES × 12: the batch whose rings were read, no more
   assert.equal((await r1.json()).ready, false);
-  const r2 = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const r2 = await e.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   assert.equal(r2.headers.get('x-options-done'), '82');
   assert.equal(r2.headers.get('x-options-asof'), T);
   for (const s of st.syms) {
@@ -473,13 +486,13 @@ test('a failed read of the previous rows fails the step and writes nothing (Code
   let fails = 1;
   const st = bigStore(3, (keys) => (keys.some((k) => k.startsWith('options:y:')) && fails-- > 0 ? new Response('down', { status: 500 }) : null));
   const e = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st.fetch });
-  const r1 = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const r1 = await e.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   assert.equal(r1.status, 503);
   assert.equal(r1.headers.get('x-options-failed'), '1');
   assert.deepEqual(st.posts, []);                                   // no row was rewritten from an empty ring
   for (const s of st.syms) assert.deepEqual(st.store.get('options:y:' + s).payload.hist, [['2026-12-05', 1.1, 0.3, 500]]);
   // the next request, the store answering, sweeps and keeps the rings
-  const r2 = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const r2 = await e.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   assert.equal(r2.status, 200);
   for (const s of st.syms) assert.deepEqual(st.store.get('options:y:' + s).payload.hist.map((h) => h[0]), ['2026-12-05', T]);
 });
@@ -487,7 +500,7 @@ test('a failed read of the previous rows fails the step and writes nothing (Code
 test('a store that cannot be read answers 503 with the failed flag and no invented body', async () => {
   const e = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' },
     fetch: async () => new Response('down', { status: 500 }) });
-  const res = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const res = await e.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   assert.equal(res.status, 503);
   assert.equal(res.headers.get('x-options-failed'), '1');
   assert.equal((await res.json()).ok, false);
@@ -578,7 +591,7 @@ test('a sweep asks Yahoo once more a stock for the plan expiry, and not at all w
   });
   const e0 = edge();
   const e = edge({ now: Date.parse('2026-12-09T02:00:00Z'), env: { SUPABASE_URL: 'https://x.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'k' }, fetch: st.fetch });
-  const r = await e.handler(new Request('https://f/', { method: 'POST', body: '{}' }));
+  const r = await e.handler(new Request('https://f/', { method: 'POST', body: '{"pin":"right"}' }));
   assert.equal(r.status, 200);
   assert.deepEqual(asked.filter((a) => a.startsWith('S000')), ['S000 first', 'S000 ' + day(14), 'S000 ' + day(31), 'S000 ' + day(87)]);
   assert.deepEqual(asked.filter((a) => a.startsWith('S001')), ['S001 first']);

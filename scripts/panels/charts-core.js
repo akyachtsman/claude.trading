@@ -290,6 +290,7 @@ async function wbLoadSymbol(sym, noStore) {
     return false;
   }
   wbState.data.symbols[sym] = out.series;
+  wbDailyAt.set(sym, Date.now());
   wbRealSyms.add(sym);          /* real quote-proxy data → eligible for fundamentals */
   /* OUTSIDE the try above: a render fault used to land in its catch, where
      wbPick's own generation bump made it read as "superseded" — swallowed with
@@ -350,6 +351,8 @@ let wbState = null;   /* { data, lamp, sym, days, wdays, off, woff, layout, cfg 
 let wbDrag = null, wbPanRaf = 0;
 const wbIntradayPending = new Set();   /* Daily intraday fetches in flight */
 const INTRADAY_TTL_MS = 60_000;        /* max age of a cached 5-min snapshot before the forming-candle graft refetches it */
+const WB_DAILY_TTL_MS = 300_000;       /* max age of a hand-loaded symbol's daily bars: desk-charts' own poll cadence */
+const wbDailyAt = new Map();           /* symbol → when its daily bars were last asked of quote-proxy */
 /* symbol → { at, info } — info is null for a known miss. The TIMESTAMP is
    load-bearing (owner report 2026-07-31): this used to be a bare symbol→info
    map keyed only on presence, so the first fetch of a symbol was the LAST one

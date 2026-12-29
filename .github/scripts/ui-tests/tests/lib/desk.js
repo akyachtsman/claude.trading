@@ -74,21 +74,24 @@ const test = base.extend({
       return refuse(route, { ok: false, error: 'PIN not recognized.' }, 401);
     });
     /* desk-watchlist asks for the PIN too since desk_029 (2026-11-16); like desk-ask it refuses a null or '' PIN without
-       asking the database, so only a non-empty fake one would count. */
-    await context.route(`${LIVE_BACKEND}/functions/v1/desk-watchlist`, (route) => {
-      const req = route.request();
-      if (req.method() !== 'POST' || !spendsAMiss(req, true)) return route.fallback();
-      return refuse(route, { ok: false, error: 'PIN not recognized.' }, 401);
-    });
+       asking the database, so only a non-empty fake one would count. So do desk-layers and desk-options since 2026-12-29.
+       Answered as a feed that is down, not with a 401: a real refusal makes the page forget its PIN and lock. */
+    for (const fn of ['desk-watchlist', 'desk-layers', 'desk-options']) {
+      await context.route(`${LIVE_BACKEND}/functions/v1/${fn}`, (route) => {
+        const req = route.request();
+        if (req.method() !== 'POST' || !spendsAMiss(req, true)) return route.fallback();
+        return refuse(route, { ok: false, error: 'stubbed: a fake PIN' }, 503);
+      });
+    }
     /* And PROVE it: a scenario's own page route outranks this one, so a stub that calls route.continue() would send its
        fake PIN straight out. Any fake-PIN request answered by a real server (a response WITH a server address; a
        fulfilled route has none) fails the scenario at teardown, naming the call. */
     const leaks = [];
     const isLive = (u) => u.startsWith(`${LIVE_BACKEND}/rest/v1/rpc/desk_`) || u.startsWith(`${LIVE_BACKEND}/functions/v1/desk-ask`)
-      || u.startsWith(`${LIVE_BACKEND}/functions/v1/desk-watchlist`);
+      || ['desk-watchlist', 'desk-layers', 'desk-options'].some((fn) => u.startsWith(`${LIVE_BACKEND}/functions/v1/${fn}`));
     const onResponse = async (res) => {
       const req = res.request();
-      if (req.method() !== 'POST' || !isLive(req.url()) || !spendsAMiss(req, /\/functions\/v1\/desk-(ask|watchlist)/.test(req.url()))) return;
+      if (req.method() !== 'POST' || !isLive(req.url()) || !spendsAMiss(req, /\/functions\/v1\/desk-(ask|watchlist|layers|options)/.test(req.url()))) return;
       if (await res.serverAddr().catch(() => null)) leaks.push(new URL(req.url()).pathname);
     };
     context.on('response', onResponse);

@@ -53,6 +53,7 @@ async function loadPrivate(pin) {
   DESK.privateAsOf = mapped.asOf;
   DESK.privateSyncedAt = mapped.syncedAt;
   renderPrivate();
+  newsHeldChanged();   /* the News panel looks up what the desk holds, and only now is that known */
 }
 
 async function boot() {
@@ -82,7 +83,8 @@ async function boot() {
   let pin = null;
   try { pin = sessionStorage.getItem('desk_pin'); } catch { /* storage blocked — locked below */ }
   if (pin && deskUnlockLeft() <= 0) { deskPinForget(); pin = null; }
-  if (!pin) { deskShowLockScreen(''); return; }
+  const why = deskLockWhy();
+  if (!pin) { deskShowLockScreen(why); return; }
   const login = await deskLogin(pin).catch(() => null);
   if (!login) { deskShowLockScreen('Could not reach the data service to check the PIN — press Locked to try again.'); return; }
   if (login.locked) { deskShowLockScreen(login.error); return; }

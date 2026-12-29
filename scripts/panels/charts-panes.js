@@ -188,6 +188,23 @@ function maybeFetchIntraday(sym) {
     .finally(() => wbIntradayPending.delete(sym));
 }
 
+/* A symbol the desk-charts feed does not carry (the Load box, a slot, a clicked position) has its daily bars from
+   quote-proxy, and nothing refreshed them: they already hold today's unfinished day, so graftTodayBar leaves that candle
+   alone and it stayed as it was when the symbol was loaded, for the life of the tab. So ask again while it is on
+   screen, at the feed's own pace. A failed try waits as long as a good one; the bars on screen stay meanwhile. */
+function maybeRefreshDaily(sym) {
+  if (!wbSymLive(sym) || wbFeedRoster.has(sym) || Date.now() - (wbDailyAt.get(sym) || 0) < WB_DAILY_TTL_MS) return;
+  wbDailyAt.set(sym, Date.now());
+  deskQuote(sym, 'daily')
+    .then(out => (out.ok && out.series && out.series.c.length >= 30 ? out.series : null), () => null)
+    .then(series => {
+      /* taken off the desk (Lock) or taken over by the feed while this was out: leave it */
+      if (!series || !wbSymLive(sym) || wbFeedRoster.has(sym) || !wbState.data.symbols[sym]) return;
+      wbState.data.symbols[sym] = series;
+      renderCharts(wbState.data, wbState.lamp);
+    });
+}
+
 /* renderCharts draws the workbench in this order: the header, the rail and the info strip (wbChartsBegin), the
    empty canvas and its measures (wbChartCanvas), what each visible pane is to show (wbChartPanes), then the panes
    and the stamp (wbChartsFinish, which hands each pane to wbDrawPane). */
@@ -317,7 +334,7 @@ function wbChartPanes(data) {
   /* the daily panes need today's intraday bars too (not just Daily), so pull
      intraday for every visible pane's symbol — the graft above then lands on
      the next render once each fetch resolves */
-  for (const p of ['short', 'long', 'daily']) if (show(p)) maybeFetchIntraday(effSym(wbState.cfg[p]));
+  for (const p of ['short', 'long', 'daily']) if (show(p)) { const s = effSym(wbState.cfg[p]); maybeFetchIntraday(s); maybeRefreshDaily(s); }
   const panes = [];
   /* DISPLAY ORDER, left to right: Long, Short, Daily (owner request 2026-08-25 for the order;
      owner 2026-12-29 for the names: "Instead of pro 1, 2, 3, let's change that to long, short,

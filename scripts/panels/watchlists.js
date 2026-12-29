@@ -1034,10 +1034,12 @@ function wlMissingNote(data) {
   const missEl = document.getElementById('wlMissing');
   if (missEl) {
     const miss = (data && data.missing) || [];
-    missEl.textContent = miss.length
+    /* the owner's lists could not be read, so the feed fell back to the ones committed with the site */
+    const builtIn = !!data && data.source === 'config' ? 'Your saved lists could not be read: these are the built-in ones. ' : '';
+    missEl.textContent = builtIn + (miss.length
       ? (miss.length === 1 ? 'No quote found for ' : 'No quotes found for ') + miss.join(', ') + ' — check the spelling in Edit.'
-      : '';
-    missEl.hidden = !miss.length;
+      : '');
+    missEl.hidden = !miss.length && !builtIn;
   }
 }
 

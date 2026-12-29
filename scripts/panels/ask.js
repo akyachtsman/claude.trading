@@ -87,7 +87,7 @@ function buildAskContext() {
       ? wlState.payload.lists.map(l => ({
         title: l.title,
         symbols: (l.rows || []).map(r => ({ sym: r.sym, last: r.last, dayChgPct: r.pct })),
-        ...(Array.isArray(l.missing) && l.missing.length ? { unresolved: l.missing } : {}),
+        ...askUnresolved(l, wlState.payload.missing),
       }))
       : null,
     watchlistRange: wlState.range || null,
@@ -95,6 +95,13 @@ function buildAskContext() {
     /* the Pro panes as rendered — same numbers the owner is looking at */
     charts: wbReadings,
   };
+}
+
+/* A list's own tickers the feed could not price: its saved symbols that are in the feed's one `missing` list. */
+function askUnresolved(list, missing) {
+  const gone = new Set(Array.isArray(missing) ? missing : []);
+  const mine = (Array.isArray(list.symbols) ? list.symbols : []).filter(s => gone.has(s));
+  return mine.length ? { unresolved: mine } : {};
 }
 
 /* Sector aggregates + the sharpest movers from whichever cut is on screen —

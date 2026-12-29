@@ -194,7 +194,8 @@ function heatLampAndStamp(hm, lamp) {
      disagree about the same closing prices. */
   applyLampStamp(
     document.getElementById('heatStamp'),
-    hm ? liveLampFor(hm.generatedAt, hm.asOf, true) : null,
+    /* a cut that trades around the clock (crypto, futures, world) is lamped by the age of its quotes alone */
+    hm ? liveLampFor(hm.generatedAt, hm.asOf, !hm.aroundClock) : null,
   );
 }
 
@@ -597,8 +598,8 @@ function applyMapView() {
   } else if (mapView.key === 'crypto' || mapView.key === 'futures' || mapView.key === 'world') {
     const cut = heatExtra && heatExtra.cuts && heatExtra.cuts[mapView.key];
     /* the stamp carries the fetch time (local zone) — this cut is delayed-live, not EOD */
-    out = cut ? { asOf: fmtStampDateTime(heatExtra.generatedAt), sectors: cut.sectors } : null;
-    lamp = cut ? { cls: 'lamp--live', text: 'LIVE' } : lamp;
+    out = cut ? { asOf: heatExtra.asOf, generatedAt: heatExtra.generatedAt, aroundClock: true, sectors: cut.sectors } : null;
+    lamp = cut ? liveLampFor(heatExtra.generatedAt, heatExtra.asOf) : lamp;
     note = cut ? 'Hand-weighted tiles (config/map-filters.json) · delayed quotes · day % change'
       : heatExtraErr ? 'Delayed quotes unavailable right now — click again in a minute'
       : 'Loading delayed quotes…';
@@ -607,6 +608,8 @@ function applyMapView() {
      the ETF cut included: desk-heatmap's etf universe carries them, and multiOk
      above already unlocks 1W/1M/YTD for it (a guard here left the map coloured by
      day-% under a "1-Month Performance" label) */
+  /* the feed says when most day-%s could not be refreshed from the quote source and are the screener's, which can lag */
+  if (out && /may lag/.test(String(out.source || ''))) note += ' · some day % may lag';
   out = recolorForPeriod(out, mapView.period);
   if (out) out.scaleCap = HEAT_CAP_FOR(mapView.key); /* small caps get the wider ±5% ramp */
   document.getElementById('heatTitle').textContent = 'Heatmap — ' + label;
@@ -770,6 +773,8 @@ async function loadHeatmap(force) {
     }
   }
   if (DESK.mode !== 'demo') {
+    /* the cuts with a feed of their own used to refresh on a click alone: the one on screen now follows the poll too */
+    if (heatBase) { if (['crypto', 'futures', 'world'].includes(mapView.key)) refreshExtraMaps(); else if (mapView.key === 'r2k') refreshR2kMap(); else if (mapView.key === 'etf') refreshEtfMap(); }
     try {
       const hm = await deskFeed('desk-heatmap', force ? { force: true } : undefined);
       clearTimeout(heatRetry.timer); heatRetry.wait = 0;

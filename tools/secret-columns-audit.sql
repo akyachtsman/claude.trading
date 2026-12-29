@@ -42,6 +42,10 @@ union all
 select 'no public function returns a desk_users row or its hash',
        not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                     where n.nspname = 'public'
+                      -- desk_027's two helpers (they write and compare a hash) are closed to every API role, so only a
+                      -- function an API role can call is read here
+                      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')
+                           or has_function_privilege('service_role', p.oid, 'execute'))
                       and (p.prosrc ~* 'to_jsonb\(u\)|u\.\*|row_to_json\(u'
                            or (select count(*) from regexp_matches(p.prosrc, 'salt', 'g'))
                               <> (select count(*) from regexp_matches(p.prosrc, 'u\.salt \|\| pin', 'g'))

@@ -618,3 +618,30 @@ test('simLimitAccount: a stock held in two accounts is counted once (Codex P2, P
   assert.deepEqual(a.lines[1], { k: 'stocks', state: 'holds', text: '2 single stocks, limit 3' });
   assert.equal(a.invested, 2.25, 'the ceiling still counts every row');
 });
+
+// ── findings of the 2026-12-29 review ──
+test('Today is the session the price belongs to: a trade opened in it counts from its entry over a weekend and before the bell', () => {
+  const d = load();
+  const day = (iso) => d.simPriceDay(new Date(iso));
+  assert.equal(day('2026-12-11T18:00:00Z'), '2026-12-11', 'Friday, open');
+  assert.equal(day('2026-12-12T18:00:00Z'), '2026-12-11', 'Saturday');
+  assert.equal(day('2026-12-14T14:29:00Z'), '2026-12-11', 'Monday 9:29 ET');
+  assert.equal(day('2026-12-14T14:30:00Z'), '2026-12-14', 'Monday 9:30 ET');
+  assert.equal(day('2026-12-15T02:00:00Z'), '2026-12-14', 'Monday evening');
+  assert.equal(day('2026-12-28T10:00:00Z'), '2026-12-24', 'over a holiday');
+  const q = { price: 106, prev: 100, series: null }, tr = { side: 'buy', qty: 100, mult: 1, entry: 105, openedDay: '2026-12-11' };
+  assert.equal(d.simTradeNumbers(tr, q, '2026-12-12', '2026-12-11').periods.day.pnl, 100, 'bought Friday at 105, last 106: not the move from Thursday');
+  assert.equal(d.simTradeNumbers({ ...tr, openedDay: '2026-12-10' }, q, '2026-12-12', '2026-12-11').periods.day.pnl, 600, 'an older trade shows the last session');
+  assert.equal(d.simTradeNumbers(tr, { ...q, price: 107, prev: 106 }, '2026-12-14', '2026-12-14').periods.day.pnl, 100, 'the next session counts from its previous close');
+  const shut = { ...tr, closedDay: '2026-12-10', exit: 106, openedDay: '2026-12-09' };
+  assert.equal(d.simTradeNumbers(shut, q, '2026-12-12', '2026-12-11').periods.day, null, 'closed before that session: no part in it');
+});
+test('a share class is one symbol however it is written, and an option keeps its own', () => {
+  const d = load();
+  assert.deepEqual(['BRK B', 'brk b', ' BF  B ', 'BRK.B', 'BRK-B'].map((x) => d.simParseSym(x).sym), ['BRK.B', 'BRK.B', 'BF.B', 'BRK.B', 'BRK-B']);
+  assert.equal(d.simParseSym('SPY   261218C00600000').sym, 'SPY261218C00600000');
+  assert.equal(d.simParseSym('AAPL').sym, 'AAPL');
+  assert.equal(d.deskClassShare(null), null);
+  const acct = { accounts: [{ account_key: 1, nav: 1, day_pnl: 0, total_unrl: 0, cash: 0, as_of: '2026-12-11', positions: [{ sym: 'ZZZ B', qty: 1, mkt: 1 }, { sym: 'SPY   261218C00600000', qty: 1, mkt: 1 }] }], equity: [] };
+  assert.deepEqual(Array.from(d.mapDashboardPayload(acct).accounts[0].positions, (p) => p.sym), ['ZZZ.B', 'SPY   261218C00600000']);
+});
