@@ -67,13 +67,18 @@ export class Budget {
   }
 }
 
-/* Across runs. Every run's cap is in its title, which cannot be edited afterwards, and counts IN FULL whatever the run spent, failed or
-   was cancelled: nothing has to be remembered, and a lost record can only stop the check early. A title that cannot be read counts as
+/* A finished run whose own sealed report shows it stayed under a lower figure counts at that figure (an upper bound, not its cost) instead of
+   its cap. By run id, only with the user's yes, and never above the cap. A run with no readable report stays at its full cap. */
+export const COUNTED_AT = { 52484058199: 14 };
+
+/* Across runs. Every run's cap is in its title, which cannot be edited afterwards, and counts IN FULL (but for COUNTED_AT) whatever the run
+   spent, failed or was cancelled: nothing has to be remembered, and a lost record can only stop the check early. A title that cannot be read counts as
    the whole limit. `runs`: every run of the workflow, this one included. */
 export const runTitle = (plan, cap) => `AI answer check: ${plan}, cap ${cap}`;
 export function capsUsed(runs) {
   return runs.reduce((sum, r) => {
     const m = /^AI answer check: (?:check|small|full|fixes), cap (\d{1,2})$/.exec(String(r?.display_title ?? ''));
-    return sum + (m ? Number(m[1]) : TOTAL_LIMIT_USD);
+    if (!m) return sum + TOTAL_LIMIT_USD;
+    return sum + Math.min(Number(m[1]), Object.hasOwn(COUNTED_AT, r.id) ? COUNTED_AT[r.id] : Infinity);
   }, 0);
 }

@@ -81,7 +81,8 @@
 
 - Chart names (owner, 2026-12-29: Long, Short and Daily stochastic for Pro 1, 2, 3): `PANE_ORDER_NOTE` gives the assistant the three names, maps the old numbers and the stored prompt's "daily stochastic" (its 14-3-3) to them, and has it write "Long stochastic" / "Short stochastic" in full, so neither reads as a trade. `desk-cron-ask` hands over `shortStochK` / `longStochK` with the same names. Same state for both functions: in the repo, not deployed.
 - Same system, tools, thinking and effort on the check as on the answer call: the prefix is then read from the prompt cache. It counts only on `end_turn` with a list; anything else leaves the answer unverified.
-- Guard: `tools/ask-gate-check.mjs` (5 checks, 10 mutants). What the models then write is checked by the `fixes` plan of the AI answer check (`.main/TESTING.md`).
+- A reply cut off at a length limit (`max_tokens`, thinking included, or the context window) is refused with a plain error and never stored, whichever call it was: the first, the forced search or the rewrite (owner, 2026-12-29: "fix all", code review item C8). It used to be shown and saved as a finished answer.
+- Guard: `tools/ask-gate-check.mjs` (6 checks, 12 mutants). What the models then write is checked by the `fixes` plan of the AI answer check (`.main/TESTING.md`).
 
 ## The words of a reply — owner, 2026-10-14
 
