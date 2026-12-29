@@ -87,7 +87,11 @@ function ggFan(S, v, kind, label, ends = GG_ENDS, o = {}) {
   const [ax, ay] = pt(R, -GG_SIDE), [bx, by] = pt(R, GG_SIDE), [dx, dy] = pt(R * 0.3, -GG_SIDE), [ex, ey] = pt(R * 0.3, GG_SIDE);
   const H = dy + pad + (big ? 3 : 2);
   const shape = 'M' + ggF(dx) + ' ' + ggF(dy) + ' L' + ggF(ax) + ' ' + ggF(ay) + ' A' + ggF(R) + ' ' + ggF(R) + ' 0 0 1 ' + ggF(bx) + ' ' + ggF(by) + ' L' + ggF(ex) + ' ' + ggF(ey) + ' Z';
-  const svg = svgEl('svg', { viewBox: '0 0 ' + S + ' ' + ggF(H), width: S, height: ggF(H), role: 'img', 'aria-label': label, class: 'gg-fan' + (big ? ' gg-fan--big' : '') });
+  /* a large dial's words, written round the top outside the rim (`o.words`, [needle, word] pairs: one for each side),
+     each centred over the needle position it names; the side the needle leans to is lit */
+  const say = big && Array.isArray(o.words) && o.words.length ? o.words : null, sayR = R + 11;
+  const top = say ? Math.ceil(sayR + GG_SAY_PX - cy) + 3 : 0;
+  const svg = svgEl('svg', { viewBox: '0 ' + (-top) + ' ' + S + ' ' + ggF(H + top), width: S, height: ggF(H + top), role: 'img', 'aria-label': label, class: 'gg-fan' + (big ? ' gg-fan--big' : '') });
   const add = (tag, attrs, text) => { const n = svgEl(tag, attrs); if (text !== undefined) n.textContent = text; svg.appendChild(n); return n; };
   const rim = big ? 7 : 4.5;
   add('path', { d: shape, class: 'gg-face', 'stroke-width': rim });
@@ -130,7 +134,14 @@ function ggFan(S, v, kind, label, ends = GG_ENDS, o = {}) {
      near 0, and a needle that hid the 0 would hide the one number the reader looks for */
   /* a gauge's own values: the ends and every second step on an inner row, the others on an outer one, so that two
      neighbours never share a line however wide they print */
-  if (marks) marks.forEach((m, i) => text(rt - lM - (i % 2 ? 14 : 50), deg(m[0]) * (Math.abs(m[0]) === 100 ? 0.93 : 1), String(m[1]), 'gg-t--over gg-t--mark ' + (m[0] === 0 ? 'gg-t--zero' : 'gg-t--num'), 13));
+  if (marks) marks.forEach((m, i) => {
+    const end = Math.abs(m[0]) === 100, r = rt - lM - (i % 2 ? 14 : 50), at = deg(m[0]) * (end ? 0.93 : 1), str = String(m[1]);
+    text(r, at, str, 'gg-t--over gg-t--mark ' + (m[0] === 0 ? 'gg-t--zero' : 'gg-t--num'), 13);
+    /* "max" beside the dial's highest number and "min" beside its lowest, on the number's outer side (`o.max`,
+       `o.min`: those numbers' needle positions) */
+    if (end && (m[0] === o.max || m[0] === o.min)) { const [tx, ty] = pt(r, at), side = m[0] < 0 ? -1 : 1;
+      add('text', { x: ggF(tx + side * (str.length * 13 * 0.6 / 2 + 5 + 13)), y: ggF(ty), class: 'gg-t gg-t--over gg-max gg-max--' + (side < 0 ? 'short' : 'buy'), 'font-size': 10 }, m[0] === o.max ? 'MAX' : 'MIN'); }
+  });
   else if (big) {
     for (const x of [-80, -60, -40, -20, 0, 20, 40, 60, 80]) text(rt - lM - 15, deg(x), String(Math.abs(x)), 'gg-t--over ' + (x === 0 ? 'gg-t--zero' : 'gg-t--num'), x === 0 ? 19 : 15);
     add('text', { x: ggF(cx), y: ggF(cy - R * 0.46), class: 'gg-t gg-t--over gg-t--face', 'font-size': 13 }, o.face || 'S&P 500');
@@ -143,8 +154,22 @@ function ggFan(S, v, kind, label, ends = GG_ENDS, o = {}) {
     add('text', { x: ggF(cx), y: ggF(y0 + h / 2 + (big ? 1 : 0.5)), class: 'gg-t gg-val', 'font-size': fs }, read);
   }
   add('path', { d: 'M' + ggF(dx) + ' ' + ggF(dy) + ' L' + ggF(ex) + ' ' + ggF(ey), class: 'gg-rim', 'stroke-width': rim });
+  if (say) {
+    const defs = add('defs', {}), Z = LAYERS_GAUGES.zones;
+    say.forEach((w, i) => {
+      const str = String(w[1]).toUpperCase(), half = (str.length * GG_SAY_PX * 0.85 / 2 + 14) / sayR / Math.PI * 180, a = deg(w[0]);
+      const [x1, y1] = pt(sayR, a - half), [x2, y2] = pt(sayR, a + half), pid = id + 'Say' + i;
+      const tone = w[0] < 0 ? 'short' : 'buy', on = v != null && (w[0] < 0 ? v < Z[3] : v > Z[4]);
+      defs.appendChild(svgEl('path', { id: pid, d: 'M' + ggF(x1) + ' ' + ggF(y1) + ' A' + ggF(sayR) + ' ' + ggF(sayR) + ' 0 0 1 ' + ggF(x2) + ' ' + ggF(y2) }));
+      const t = add('text', { class: 'gg-say gg-say--' + tone + (on ? ' is-on' : ''), 'font-size': GG_SAY_PX, 'data-at': w[0] });
+      const tp = svgEl('textPath', { href: '#' + pid, startOffset: '50%' });
+      tp.textContent = str;
+      t.appendChild(tp);
+    });
+  }
   return svg;
 }
+const GG_SAY_PX = 13;   /* the size of a large dial's two words, in the dial's own units */
 
 /* A gauge's scale in a sentence, for its tooltip and its accessible name: where the needle stands at S, 0 and B. */
 function ggScaleWords(d) {
@@ -459,7 +484,11 @@ function ggDetailFig(k, d) {
   const at = dl.v == null ? 'no needle' : dl.v === 0 ? 'needle at 0' : 'needle at ' + ggSign(dl.v) + ' of 100';
   fig.dataset.k = k;
   fig.dataset.needle = dl.v == null ? '' : String(dl.v);
-  fig.appendChild(ggFan(GG_BIG, dl.v, dl.kind, d.name + ', drawn large: ' + dl.text + ', ' + at + ', ' + dl.word, ends, { read: dl.text, marks: dl.marks, face: dl.face, id: 'ggClipDetail' }));
+  const say = dl.say || { words: [], max: null, min: null, note: null };
+  const dial = el('div', 'gg-dfig-dial');
+  dial.appendChild(ggFan(GG_BIG, dl.v, dl.kind, d.name + ', drawn large: ' + dl.text + ', ' + at + ', ' + dl.word + (say.words.length ? '. On the dial: ' + say.words.map(w => w[1] + (w[0] < 0 ? ' on the left' : ' on the right')).join(', ') : ''), ends, { read: dl.text, marks: dl.marks, face: dl.face, id: 'ggClipDetail', words: say.words, max: say.max, min: say.min }));
+  if (say.note) dial.appendChild(el('p', 'gg-dfig-note', say.note));
+  fig.appendChild(dial);
   if (dl.marks && dl.face) side.appendChild(el('span', 'gg-dfig-unit', dl.face));
   side.append(el('span', 'gg-chip gg-chip--' + tone, dl.word), el('span', 'gg-dfig-at', at));
   if (dl.why) side.appendChild(el('p', 'gg-dfig-why', dl.why));

@@ -372,7 +372,12 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   await expect(back).toBeHidden();
   /* 8b. Every list opens on the gauge itself, drawn large (the owner, 2026-12-27: "When I click, can you also show me the
      gauge in more detail?"): the same needle, the gauge's own values at every step of its scale, its reading in the
-     window, and beside it where it stands, its phrase and its one label. No two texts on the face touch. */
+     window, and beside it where it stands, its phrase and its one label. No two texts on the face touch.
+     Rules v40 (the owner, 2026-12-28: "Put some more info on the gauge itself. Tell me what these numbers mean." and
+     "You could just use one word, say greed on one side, and then say fear on the other side. And then the highest
+     number, just say max next to that number."): one word stands round the top of each side, the side the needle
+     leans to lit; "max" stands beside the dial's highest number and "min" beside its lowest ("So therefore you have to
+     put a min."); and one sentence under the dial says what the numbers are. */
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggSetInput(buildDemoLayersInput(new Date()), 50); });
   const figWant = await page.evaluate(() => { const input = buildDemoLayersInput(new Date()), br = 50;
     return ['big', ...LAYERS_GAUGES.list.map(g => g.k), 'events', 'news'].map(k => { const d = k === 'news' ? layersNewsDetail(ggWatchModel()) : layersGaugeDetail(k, input, br); return [k, d.dial]; }); });
@@ -382,19 +387,35 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     await expect(back).toBeVisible();
     const fig = await page.evaluate(() => { const f = document.querySelector('#ggDetailBody > .gg-dfig'), svg = f && f.querySelector('svg.gg-fan'); if (!svg) return null;
       const box = e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }, hit = (a, b) => a[0] < b[2] - 0.5 && b[0] < a[2] - 0.5 && a[1] < b[3] - 0.5 && b[1] < a[3] - 0.5;
-      const marks = [...svg.querySelectorAll('.gg-t--mark')], win = svg.querySelector('.gg-win'), ends = [...svg.querySelectorAll('.gg-t--s, .gg-t--b')], needle = svg.querySelector('.gg-needle');
+      const marks = [...svg.querySelectorAll('.gg-t--mark')], win = svg.querySelector('.gg-win'), ends = [...svg.querySelectorAll('.gg-t--s, .gg-t--b, .gg-max')], needle = svg.querySelector('.gg-needle'), face = box(svg.querySelector('.gg-face'));
       const on = [...marks, ...ends, ...(win ? [win] : [])].map(e => [e.textContent || 'window', box(e)]), touch = [];
       for (let i = 0; i < on.length; i++) for (let j = i + 1; j < on.length; j++) if (hit(on[i][1], on[j][1])) touch.push(on[i][0] + ' / ' + on[j][0]);
       const s = box(svg), p = box(document.getElementById('ggDetailPanel')), ids = [...document.querySelectorAll('[id]')].map(e => e.id);
       return { first: f === document.getElementById('ggDetailBody').firstElementChild, k: f.dataset.k, needle: f.dataset.needle, marks: marks.map(m => m.textContent), read: svg.querySelector('text.gg-val').textContent, touch,
         turn: needle ? needle.getAttribute('transform') : null, ticks: svg.querySelectorAll('.gg-tick').length, role: svg.getAttribute('role'), label: svg.getAttribute('aria-label'),
         word: f.querySelector('.gg-dfig-side .gg-chip').textContent, why: (f.querySelector('.gg-dfig-why') || {}).textContent || null, counts: (f.querySelector('.gg-dfig-side .gg-w') || {}).textContent || null, tone: (f.querySelector('.gg-dfig-side .gg-w') || {}).className || null, countsWhy: (f.querySelector('.gg-dfig-counts') || {}).textContent || null,
+        say: [...svg.querySelectorAll('text.gg-say')].map(t => { const b = box(t); return { text: t.textContent, at: Number(t.dataset.at), on: t.classList.contains('is-on'), tone: (t.getAttribute('class').match(/gg-say--(\w+)/) || [])[1], len: t.getComputedTextLength(), in: b[0] >= s[0] - 0.5 && b[2] <= s[2] + 0.5 && b[1] >= s[1] - 0.5 && b[2] > b[0], side: (b[0] + b[2]) / 2 < (s[0] + s[2]) / 2 ? 'left' : 'right' }; }),
+        max: [...svg.querySelectorAll('text.gg-max')].map(t => { const b = box(t), m = marks.map(box).sort((x, y) => Math.abs((x[1] + x[3]) / 2 - (b[1] + b[3]) / 2) + Math.abs((x[0] + x[2]) / 2 - (b[0] + b[2]) / 2) - Math.abs((y[1] + y[3]) / 2 - (b[1] + b[3]) / 2) - Math.abs((y[0] + y[2]) / 2 - (b[0] + b[2]) / 2))[0];
+          return { text: t.textContent, tone: (t.getAttribute('class').match(/gg-max--(\w+)/) || [])[1], in: b[0] >= face[0] && b[2] <= face[2] && b[1] >= face[1] && b[3] <= face[3], by: marks.find(e => box(e)[0] === m[0] && box(e)[1] === m[1]).textContent, gap: Math.round(Math.max(m[0] - b[2], b[0] - m[2])), level: Math.abs((m[1] + m[3]) / 2 - (b[1] + b[3]) / 2) < 3 }; }),
+        note: (f.querySelector('.gg-dfig-note') || {}).textContent || null, noteIn: (n => !n || (box(n)[0] >= p[0] && box(n)[2] <= p[2] + 0.5 && n.scrollWidth <= n.clientWidth + 1))(f.querySelector('.gg-dfig-note')),
         width: Math.round(s[2] - s[0]), inside: s[0] >= p[0] && s[2] <= p[2] + 0.5, dup: ids.filter((x, i) => ids.indexOf(x) !== i),
         winIn: !win || (box(win)[0] >= s[0] && box(win)[2] <= s[2] && box(svg.querySelector('text.gg-val'))[0] >= box(win)[0] - 0.5 && box(svg.querySelector('text.gg-val'))[2] <= box(win)[2] + 0.5) }; });
     expect(fig, k + ': the list opens on the gauge').not.toBeNull();
     expect([fig.first, fig.k, fig.needle, fig.read, fig.word, fig.why, fig.counts, fig.tone, fig.countsWhy], k).toEqual([true, k, dl.v == null ? '' : String(dl.v), dl.text, dl.word, dl.why, dl.counts ? dl.counts.text : null, dl.counts ? 'gg-w gg-w--' + dl.counts.tone : null, dl.counts ? dl.counts.why : null]);
     expect(fig.marks, k + ': the scale carries its own values, from S to B').toEqual((dl.marks || []).slice().sort((a, b) => a[0] - b[0]).map(m => m[1]));
     expect(fig.touch, k + ': no two texts on the face touch').toEqual([]);
+    /* one word round the top of each side: the rules' own, in capitals, each over its own half and inside the drawing,
+       in its side's shade; lit only on the side the needle leans to (past the neutral band) */
+    expect(fig.say.map(w => [w.at, w.text, w.side, w.tone]), k + ': its words').toEqual(dl.say.words.map(w => [w[0], w[1].toUpperCase(), w[0] < 0 ? 'left' : 'right', w[0] < 0 ? 'short' : 'buy']));
+    expect(fig.say.filter(w => !w.in || w.len < 20).map(w => w.text), k + ': every word drawn, inside the drawing').toEqual([]);
+    expect(fig.say.filter(w => w.on).map(w => w.at), k + ': the side the needle leans to is lit, and only it').toEqual(dl.say.words.map(w => w[0]).filter(a => dl.v != null && (a < 0 ? dl.v < -20 : dl.v > 20)));
+    /* "max" beside the dial's highest number and "min" beside its lowest (his words), each level with its number,
+       close to it, on the face, in its side's shade; none on a dial without end numbers */
+    const endMarks = (dl.marks || []).filter(m => (dl.say.max != null && m[0] === dl.say.max) || (dl.say.min != null && m[0] === dl.say.min)).sort((a, b) => a[0] - b[0]);
+    expect(endMarks.length, k + ': one highest and one lowest number, or the highest alone, or none').toBe((dl.say.max == null ? 0 : 1) + (dl.say.min == null ? 0 : 1));
+    expect(fig.max.map(m => [m.text, m.by, m.tone, m.in, m.level]), k + ': max beside its highest number, min beside its lowest').toEqual(endMarks.map(m => [m[0] === dl.say.max ? 'MAX' : 'MIN', m[1], m[0] < 0 ? 'short' : 'buy', true, true]));
+    for (const m of fig.max) { expect(m.gap, k + ': max stands next to ' + m.by).toBeGreaterThanOrEqual(2); expect(m.gap, k).toBeLessThanOrEqual(12); }
+    expect([fig.note, fig.noteIn], k + ': one sentence under the dial says what the numbers are').toEqual([dl.say.note, true]);
     expect([fig.inside, fig.winIn, fig.dup, fig.role], k + ': inside the list, the reading inside its window, no id used twice').toEqual([true, true, [], 'img']);
     expect(fig.width, k + ': drawn large').toBeGreaterThanOrEqual(Math.min(400, page.viewportSize().width - 110));
     expect(fig.ticks, 'a tick every 5 points').toBe(41);
@@ -407,6 +428,10 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect([cap.counts.text, figWant.find(f => f[0] === 'news')[1].counts.text, figWant[0][1].counts]).toEqual(['counts 0% now', 'counts 0%', null]);
   expect(vixDial.counts.text, 'the list carries the tile\'s own label').toBe(chip(want.list.find(g => g.k === 'vix')));
   expect(vixDial.marks.map(m => m[1]), 'idle zeros are dropped on the face').toEqual(['10', '12', '14', '16', '18', '20', '25', '30', '40']);
+  expect(figWant.find(f => f[0] === 'fearGreed')[1].say.words.map(w => w[1]), 'Fear & Greed: the owner\'s two words').toEqual(['Greed', 'Fear']);
+  expect((fg => [fg.say.max, fg.marks.find(m => m[0] === fg.say.max)[1], fg.say.min, fg.marks.find(m => m[0] === fg.say.min)[1]])(figWant.find(f => f[0] === 'fearGreed')[1]), 'Fear & Greed: max beside 95 at the greed end, min beside 5 at the fear end').toEqual([-100, '95', 100, '5']);
+  expect((ev => [ev.say.max, ev.say.min])(figWant.find(f => f[0] === 'events')[1]), 'the event alarm: max at 1.20, no min (its lowest number is not an end)').toEqual([-100, null]);
+  expect([figWant[0][1].say.words.map(w => w[1]), figWant[0][1].say.max, figWant.find(f => f[0] === 'events')[1].say.words.map(w => w[1])], 'the big gauge names its two ends and has no end number; the alarm names its one side').toEqual([['Short', 'Buy'], null, ['Alarm']]);
   await expect(page.locator('#gaugesPanel .gg-legend .gg-note')).toContainText('Click a gauge for its readings and sources, line by line.');
 
   // 9. The event alarm (the owner, 2026-12-27: "the fear is actually real ... Can you incorporate that as a major gauge?"):
