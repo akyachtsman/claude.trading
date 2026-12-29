@@ -146,3 +146,4 @@ Full record: `docs/testing/sandboxed-local-runs.md`.
 | S92 | The news line above the gauges scrolls slowly through every event, a short list too |
 | S93 | Today's headlines run after the events on the news line, marked as headlines and never as threats |
 | S94 | The browser tab icon: every icon the page names loads and shows its candles at its own size |
+| S95 | The news line and an open list keep the keyboard's place, and a watch with no list says so on the line |
