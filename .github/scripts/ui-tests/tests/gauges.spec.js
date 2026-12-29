@@ -109,7 +109,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     /* why it leans: the rule's own phrase for the side the needle stands on, above the dial, and in the dial's name */
     expect([t.why, t.unit], g.k + ': its phrase and its symbol').toEqual([g.why, g.unit]);
     expect(t.lean, g.k).toBe(g.needle > 20 ? 'buy' : g.needle < -20 ? 'short' : 'flat');
-    expect(t.order, g.k + ': the name, the reason, the dial with its reading inside it and its label under it, the symbol').toBe('gg-name gg-why gg-dial gg-unit');
+    expect(t.order, g.k + ': the name, the reason, the dial with its reading inside it and its label under it, the symbol').toBe('gg-name gg-why gg-sayrow gg-dial gg-unit');
     expect(t.label).toContain(g.why);
     expect(t.title, g.k + ': the scale is in the tooltip').toMatch(/: S at .+, 0 at .+, B at .+\.$/);
     expect(t.ticks, 'a small dial has a tick every 10 points').toBe(21);
@@ -177,14 +177,51 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     const alert = Math.round(document.getElementById('ggAlert').getBoundingClientRect().height);
     return { page: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1, out, wide, cut, lines: Math.round(Math.max(...why)), vw: window.innerWidth, h: Math.round(p.height) - alert, alert };
   });
+  /* 3b. The dial's words on the small gauges too (page only; the owner, 2026-12-28, of the live panel: "I'm not seeing
+     the words on the gauges like greed and fear. It should show up even on the smaller gauges on the panel."): over
+     every small dial the rules' own two words, in capitals, the short side's over the left half and the buy side's over
+     the right, each in its side's shade and in the full shade only while the needle leans that way; inside the tile,
+     above the dial, never touching each other. A dial with no words (the news watch, the options tile) keeps the row
+     empty, so the dials of a row stand level. */
+  const sayRows = await page.evaluate(() => {
+    const probe = (v) => { const e = document.createElement('i'); e.style.color = 'var(' + v + ')'; document.getElementById('gaugesPanel').appendChild(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+    const ink = { short: [probe('--gg-r1'), probe('--gg-r2')], buy: [probe('--gg-g1'), probe('--gg-g2')] };
+    return [...document.querySelectorAll('#ggRows .gg-tile')].map(t => { const row = t.querySelector('.gg-sayrow'), tb = t.getBoundingClientRect(), dial = t.querySelector('svg').getBoundingClientRect(), mid = (dial.left + dial.right) / 2;
+      const ws = [...row.querySelectorAll('.gg-sayw')].map(w => { const b = w.getBoundingClientRect(), cs = getComputedStyle(w), side = w.classList.contains('gg-sayw--short') ? 'short' : 'buy', on = w.classList.contains('is-on');
+        return { text: w.textContent, at: Number(w.dataset.at), side, on, caps: cs.textTransform, ink: cs.color === ink[side][on ? 1 : 0], lit: [Number(cs.fontWeight), Number(cs.opacity)], px: parseFloat(cs.fontSize), l: b.left, r: b.right, top: b.top, bottom: b.bottom }; });
+      const full = ws.filter(w => w.text);
+      return { k: t.dataset.k, needle: t.dataset.needle === '' ? null : Number(t.dataset.needle), words: full.map(w => [w.at, w.text]), sides: ws.map(w => [w.at, w.side]), on: full.filter(w => w.on).map(w => w.at),
+        ok: full.every(w => w.caps === 'uppercase' && w.ink && w.px >= 9 && w.l >= tb.left - 0.5 && w.r <= tb.right + 0.5 && w.bottom <= dial.top + 1 && (w.at < 0 ? (w.l + w.r) / 2 < mid : (w.l + w.r) / 2 > mid)),
+        apart: full.length < 2 || full[1].l - full[0].r >= 4, rowTop: Math.round(row.getBoundingClientRect().top - tb.top), rowH: Math.round(row.getBoundingClientRect().height),
+        lit: full.every(w => w.on ? w.lit[0] === 600 && w.lit[1] === 1 : w.lit[0] === 500 && w.lit[1] < 0.7 && w.lit[1] > 0.5), hid: row.getAttribute('aria-hidden'), tileTop: Math.round(tb.top), dialTop: Math.round(dial.top - tb.top) }; }); });
+  const sayWant = await page.evaluate(() => Object.fromEntries([...LAYERS_GAUGES.list.map(g => g.k), 'events', 'news'].map(k => [k, JSON.parse(JSON.stringify(layersGaugeSay(k).words))])));
+  expect(sayRows.length, 'every small tile has the row').toBe(12);
+  for (const t of sayRows) {
+    expect(t.words, t.k + ': the rules\' own words over the small dial').toEqual(sayWant[t.k] || []);
+    expect(t.sides, t.k + ': the short side on the left, the buy side on the right').toEqual([[-50, 'short'], [50, 'buy']]);
+    expect([t.ok, t.apart], t.k + ': in capitals, in its side\'s shade, inside the tile, above the dial, over its own half, apart').toEqual([true, true]);
+    expect(t.on, t.k + ': lit only on the side the needle leans to').toEqual(t.words.map(w => w[0]).filter(a => t.needle != null && (a < 0 ? t.needle < -20 : t.needle > 20)));
+    expect(t.rowH, t.k + ': the row holds its height, words or not').toBeGreaterThanOrEqual(11);
+    expect(t.lit, t.k + ': the lit word is heavier (600, a face the page loads) and at full strength, the other lighter (500) and stepped back').toBe(true);
+    expect(t.hid, t.k + ': the row is a legend for the eye; the dial\'s own label gives the reading to a screen reader').toBe('true');
+  }
+  /* the tiles of one line across the panel: their rows of words start level and so do their dials, words or not */
+  const tileLines = {};
+  for (const t of sayRows) (tileLines[t.tileTop] = tileLines[t.tileTop] || []).push(t);
+  for (const ts of Object.values(tileLines)) expect(ts.map(t => [t.k, t.rowTop, t.dialTop]), 'one line of tiles: the rows of words and the dials stand level').toEqual(ts.map(t => [t.k, ts[0].rowTop, ts[0].dialTop]));
+  expect(await page.evaluate(() => document.querySelector('link[href*="IBM+Plex+Sans"]').href.match(/IBM\+Plex\+Sans:wght@([0-9;]+)/)[1].split(';')), 'both weights of the words are faces the page loads').toEqual(expect.arrayContaining(['500', '600']));
+  expect((fg => fg.words)(sayRows.find(t => t.k === 'fearGreed')), 'Fear & Greed on the panel: Greed and Fear').toEqual([[-50, 'Greed'], [50, 'Fear']]);
+  expect([sayRows.find(t => t.k === 'news').words, sayRows.find(t => t.k === 'options').words], 'no words where the rules give none').toEqual([[], []]);
   const fit = await fitOf();
   expect({ page: fit.page, out: fit.out, wide: fit.wide, cut: fit.cut }, 'nothing spills and nothing is cut off').toEqual({ page: true, out: 0, wide: 0, cut: 0 });
   expect(fit.lines, 'a phrase is brief: two lines at most above its dial').toBeLessThanOrEqual(2);
   /* The owner, 2026-12-27: "the gauge panel is way too big. Let's shrink it." It was 852px tall on a desktop, 2,541 on a
      tablet and 2,504 on a phone; these ceilings keep it from growing back. Raised once, on his word (2026-12-27: "you
      can make the gauges a tad bit bigger"): a dial went from 72px to 108px with its reading inside it and its label
-     under it (measured 530, 965 and 1,758; before that 456, 820 and 1,467 under ceilings of 540, 920 and 1,750). */
-  const ceiling = fit.vw > 1180 ? 580 : fit.vw > 640 ? 1030 : 1860;
+     under it (measured 530, 965 and 1,758; before that 456, 820 and 1,467 under ceilings of 540, 920 and 1,750). Raised
+     again for the row of words over every small dial, which he asked for (2026-12-28; 11px a row of tiles: measured
+     569, 1,000 and 1,856 under the old ceilings of 580, 1,030 and 1,860). */
+  const ceiling = fit.vw > 1180 ? 600 : fit.vw > 640 ? 1060 : 1900;
   expect(fit.h, 'the panel stays compact at ' + fit.vw + 'px wide').toBeLessThanOrEqual(ceiling);
   /* and the alert line above it stays a line: three events at most, one row on a desktop (measured 32, 74 and 133) */
   expect(fit.alert, 'the alert line stays brief at ' + fit.vw + 'px wide').toBeLessThanOrEqual(fit.vw > 1180 ? 64 : fit.vw > 640 ? 120 : 190);
@@ -394,7 +431,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
       return { first: f === document.getElementById('ggDetailBody').firstElementChild, k: f.dataset.k, needle: f.dataset.needle, marks: marks.map(m => m.textContent), read: svg.querySelector('text.gg-val').textContent, touch,
         turn: needle ? needle.getAttribute('transform') : null, ticks: svg.querySelectorAll('.gg-tick').length, role: svg.getAttribute('role'), label: svg.getAttribute('aria-label'),
         word: f.querySelector('.gg-dfig-side .gg-chip').textContent, why: (f.querySelector('.gg-dfig-why') || {}).textContent || null, counts: (f.querySelector('.gg-dfig-side .gg-w') || {}).textContent || null, tone: (f.querySelector('.gg-dfig-side .gg-w') || {}).className || null, countsWhy: (f.querySelector('.gg-dfig-counts') || {}).textContent || null,
-        say: [...svg.querySelectorAll('text.gg-say')].map(t => { const b = box(t); return { text: t.textContent, at: Number(t.dataset.at), on: t.classList.contains('is-on'), tone: (t.getAttribute('class').match(/gg-say--(\w+)/) || [])[1], len: t.getComputedTextLength(), in: b[0] >= s[0] - 0.5 && b[2] <= s[2] + 0.5 && b[1] >= s[1] - 0.5 && b[2] > b[0], side: (b[0] + b[2]) / 2 < (s[0] + s[2]) / 2 ? 'left' : 'right' }; }),
+        say: [...svg.querySelectorAll('text.gg-say')].map(t => { const b = box(t); return { text: t.textContent, at: Number(t.dataset.at), on: t.classList.contains('is-on'), weight: Number(getComputedStyle(t).fontWeight), tone: (t.getAttribute('class').match(/gg-say--(\w+)/) || [])[1], len: t.getComputedTextLength(), in: b[0] >= s[0] - 0.5 && b[2] <= s[2] + 0.5 && b[1] >= s[1] - 0.5 && b[2] > b[0], side: (b[0] + b[2]) / 2 < (s[0] + s[2]) / 2 ? 'left' : 'right' }; }),
         max: [...svg.querySelectorAll('text.gg-max')].map(t => { const b = box(t), m = marks.map(box).sort((x, y) => Math.abs((x[1] + x[3]) / 2 - (b[1] + b[3]) / 2) + Math.abs((x[0] + x[2]) / 2 - (b[0] + b[2]) / 2) - Math.abs((y[1] + y[3]) / 2 - (b[1] + b[3]) / 2) - Math.abs((y[0] + y[2]) / 2 - (b[0] + b[2]) / 2))[0];
           return { text: t.textContent, tone: (t.getAttribute('class').match(/gg-max--(\w+)/) || [])[1], in: b[0] >= face[0] && b[2] <= face[2] && b[1] >= face[1] && b[3] <= face[3], by: marks.find(e => box(e)[0] === m[0] && box(e)[1] === m[1]).textContent, gap: Math.round(Math.max(m[0] - b[2], b[0] - m[2])), level: Math.abs((m[1] + m[3]) / 2 - (b[1] + b[3]) / 2) < 3 }; }),
         note: (f.querySelector('.gg-dfig-note') || {}).textContent || null, noteIn: (n => !n || (box(n)[0] >= p[0] && box(n)[2] <= p[2] + 0.5 && n.scrollWidth <= n.clientWidth + 1))(f.querySelector('.gg-dfig-note')),
@@ -408,6 +445,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
        in its side's shade; lit only on the side the needle leans to (past the neutral band) */
     expect(fig.say.map(w => [w.at, w.text, w.side, w.tone]), k + ': its words').toEqual(dl.say.words.map(w => [w[0], w[1].toUpperCase(), w[0] < 0 ? 'left' : 'right', w[0] < 0 ? 'short' : 'buy']));
     expect(fig.say.filter(w => !w.in || w.len < 20).map(w => w.text), k + ': every word drawn, inside the drawing').toEqual([]);
+    expect(fig.say.filter(w => w.weight !== (w.on ? 600 : 500)).map(w => w.text), k + ': the lit word is drawn heavier in a face the page loads (600 over 500)').toEqual([]);
     expect(fig.say.filter(w => w.on).map(w => w.at), k + ': the side the needle leans to is lit, and only it').toEqual(dl.say.words.map(w => w[0]).filter(a => dl.v != null && (a < 0 ? dl.v < -20 : dl.v > 20)));
     /* "max" beside the dial's highest number and "min" beside its lowest (his words), each level with its number,
        close to it, on the face, in its side's shade; none on a dial without end numbers */
@@ -688,7 +726,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
 // "+2 more · see the list": "I'd like this to be turned into a scroll. Scroll slowly so I can read all of the news. You
 // don't have to say plus, whatever, at the right side."). S90 holds that every event is on the line and that it opens
 // the list; this holds how it moves.
-test('S92: the news line scrolls slowly through every event, and only when they do not fit', async ({ page, renderWitness, isMobile }) => {
+test('S92: the news line scrolls slowly through every event, a short list too', async ({ page, renderWitness, isMobile }) => {
   renderWitness();
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
@@ -704,8 +742,8 @@ test('S92: the news line scrolls slowly through every event, and only when they 
     return { scroll: b.dataset.scroll, anim: cs.animationName, state: cs.animationPlayState, secs: parseFloat(cs.animationDuration), x: t.getBoundingClientRect().left - v.getBoundingClientRect().left,
       runW: runs[0].getBoundingClientRect().width, viewW: v.clientWidth, lines: (bs => Math.round((b.querySelector('.gg-alert-btn').getBoundingClientRect().height - parseFloat(bs.paddingTop) - parseFloat(bs.paddingBottom)) / parseFloat(bs.lineHeight)))(getComputedStyle(b.querySelector('.gg-alert-btn'))),
       copies: runs.map(r => [r.getAttribute('aria-hidden'), getComputedStyle(r).display !== 'none', r.querySelectorAll('.gg-alert-it').length]) }; });
-  /* it moves only when the news does not fit on the line. A long reading: one line, moving left at the one slow speed
-     (40 px a second, whatever the list's length), a second copy closing the loop; it holds still under the pointer; a
+  /* it always moves. A long reading: one line, moving left at the one slow speed
+     (40 px a second however many events there are; a pass takes 8 seconds at least), a second copy closing the loop; it holds still under the pointer; a
      redraw of the panel does not send it back to its start; and reduced motion wraps every event instead. */
   await page.mouse.move(0, 0);
   await page.evaluate(() => { const a = ggWatchGood.alerts; ggWatchGood.alerts = [...a, ...a, ...a].map((x, i) => ({ ...x, what: x.what + ' (' + (i + 1) + ')' })); renderGauges(); });
@@ -732,17 +770,23 @@ test('S92: the news line scrolls slowly through every event, and only when they 
   expect([still.anim, still.copies, still.lines > 1], 'reduced motion: every event wraps onto the line, nothing moves').toEqual(['none', [[null, true, 12], ['true', false, 12]], true]);
   expect(await alertBar.evaluate(b => { const v = b.getBoundingClientRect(); return [...b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it')].filter(i => { const r = i.getBoundingClientRect(); return r.left < v.left - 0.5 || r.right > v.right + 0.5; }).length; }), 'no event is cut off when it wraps').toBe(0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  /* a short reading that fits stays still: one event, no second copy */
+  /* a short reading moves too (the owner, 2026-12-28, of three events that fitted and stood still: "I'm not seeing the
+     top news for today scrolling, which you should"): one event crosses the line at the same slow speed and comes round
+     again. A copy of the list is as wide as the line, so the event is never whole on the line twice at once. */
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.alerts = ggWatchGood.alerts.slice(0, 1).map(a => ({ ...a, what: 'Demo: strikes' })); renderGauges(); });
   const short = await lineOf();
-  expect([short.scroll, short.anim, short.copies, short.lines], 'a reading that fits does not move').toEqual(['0', 'none', [[null, true, 1], ['true', false, 1]], 1]);
-  /* at the edge of fitting nothing is lost: a line a few pixels too narrow for the last event scrolls, and one just
-     wide enough holds it whole (the events start a little in from the line's left edge, and that counts) */
-  const edge = await alertBar.evaluate(b => { const v = b.querySelector('.gg-alert-view'), its = [...b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it')];
-    const text = its[its.length - 1].getBoundingClientRect().right - its[0].getBoundingClientRect().left, lead = its[0].getBoundingClientRect().left - v.getBoundingClientRect().left;
-    const at = px => { v.style.flex = 'none'; v.style.width = px + 'px'; ggAlertFit(); return [b.dataset.scroll, its[its.length - 1].getBoundingClientRect().right <= v.getBoundingClientRect().right + 0.5]; };
-    const out = { lead, short: at(Math.ceil(text) + lead - 3), enough: at(Math.ceil(text) + lead + 3) }; v.style.flex = ''; v.style.width = ''; ggAlertFit(); return out; });
-  expect([edge.lead > 0, edge.short, edge.enough], 'a still line never hides the end of an event').toEqual([true, ['1', false], ['0', true]]);
+  expect([short.scroll, short.anim, short.state, short.copies, short.lines], 'a reading that fits moves too').toEqual(['1', 'gg-tick', 'running', [[null, true, 1], ['true', true, 1]], 1]);
+  expect(Math.abs(short.runW - short.viewW), 'a copy of a short list is as wide as the line: ' + short.runW + ' in ' + short.viewW).toBeLessThan(1);
+  expect(Math.abs(short.secs - Math.max(8, short.runW / 40)), 'the same slow speed, and never faster: a pass takes its width at 40 px a second, 8 seconds at least: ' + short.secs.toFixed(2) + ' s for ' + short.runW + 'px (the page writes it to a tenth of a second)').toBeLessThan(0.06);
+  const wholeOf = () => alertBar.evaluate(b => { const v = b.querySelector('.gg-alert-view').getBoundingClientRect(); return [...b.querySelectorAll('.gg-alert-it')].filter(i => { const q = i.getBoundingClientRect(); return q.left >= v.left - 0.5 && q.right <= v.right + 0.5; }).length; });
+  expect(await wholeOf(), 'the one event is whole on the line once').toBe(1);
+  await expect.poll(async () => (await lineOf()).x, { timeout: 8000, message: 'the short list moves left' }).toBeLessThan(short.x - 20);
+  expect(await wholeOf(), 'and never twice at once').toBeLessThanOrEqual(1);
+  expect(await spillOf(), 'a short ticker spills nowhere either').toEqual([true, true]);
+  /* a narrower line keeps the copy as wide as itself */
+  const narrow = await alertBar.evaluate(b => { const v = b.querySelector('.gg-alert-view'), run = b.querySelector('.gg-alert-run'); v.style.flex = 'none'; v.style.width = '260px'; ggAlertFit();
+    const out = [Math.round(run.getBoundingClientRect().width), v.clientWidth, b.dataset.scroll]; v.style.flex = ''; v.style.width = ''; ggAlertFit(); return out; });
+  expect(narrow, 'the copy follows the line\'s width').toEqual([260, 260, '1']);
   await page.waitForTimeout(100);   /* a frame or two, for anything the observer still had to say */
   expect(await page.evaluate(() => window.__ggLoop), 'no observer loop on any of these changes').toEqual([]);
   expect(errs, 'no page errors').toEqual([]);

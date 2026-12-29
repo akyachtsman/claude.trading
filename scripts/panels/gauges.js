@@ -198,6 +198,21 @@ function ggOpener(fan, k, name) {
   b.appendChild(fan);
   return b;
 }
+/* The dial's two words on the panel's own small gauges (the owner, 2026-12-28: "I'm not seeing the words on the gauges
+   like greed and fear. It should show up even on the smaller gauges on the panel."): the same words as on the large
+   dial (`layersGaugeSay`), one over each half, the side the needle leans to in the full shade. A dial with no words
+   (the news watch, the options tile) keeps the empty row, so every dial of a row stands at one height. */
+function ggSayRow(k, v) {
+  const row = el('div', 'gg-sayrow'), words = k ? layersGaugeSay(k).words : [], Z = LAYERS_GAUGES.zones;
+  row.setAttribute('aria-hidden', 'true');   /* a legend for the eye: read aloud, two bare words would pass for the reading, which the dial's own label gives */
+  for (const at of [-50, 50]) {
+    const w = words.find(x => x[0] === at), on = !!w && v != null && (at < 0 ? v < Z[3] : v > Z[4]);
+    const s = el('span', 'gg-sayw gg-sayw--' + (at < 0 ? 'short' : 'buy') + (on ? ' is-on' : ''), w ? w[1] : '');
+    s.dataset.at = String(at);
+    row.appendChild(s);
+  }
+  return row;
+}
 function ggTile(g) {
   const d = LAYERS_GAUGES.list.find(x => x.k === g.k), box = el('div', 'gg-tile');
   const old = ggData && (ggData.stale || []).find(x => x.k === g.k);
@@ -206,7 +221,7 @@ function ggTile(g) {
   box.dataset.needle = g.needle == null ? '' : String(g.needle);
   box.title = g.name + ': ' + ggScaleWords(d) + '. Click for its readings and sources.';
   box.dataset.lean = g.needle == null ? '' : g.why === d.why.buy ? 'buy' : g.why === d.why.short ? 'short' : 'flat';
-  box.append(el('h4', 'gg-name', g.name), el('p', 'gg-why', g.why || 'No reading today.'),
+  box.append(el('h4', 'gg-name', g.name), el('p', 'gg-why', g.why || 'No reading today.'), ggSayRow(g.k, g.needle),
     ggDial(ggOpener(ggFan(GG_SMALL, g.needle, 'both', g.name + ': ' + g.text + ', ' + lean + (g.why ? '. ' + g.why : ''), GG_ENDS, { read: g.text }), g.k, g.name), ggCountsChip(g.counts)),
     el('div', 'gg-unit', old ? 'stale: last reading ' + lyDay(old.d) : g.unit));
   return box;
@@ -219,7 +234,7 @@ function ggEventTile(d) {
   box.dataset.level = ev.level == null ? '' : String(ev.level);
   box.title = GG_EVENT.name + ': the VIX divided by its 3-month version. Above ' + LAYERS_GAUGES.events.alarm.toFixed(2) + ' the alarm is on and the big needle is held at Lean buy. Click for its readings and sources.';
   box.dataset.held = d.held ? '1' : '';
-  box.append(el('h4', 'gg-name', GG_EVENT.name), el('p', 'gg-why', ev.why || 'No 3-month VIX for this close.'),
+  box.append(el('h4', 'gg-name', GG_EVENT.name), el('p', 'gg-why', ev.why || 'No 3-month VIX for this close.'), ggSayRow('events', ev.needle),
     ggDial(ggOpener(ggFan(GG_SMALL, ev.needle, 'warn', GG_EVENT.name + ': ' + ev.text + ', ' + lean + (ev.why ? '. ' + ev.why : ''), GG_EVENT_ENDS, { read: ev.text }), 'events', GG_EVENT.name), ggCountsChip(d.cap)),
     el('div', 'gg-unit', GG_EVENT.unit));
   return box;
@@ -236,16 +251,17 @@ function ggNewsTile(w) {
   const chip = ggCountsChip();
   const fan = ggFan(GG_SMALL, w.needle, w.level == null ? 'none' : 'warn', label, w.level == null ? undefined : GG_NEWS_ENDS, { read: w.text });
   const unit = !w.on ? (off ? GG_NEWS.unit : 'world, US and sectors') : 'World ' + w.counts.world + ' · US ' + w.counts.us + ' · Sector ' + w.counts.sector;
-  box.append(el('h4', 'gg-name', GG_NEWS.name), el('p', 'gg-why', w.why), ggDial(off ? fan : ggOpener(fan, 'news', GG_NEWS.name), chip), el('div', 'gg-unit', unit));
+  box.append(el('h4', 'gg-name', GG_NEWS.name), el('p', 'gg-why', w.why), ggSayRow('news', w.needle), ggDial(off ? fan : ggOpener(fan, 'news', GG_NEWS.name), chip), el('div', 'gg-unit', unit));
   return box;
 }
 /* The alert line across the top of the panel: whatever the news watch lists, dangers first, so it is read before any
    gauge ("so I can see anything before I pull the trigger on any trade"). One button; it opens the whole list. */
 /* The alert line is a ticker (the owner, 2026-12-28: "I'd like this to be turned into a scroll. Scroll slowly so I can
    read all of the news. You don't have to say plus, whatever, at the right side."): EVERY event of the reading runs
-   across the line at one slow, constant speed, and loops; nothing is counted off at the right. It moves only when the
-   news does not fit on the line, holds still under the pointer or the keyboard's focus, and with reduced motion it
-   wraps instead. A click anywhere on the line opens the list with each event's headline and source. */
+   across the line at one slow, constant speed, and loops; nothing is counted off at the right. It ALWAYS moves, a list
+   short enough to fit too (the owner, 2026-12-28, of a line of three that stood still: "I'm not seeing the top news
+   for today scrolling, which you should"); it holds still only under the pointer or the keyboard's focus, and with
+   reduced motion it wraps instead. A click anywhere on the line opens the list with each event's headline and source. */
 const GG_TICK_PX_S = 40;        /* pixels a second: a headline takes about ten seconds to pass a point (code.TRADE's, not ruled) */
 let ggAlertSig = '', ggAlertWatch = null;
 function ggAlertRun(alerts, copy) {
@@ -261,9 +277,14 @@ function ggAlertRun(alerts, copy) {
 function ggAlertFit() {
   const bar = document.getElementById('ggAlert'), view = bar && bar.querySelector('.gg-alert-view'), track = view && view.firstElementChild, run = track && track.firstElementChild;
   if (!run) return;
-  const w = run.getBoundingClientRect().width, tail = parseFloat(getComputedStyle(run).paddingRight) || 0;
-  const on = w - tail > view.clientWidth + 1;   /* the trailing gap may hang off the line; the leading one is where the first event starts, so it counts */
-  const flag = on ? '1' : '0', secs = Math.max(8, w / GG_TICK_PX_S).toFixed(1) + 's';
+  /* It ALWAYS runs (the owner, 2026-12-28, of three events that fitted and stood still: "I'm not seeing the top news
+     for today scrolling, which you should"). A copy of the list is at least as wide as the line (`--gg-run-min`), so a
+     short list crosses the line and comes round again with no second copy of itself in sight. */
+  const min = view.clientWidth + 'px';
+  if (track.style.getPropertyValue('--gg-run-min') !== min) track.style.setProperty('--gg-run-min', min);
+  const w = run.getBoundingClientRect().width, secs = Math.max(8, w / GG_TICK_PX_S).toFixed(1) + 's';
+  /* reduced motion: nothing moves, the events wrap (styles), and the flag says so */
+  const flag = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches ? '0' : '1';
   if (bar.dataset.scroll !== flag) bar.dataset.scroll = flag;
   if (track.style.getPropertyValue('--gg-tick-s') !== secs) track.style.setProperty('--gg-tick-s', secs);   /* one copy's width at the fixed speed: a longer list takes longer, never runs faster */
 }
@@ -306,7 +327,7 @@ function ggShadowTile() {
   const box = el('div', 'gg-tile gg-tile--shadow');
   box.dataset.k = 'options';
   box.title = GG_SHADOW.name + ': read by the options feed, with no measured record yet, so it has no needle and no weight.';
-  box.append(el('h4', 'gg-name', GG_SHADOW.name), el('p', 'gg-why', GG_SHADOW.why),
+  box.append(el('h4', 'gg-name', GG_SHADOW.name), el('p', 'gg-why', GG_SHADOW.why), ggSayRow(null, null),
     ggDial(ggFan(GG_SMALL, null, 'none', GG_SHADOW.name + ': in shadow, no needle', GG_ENDS, { read: GG_SHADOW.text }), ggCountsChip()),
     el('div', 'gg-unit', GG_SHADOW.unit));
   return box;
