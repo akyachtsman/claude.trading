@@ -78,6 +78,7 @@ function fakeDb() {
     if (/mozilla/i.test(h.get('user-agent') || '')) return new Response('{"message":"Forbidden use of secret API key in browser"}', { status: 401 });
     if (h.get('apikey') !== SERVICE_KEY || h.get('authorization') !== `Bearer ${SERVICE_KEY}`) return new Response('{"message":"Invalid API key"}', { status: 401 });
     const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
+    if (u.pathname === '/functions/v1/quote-proxy' && db.quote) return json(db.quote);
     if (u.pathname === '/rest/v1/rpc/desk_open_ask_take') {
       if (db.take) return db.take(body);
       // what desk_020 does, in one step: a bad cap or day is false; otherwise count up to the cap
@@ -159,6 +160,13 @@ const modelAs = (name) => () => new Response(JSON.stringify({
     { type: 'text', text: 'the answer' },
   ],
 }), { status: 200, headers: { 'content-type': 'application/json' } });
+const answered = (text, extra = {}) => new Response(JSON.stringify({ stop_reason: 'end_turn', model: 'test-model', usage: { input_tokens: 10, output_tokens: 5 },
+  content: [{ type: 'web_search_tool_result', tool_use_id: 's1', content: [{ type: 'web_search_result', url: 'https://example.test/a', title: 'A', encrypted_content: 'SEALED-PAGE-TEXT' }] }, { type: 'text', text }], ...extra }),
+  { status: 200, headers: { 'content-type': 'application/json' } });
+const said = (text, extra = {}) => new Response(JSON.stringify({ stop_reason: 'end_turn', model: 'test-model', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'text', text }], ...extra }),
+  { status: 200, headers: { 'content-type': 'application/json' } });
+const callsTool = (name, symbol) => new Response(JSON.stringify({ stop_reason: 'tool_use', model: 'test-model', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'tool_use', id: 't1', name, input: { symbol } }] }),
+  { status: 200, headers: { 'content-type': 'application/json' } });
 const ALL_TIERS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
 const withTier = (tier, o = {}) => { const db = fakeDb(); db.tier = tier; return { db, ...o }; };
 
@@ -532,6 +540,75 @@ const TESTS = [
     eq(r.json.answer, 'the answer', 'only the final message is the answer');
   }],
 
+  // ── the grounding check (✓Verify) ──
+  ['the grounding check is the next turn of the SAME conversation (a search result\'s text is encrypted: only there can it be read), with the same system, tools, thinking and effort; it leaves no trace in the answer', async (code) => {
+    const e = boot(code, { model: (n) => (n === 1 ? answered('DRAFT one', { container: { id: 'box-1' } }) : said('[]')) });
+    const r = await e.pin({ verify: true });
+    eq([r.json.answer, r.json.checked.verified, r.json.checked.unsupported, e.models.length], ['DRAFT one', true, [], 2], 'an empty list keeps the answer and records it as verified');
+    const [ask, audit] = e.models;
+    eq(audit.messages.slice(0, ask.messages.length), ask.messages, 'the whole conversation first, unchanged (the snapshot is in it)');
+    eq(audit.messages.length, ask.messages.length + 2, 'then the draft and the check');
+    const draft = audit.messages.at(-2), note = String(audit.messages.at(-1).content);
+    assert(draft.role === 'assistant' && JSON.stringify(draft.content).includes('SEALED-PAGE-TEXT'), 'the draft goes back with its search results as received');
+    eq([audit.system, audit.tools, audit.thinking, audit.output_config, audit.container], [ask.system, ask.tools, ask.thinking, ask.output_config, 'box-1'], 'the same request otherwise, so the prefix is read from the cache');
+    assert(/^GROUNDING CHECK/.test(note) && /dashboard snapshot/.test(note) && /text of the search results/.test(note), 'it names all the evidence: ' + note);
+    assert(/Do NOT list: a figure correctly worked out/.test(note) && /timestamp given as a date/.test(note), 'fair arithmetic and dates are not gaps: ' + note);
+    assert(/Do not call any tool/.test(note), 'it calls nothing');
+  }],
+
+  ['a rejected draft is rewritten for a reader who has seen neither the draft nor the check: the note says so and forbids mentioning them, and neither the draft nor the check is returned, stored or left in the conversation (2026-12-29)', async (code) => {
+    const e = boot(code, { model: (n) => (n === 1 ? answered('DRAFT with a wrong price') : n === 2 ? said('Here is the list:\n```json\n["the price: the quote says 311.42"]\n```') : said('JPM is a wait.')) });
+    const r = await e.pin({ verify: true });
+    eq([r.json.answer, r.json.checked.verified, r.json.checked.unsupported, e.models.length], ['JPM is a wait.', true, ['the price: the quote says 311.42'], 3], 'the list is read out of its wrapping and one rewrite follows');
+    const sent = e.models[2].messages, note = String(sent.at(-1).content);
+    assert(!JSON.stringify(sent).includes('GROUNDING CHECK'), 'the check is a side branch');
+    assert(note.includes('- the price: the quote says 311.42'), 'the rewrite is told what failed');
+    assert(/never shown to them/.test(note) && /do not mention the draft, a check, a review, a correction, an objection/.test(note) && /Do not reply to this note/.test(note), 'and that nobody saw the draft: ' + note);
+    assert(!/These claims in your answer/.test(note), 'it does not open as a reviewer talking to the writer');
+    assert(!/DRAFT|GROUNDING/.test(r.text + JSON.stringify(e.db.memPosts)), 'neither is returned or stored');
+  }],
+
+  ['a grounding check that did not finish is never recorded as verified, and never blocks the answer: cut off, gone for a tool, or no list', async (code) => {
+    for (const [what, reply] of [['cut off', () => said('[]', { stop_reason: 'max_tokens' })], ['a tool call', () => callsTool('get_quote', 'JPM')], ['no list', () => said('All good.')], ['refused', () => new Response('{}', { status: 400 })]]) {
+      const e = boot(code, { model: (n) => (n === 1 ? answered('the answer') : reply()) });
+      const r = await e.pin({ verify: true });
+      eq([r.json.answer, r.json.checked.verified, r.json.checked.verifyIncomplete, e.models.length], ['the answer', false, true, 2], what);
+    }
+  }],
+
+  ['get_quote names the after-hours move itself (from that day\'s close) apart from the move since the previous close, and gives times in Pacific, never raw seconds (2026-12-29: a stock up 0.2% after the close was reported down 1.6%)', async (code) => {
+    const quoted = async (info) => {
+      const e = boot(code, { model: (n) => (n === 1 ? callsTool('get_quote', 'MU') : MODEL_OK()) });
+      e.db.quote = { ok: true, symbol: 'MU', asOf: '2026-12-29T08:43:23.492Z', info };
+      await e.pin();
+      return JSON.parse(e.models[1].messages.at(-1).content[0].content);
+    };
+    const mu = { symbol: 'MU', price: 746.26, changePct: -1.81306, extPrice: 747.9101, extPct: -1.6, extAt: 1798505999, earningsTs: 1799933400, earningsEstimate: false };
+    const q = await quoted(mu);
+    eq(q.info.afterHours, { price: 747.9101, movePctAfterClose: 0.22, pctFromPreviousDayClose: -1.6, at: 'Mon, Dec 28, 2026, 4:59 PM PT' }, 'the move after the close is up 0.22%');
+    eq(q.info.nextEarnings, { date: 'Thu, Jan 14, 2027, 5:30 AM PT', estimate: false }, 'a set date with its time');
+    eq(q.asOf, 'Tue, Dec 29, 2026, 12:43 AM PT', 'the quote\'s own time is Pacific');
+    eq(['extPct', 'extAt', 'earningsTs'].filter((k) => k in q.info), [], 'the raw fields are gone');
+    eq((await quoted({ ...mu, earningsEstimate: true })).info.nextEarnings, { date: 'Thu, Jan 14, 2027', estimate: true }, 'an estimate has no time of day');
+    const none = await quoted({ symbol: 'MU', price: 1, changePct: null, extPrice: 2, extPct: null, extAt: null, earningsTs: null, earningsEstimate: false });
+    eq([none.info.afterHours, none.info.nextEarnings], [{ price: 2, movePctAfterClose: null, pctFromPreviousDayClose: null, at: null }, null], 'what is not known is null, never 0');
+    const idx = await quoted({ symbol: 'X', price: 1, changePct: 1, extPrice: null, extPct: null, extAt: null, earningsTs: null, earningsEstimate: false });
+    assert(!('afterHours' in idx.info), 'no after-hours trade, no block');
+    const e = boot(code); await e.pin();
+    assert(/movePctAfterClose is the after-hours move itself/.test(JSON.stringify(e.models[0].tools)), 'the tool says which figure is which');
+    assert(/measured from the PREVIOUS day/.test(e.userTextOf()), 'and so does the snapshot');
+  }],
+
+  ['one rule turns the two chart reads into a call, after either prompt and before the open note', async (code) => {
+    const e = boot(code); await e.pin(); await e.open();
+    for (const [i, who] of [[0, 'the owner'], [1, 'a visitor']]) {
+      const s = e.systemOf(i), at = s.indexOf('HOW THE TWO CHART READS MAKE A CALL');
+      assert(at > s.indexOf('PANE NUMBERING') && s.indexOf('PANE NUMBERING') > 0, who + ': after the pane numbering');
+      assert(/One UP and one DOWN: wait, or hold if held/.test(s) && /To rank several tickers/.test(s), who + ': the reads apart mean wait, and a ranking has an order');
+      assert(i === 0 || s.indexOf('OPEN SESSION') > at, 'the open note stays last');
+    }
+  }],
+
   ['visitors follow the switch (owner ruling C2) but are told nothing about it: no `model`, no `tierSource`', async (code) => {
     const e = boot(code, withTier({ mode: 'ok', model: 'claude-haiku-5-5' }));
     const r = await e.open();
@@ -745,6 +822,17 @@ const MUTANTS = [
   ['the note no longer says the draft was never shown', 'That draft was never shown to the reader and will not be. Run the search now', 'Run the search now'],
   ['the note stops forbidding a mention of the draft', "Do ' +\n  'not mention the draft, an earlier answer or a correction: the reader has seen none of them.';", "';"],
   ['the note stops demanding the search', 'Run the search now and write ', 'Write '],
+  // ── the grounding check, the quote and the call rule (2026-12-29) ──
+  ['the check is asked without the draft\'s search results (their text cannot be read)', '{ role: \'assistant\', content: draft }, { role: \'user\', content: AUDIT_NOTE }', '{ role: \'assistant\', content: textOf({ content: draft }) }, { role: \'user\', content: AUDIT_NOTE }'],
+  ['the check loses the conversation (no snapshot, no pages)', 'messages: [...messages, { role: \'assistant\', content: draft }', 'messages: [messages[0], { role: \'assistant\', content: draft }'],
+  ['a cut-off check counts as verified', "if (j.stop_reason !== 'end_turn') return null;", ''],
+  ['the check does not name the container', '        max_tokens: VERIFY_TOKENS,\n        ...(containerId ? { container: containerId } : {}),', '        max_tokens: VERIFY_TOKENS,'],
+  ['fair arithmetic is flagged again', 'Do NOT list: a figure correctly worked out from the evidence', 'Also list: a figure worked out from the evidence'],
+  ['the rewrite note no longer says the draft was never shown', 'Your draft was never shown to them and will not be, and neither is ', 'Your draft is above, and so is '],
+  ['the rewrite note stops forbidding a mention of the check', 'Do not reply to this note, and do not mention the draft, a ', 'You may mention the draft, a '],
+  ['the after-hours move is the move since the previous close', '(((1 + ext / 100) / (1 + day / 100) - 1) * 100)', '(ext)'],
+  ['the raw quote is forwarded', 'info: quoteForModel(j.info) }', 'info: j.info }'],
+  ['the call rule is dropped', 'SYSTEM += PANE_ORDER_NOTE + CALL_RULE_NOTE;', 'SYSTEM += PANE_ORDER_NOTE;'],
   ['the note drops the web_search tool name', 'without running a single web_search this turn', 'without running a single search this turn'],
 ];
 

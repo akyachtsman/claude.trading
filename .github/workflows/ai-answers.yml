@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       plan:
-        description: 'check = no paid call; small; full'
+        description: 'check = no paid call; small; fixes; full'
         type: choice
-        options: [check, small, full]
+        options: [check, small, fixes, full]
         default: check
       cap:
         description: 'Most this run may spend, in dollars (0 for check)'

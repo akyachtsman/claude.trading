@@ -73,7 +73,7 @@ export class Budget {
 export const runTitle = (plan, cap) => `AI answer check: ${plan}, cap ${cap}`;
 export function capsUsed(runs) {
   return runs.reduce((sum, r) => {
-    const m = /^AI answer check: (?:check|small|full), cap (\d{1,2})$/.exec(String(r?.display_title ?? ''));
+    const m = /^AI answer check: (?:check|small|full|fixes), cap (\d{1,2})$/.exec(String(r?.display_title ?? ''));
     return sum + (m ? Number(m[1]) : TOTAL_LIMIT_USD);
   }, 0);
 }
