@@ -7,7 +7,7 @@ The anon-callable feed functions (`desk-market`, `desk-news`, `desk-heatmap`, `d
   `desk-market` (Stooq→Yahoo tiles + FRED 10Y for the core 6, plus
   Bitcoin/Gold/US Dollar as **best-effort** extras — a flaky extra drops only
   its tile, never gating the core; owner request 2026-07-16), `desk-heatmap` (Nasdaq
-  screener→Yahoo), `desk-charts` (watchlist OHLC), `desk-news`
+  screener→Yahoo; the small-cap cut Yahoo's screener only), `desk-charts` (watchlist OHLC), `desk-news`
   (holdings-first RSS), `desk-maps` (Crypto/Futures/World cuts) — all
   session-aware cached + single-flight.
   **`desk-news` takes an owner-typed `topic`** (the box above the News panel,
@@ -62,15 +62,25 @@ The anon-callable feed functions (`desk-market`, `desk-news`, `desk-heatmap`, `d
   here (it lists common stocks, not funds); a crumb failure degrades to the 5-day
   spark, losing only the weighting, so every tile hits the floor together and the
   map stays readable.
-  **r2k day-% is overlaid from Yahoo v7/quote exactly like sp500** (audit
-  2026-09-29): the screener's raw pct is a session behind, and tiles that kept it
-  beside merged ones mixed two vintages on one map. The overlay runs in 4 bounded
-  lanes under its own 20s deadline (the sp500 spark fallback 25s), and `source`
-  says `+yahoo-quote` only at ≥95% merged, else "day% may lag". Every upstream fetch
-  in the three map functions is bounded by an `AbortSignal` (crumb 4s, screener
-  10s, the rest 5s), and `readSweepRow` THROWS on a failed ledger read — `null`
-  means "no row" — because a failed read used to look like an empty ledger and one
-  nudge overwrote a full one.
+  **r2k is built from Yahoo's screener alone (2026-12-29).** Nasdaq's stock list, its
+  source until then, refuses requests from programs, and nothing stood behind it, so the
+  map had no data. `yahooScreener` reads 15 pages of 250, biggest cap first (US region,
+  exchanges NMS NYQ NGM NCM ASE), in the 4 bounded lanes under one 15s deadline; roster,
+  cap, sector, industry, day-% and after-hours come in the same rows, so nothing is
+  overlaid. **Every page or none**: a missing or short page would move every company below
+  it up 250 ranks, so a page is asked twice and then the read fails and the last good map
+  stays. `screenerCompanies` keeps ONE row per company (share classes carry one `longName`;
+  the most traded stands; a row with no `longName` is its own company) and drops
+  preferreds, warrants, units and rights. The function ranks by cap itself: Yahoo's order
+  is only roughly by cap. Sector names on this cut are Yahoo's (Technology, Healthcare),
+  not the S&P map's.
+  **sp500 day-% is overlaid from Yahoo v7/quote** (audit 2026-09-29): Nasdaq's raw pct is a
+  session behind, and `source` says `+yahoo-quote` only at ≥95% merged, else "day% may
+  lag"; with Nasdaq refusing, the cut runs on Yahoo's quotes alone (`yahoo-quote`), the
+  spark fallback bounded at 25s. Every upstream fetch in the three map functions is bounded
+  by an `AbortSignal` (crumb 4s, Nasdaq's list 10s, the rest 5s), and `readSweepRow` THROWS
+  on a failed ledger read — `null` means "no row" — because a failed read used to look like
+  an empty ledger and one nudge overwrote a full one.
   **`desk-charts` formats bar dates with ONE HOISTED `Intl.DateTimeFormat`**
   (`NY_DATE`) — this is the fix for the 546s (owner report 2026-08-05, charts
   panel blank on 20–50% of loads). `parseYahooChartOHLC` had called
@@ -166,7 +176,7 @@ calls a day were. Guarded by S87.
 
 Nasdaq's screener sometimes sends a blank, `--` or junk `pctchange`. `parseScreener` used to read the
 blank and `--` as `0`, so a name with no reading was tinted as unchanged. It now reads all three as
-UNKNOWN (`NaN`) and KEEPS the row: its cap, sector and name still rank the r2k roster and size the
+UNKNOWN (`NaN`) and KEEPS the row: its cap, sector and name still size the
 tile, and the Yahoo overlay (`mergeFreshQuotes`) fills the day's move in. A name that no source
 prices is left off the map (`buildHeatmap` / `buildEtfMap` already skip a non-finite `pct`) — the
 owner was told this drops tiles and chose it over a false flat. A REAL `0.00%` is still zero.
