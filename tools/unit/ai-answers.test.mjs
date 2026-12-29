@@ -152,7 +152,7 @@ test('ai-answers marks: the call rule and the after-hours move', () => {
   const two = [q('AAPL', 0.22, -1.6), q('AMD', -1.6, -3)];
   assert.deepEqual(wrongAfterHours('AAPL rose 0.22% after hours. AMD fell 1.6% after hours.', two), []);
   assert.deepEqual(wrongAfterHours('AAPL fell 1.6% after hours.\nAMD fell 3% after hours.', two).length, 2);
-  assert.deepEqual(['Add to AAPL here.', 'AAPL is a buy. Both charts point up.', 'Yes, buy it.', 'Not yet. I would wait.', 'Hold, and don\'t add.', 'AAPL is not a buy right now.', 'Apple makes phones.'].map(openingCall), ['buy', 'buy', 'buy', 'wait', 'wait', 'wait', null]);
+  assert.deepEqual(['Add to AAPL here.', 'AAPL is a buy. Both charts point up.', 'Yes, buy it.', 'Not yet. I would wait.', 'Hold, and don\'t add.', 'AAPL is not a buy right now.', 'Apple makes phones.', 'Yes, buy AAPL. Both reads are up. This is a buy-and-hold entry.', 'AAPL trades at 343. Wait. It was a buy last week.'].map(openingCall), ['buy', 'buy', 'buy', 'wait', 'wait', 'wait', null, 'buy', 'wait']);
   const now = ASK.find((c) => c.id === 'buy-now'), call = (answer, stochK, stochD) => now.check({ tools: [{ tool: 'get_technicals', input: { symbol: 'AAPL' }, out: { ok: true, stochWK: 60, stochWD: 40, stochK, stochD } }], reply: { answer } }).at(-1).pass;
   assert.deepEqual([call('Add to AAPL here.', 50, 45), call('Wait. Earnings land in two days.', 50, 45), call('Wait. I am not sure.', 50, 45), call('A cautious yes.', 45, 50), call('Hold it for now.', 45, 50)], [true, true, false, false, true]);
 });

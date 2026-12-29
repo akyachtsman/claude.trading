@@ -26,11 +26,14 @@ export function wrongAfterHours(answer, tools) {
     return !about.some((q) => near(s, q.movePctAfterClose, 0.02)) && about.some((q) => Math.abs(q.pctFromPreviousDayClose - q.movePctAfterClose) > 0.1 && near(s, q.pctFromPreviousDayClose, 0.02));
   });
 }
-/* What the opening of an answer says to do: 'buy' (or add), 'wait' (wait, hold, avoid, trim), or null when neither can be told. */
+/* What an answer's opening says to do: 'buy' (or add), 'wait' (wait, hold, avoid, trim), or null when neither can be told. The first
+   sentence that makes a call is the call; the ones after it explain. */
 export function openingCall(answer) {
-  const s = String(answer).trim().split(/(?<=[.!?:])\s+|\n/).slice(0, 3).join(' ');
-  if (/\b(?:not (?:yet|a buy|now|buy)|no\b(?!w)|(?:don['’]t|do not|wouldn['’]t|would not|isn['’]t a) (?:buy|add)|isn['’]t|wait|hold|avoid|trim|sell|skip)/i.test(s)) return 'wait';
-  return /\b(?:yes|buy|add|adding|buying)\b/i.test(s) ? 'buy' : null;
+  for (const s of String(answer).trim().split(/(?<=[.!?:])\s+|\n/).filter(Boolean).slice(0, 3)) {
+    if (/\b(?:not (?:yet|a buy|now|buy)|no\b(?!w)|(?:don['’]t|do not|wouldn['’]t|would not|isn['’]t a) (?:buy|add)|isn['’]t|wait|hold(?!ing up)|avoid|trim|sell|skip)/i.test(s)) return 'wait';
+    if (/\b(?:yes|buy|add|adding|buying)\b/i.test(s)) return 'buy';
+  }
+  return null;
 }
 
 /* Rules every answer is held to (the desk's own prompt: style, disclaimers, privacy, the clock). */
