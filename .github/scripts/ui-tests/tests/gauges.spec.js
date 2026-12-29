@@ -554,8 +554,9 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     .toEqual(['2', 'Threat', [expect.stringMatching(/^Under way now Demo: strikes reported near a major oil shipping lane$/), expect.stringMatching(/ Demo: central bank rate decision due$/), expect.stringMatching(/ Demo: ruling due on a drug-pricing rule$/), expect.stringMatching(/ Demo: /)], 0, false, 1, 4, 'above the gauges']);
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); renderGauges(); });
   expect(await fitOf().then(f => [f.page, f.out, f.wide, f.cut]), 'nothing is cut off with the alert line up').toEqual([true, 0, 0, 0]);
-  /* the alert line opens the list: the plain parts, then World, United States and Sectors, then the sources */
-  await alertBar.locator('button.gg-alert-btn').click();
+  /* the News watch DIAL opens its write-up: the plain parts, then World, United States and Sectors, then the sources
+     (the line above the gauges opens the news itself as a list: S96) */
+  await newsTile.locator('button.gg-open').click();
   await expect(back).toBeVisible();
   await expect(page.locator('#ggDetailTitle')).toHaveText('News watch');
   expect(await page.locator('#ggDetailBody .gg-dh').allTextContents()).toEqual(['What it is', 'The idea behind it', 'What the numbers mean', 'World', 'United States', 'Sectors', 'Where each thing comes from']);
@@ -574,9 +575,9 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
   expect(await page.evaluate(() => [document.querySelectorAll('#ggDetailBody img').length, document.querySelector('#ggDetailBody a.gg-dhead').textContent])).toEqual([0, '<img src=x onerror=alert(1)> Strikes']);
   await page.keyboard.press('Escape');
   await expect(back).toBeHidden();
-  /* the tile opens the same list */
-  await newsTile.locator('button.gg-open').click();
-  await expect(page.locator('#ggDetailTitle')).toHaveText('News watch');
+  /* the line opens another thing, the news as a list (S96) */
+  await alertBar.locator('button.gg-alert-btn').click();
+  await expect(page.locator('#ggDetailTitle')).toHaveText('News');
   await page.locator('#ggDetailClose').click();
   await expect(back).toBeHidden();
   /* a new list also redraws every OTHER dial: a list of another gauge that is open stays open and still returns the focus to its (new) button */
@@ -1083,6 +1084,115 @@ test('S95: the news line and an open list keep the keyboard\'s place, and a watc
   /* a topic search in the News panel: its rows answer the search, so a quiet line shows nothing */
   await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.alerts = []; DESK.data.newsTopic = 'tariffs'; renderGauges(); });
   await expect(alertBar, 'a topic search: no headlines, so a quiet line is hidden').toBeHidden();
+  await page.evaluate(() => { DESK.data.newsTopic = ''; });
+  expect(errs, 'no page errors').toEqual([]);
+});
+
+test('S96: a click on the news line lists all the news, one short paragraph an item', async ({ page, renderWitness }) => {
+  renderWitness();
+  const errs = [];
+  page.on('pageerror', e => errs.push(String(e)));
+  await gotoDemo(page, '#ggBig svg', 20000);
+  const alertBar = page.locator('#ggAlert'), back = page.locator('#ggDetailBackdrop'), body = page.locator('#ggDetailBody');
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; ggSetInput(buildDemoLayersInput(new Date()), 50); });
+  await expect(alertBar).toBeVisible();
+  /* what the pop-up holds: its headings, its unnumbered sentences, and every numbered item as [number, kind, text...] */
+  const listOf = () => page.evaluate(() => { const b = document.getElementById('ggDetailBody'), p = document.getElementById('ggDetailPanel').getBoundingClientRect(), t = (e, s) => (e.querySelector(s) || { textContent: null }).textContent;
+    const items = [...b.querySelectorAll('ol.gg-dl')].flatMap(ol => [...ol.children].map((li, i) => li.classList.contains('gg-dli--news')
+      ? [ol.start + i, 'news', t(li, '.gg-dhead'), t(li, '.gg-dby'), li.querySelector('.gg-dhead').tagName, li.querySelector('.gg-dhead').getAttribute('href')]
+      : [ol.start + i, li.classList.contains('gg-dli--threat') ? 'threat' : 'event', t(li, '.gg-dk'), t(li, '.gg-dv'), t(li, '.gg-dfrom .gg-w'), t(li, '.gg-dsector'), t(li, '.gg-dhead'), t(li, '.gg-dby')]));
+    return { title: document.getElementById('ggDetailTitle').textContent, sub: document.getElementById('ggDetailSub').textContent, list: b.dataset.list, dial: b.querySelectorAll('.gg-dfig').length,
+      heads: [...b.querySelectorAll('.gg-dh')].map(h => h.textContent), say: [...b.querySelectorAll('p.gg-dsay')].map(e => e.textContent), items,
+      out: [...document.querySelectorAll('#ggDetailPanel *')].filter(e => { const q = e.getBoundingClientRect(); return q.width && (q.right > p.right + 0.5 || q.left < p.left - 0.5); }).length }; });
+  const rows = await page.evaluate(() => DESK.data.news.map(n => [n.h, [n.src, n.t].filter(Boolean).join(', ')]));
+  expect(rows.length, 'the demo News panel has more rows than the line takes').toBeGreaterThan(6);
+  const onLine = await alertBar.evaluate(b => [...b.querySelectorAll('.gg-alert-run:not([aria-hidden]) .gg-alert-it')].map(i => i.textContent));
+  await alertBar.locator('button.gg-alert-btn').click();
+  await expect(back).toBeVisible();
+  const full = await listOf();
+  /* the news and nothing else: no dial, no explanation of the watch */
+  expect([full.title, full.list, full.dial, full.heads], 'a list of the news, with no dial and no write-up').toEqual(['News', '1', 0, ['Threats and events', 'Today\u2019s headlines']]);
+  expect(full.sub, 'when the events were read').toMatch(/^threats and events read at \d{1,2}:\d{2} PT$/);
+  /* first what the watch listed, in the line's own order, each with its day, its tag, where it bears and the headline it came from */
+  const events = full.items.filter(i => i[1] !== 'news'), news = full.items.filter(i => i[1] === 'news');
+  expect(events.map(e => e[3] + ' ' + e[2]), 'the events as the line carries them, in its order').toEqual(onLine);
+  expect(events.map(e => [e[1], e[4], e[5]]), 'a threat is marked, and every event says where it bears').toEqual([['threat', 'Threat', 'World'], ['event', 'Scheduled', 'United States'], ['event', 'Scheduled', 'Health Care'], ['event', 'Scheduled', 'United States']]);
+  expect(events.every(e => /^Demo headline: /.test(e[6]) && /^Demo .+ wire, \d+ h ago$/.test(e[7])), 'each with its real headline, its source and its age').toBe(true);
+  /* then EVERY headline of today in the News panel, not the line's six, each with who printed it and when */
+  expect(news.map(n => [n[2], n[3]]), 'every row of the News panel, in its order').toEqual(rows);
+  expect(full.items.map(i => i[0]), 'numbered one after another, the news only').toEqual(full.items.map((_, i) => i + 1));
+  expect(full.say, 'one closing sentence, not numbered').toEqual([expect.stringMatching(/^Threats and events are picked out of the headlines by an AI model, which can miss one or misjudge one: open the headline before acting on it\./)]);
+  expect(full.out, 'the list fits its dialog').toBe(0);
+  /* a headline is a link out only when its address is https, and is written as text, never as markup */
+  await page.keyboard.press('Escape');
+  await expect(back).toBeHidden();
+  expect(await page.evaluate(() => document.activeElement === document.querySelector('#ggAlert .gg-alert-btn')), 'Escape returns the focus to the line').toBe(true);
+  await page.evaluate(() => { const n = DESK.data.news; n[0].url = 'https://example.com/story?a=1'; n[0].h = '<img src=x onerror=alert(1)> Markets'; n[1].url = 'javascript:alert(1)'; n[2].url = 'http://example.com/plain'; n[3].src = ''; n[3].t = ''; });
+  await alertBar.locator('button.gg-alert-btn').click();
+  const links = (await listOf()).items.filter(i => i[1] === 'news').slice(0, 4);
+  expect(links.map(n => [n[4], n[5]]), 'https only').toEqual([['A', 'https://example.com/story?a=1'], ['SPAN', null], ['SPAN', null], ['SPAN', null]]);
+  expect([links[0][2], links[3][3], await page.evaluate(() => [document.querySelectorAll('#ggDetailBody img').length, document.querySelector('#ggDetailBody a.gg-dhead').target, document.querySelector('#ggDetailBody a.gg-dhead').rel])], 'markup is text; a row with no source and no time has no by-line').toEqual(['<img src=x onerror=alert(1)> Markets', null, [0, '_blank', 'noopener noreferrer']]);
+  /* a reply of the watch with the list open fills it again AS A LIST */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.alerts = ggWatchGood.alerts.slice(0, 2); ggTakeWatch({ ok: true, watch: ggWatchGood }); });
+  const refilled = await listOf();
+  expect([refilled.title, refilled.list, refilled.dial, refilled.items.filter(i => i[1] !== 'news').length], 'still the list, now with two events').toEqual(['News', '1', 0, 2]);
+  await page.keyboard.press('Escape');
+  /* the News watch DIAL keeps its own write-up, with its dial (the owner: "You can show me the other one, other places that you click") */
+  await page.locator('#gaugesPanel .gg-tile[data-k="news"] .gg-open').click();
+  const writeUp = await listOf();
+  expect([writeUp.title, writeUp.list, writeUp.dial, writeUp.heads.slice(0, 3)], 'the dial opens the write-up').toEqual(['News watch', '', 1, ['What it is', 'The idea behind it', 'What the numbers mean']]);
+  await page.keyboard.press('Escape');
+  /* nothing listed: the list says so, and the headlines follow */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchGood.alerts = []; renderGauges(); });
+  await alertBar.locator('button.gg-alert-btn').click();
+  const quiet = await listOf();
+  expect([quiet.heads, quiet.items.length, quiet.items.every(i => i[1] === 'news')], 'no event: said in the heading, then every headline').toEqual([['Threats and events: none listed', 'Today\u2019s headlines'], rows.length, true]);
+  await page.keyboard.press('Escape');
+  /* a failed request with a quiet list kept: the list stands, and says the last reading failed */
+  await page.evaluate(() => { ggWatchFail = 'fetch'; renderGauges(); });
+  await alertBar.locator('button.gg-alert-btn').click();
+  const keptList = await listOf();
+  expect([keptList.say.length, keptList.heads[0]], 'a sentence first, then the list that stands').toEqual([2, 'Threats and events: none listed']);
+  expect(keptList.say[0], 'the last reading failed').toMatch(/ The list below is the last one read, at \d{1,2}:\d{2} PT\.$/);
+  await page.keyboard.press('Escape');
+  /* a watch with no list that counts (failed with nothing kept; a list too old): the line carries no news, only that
+     sentence and "see why", and its click opens the News watch's write-up, where the why is */
+  for (const [what, set] of [['failed, nothing kept', () => { ggWatchGood = null; ggWatchFail = 'fetch'; renderGauges(); }], ['too old to count', () => { ggWatchGood = layersDemoWatch(Date.now() - 3 * 3600000); ggWatchFail = null; renderGauges(); }]]) {
+    await page.evaluate(set);
+    expect(await alertBar.evaluate(b => [b.querySelectorAll('.gg-alert-list--say').length, (b.querySelector('.gg-alert-more') || {}).textContent]), what + ': a sentence and "see why"').toEqual([1, 'see why']);
+    await alertBar.locator('button.gg-alert-btn').click();
+    const why = await listOf();
+    expect([why.title, why.list, why.dial], what + ': the write-up').toEqual(['News watch', '', 1]);
+    await page.keyboard.press('Escape');
+  }
+  /* the list open, and the watch loses its list meanwhile: it stays a list, the line's own words lead it, no event is
+     shown, no reading time is claimed, and today's headlines still follow under words that stay in view */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; renderGauges(); });
+  await alertBar.locator('button.gg-alert-btn').click();
+  await expect(page.locator('#ggDetailTitle')).toHaveText('News');
+  await page.evaluate(() => { ggWatchGood = null; ggWatchFail = 'fetch'; ggRedraw(); });
+  const lost = await listOf(), words = await alertBar.evaluate(b => b.querySelector('.gg-alert-list--say').textContent);
+  expect([lost.title, lost.list, lost.heads, lost.items.length, lost.say.length, lost.sub], 'no events, the headlines, two sentences').toEqual(['News', '1', ['Today\u2019s headlines'], rows.length, 2, '']);
+  expect([lost.say[0], / This is not an all-clear\.$/.test(words)], 'the line\'s own words lead the list').toEqual([words, true]);
+  await page.keyboard.press('Escape');
+  await expect(back).toBeHidden();
+  expect(await page.evaluate(() => document.activeElement === document.querySelector('#ggAlert .gg-alert-btn')), 'Escape returns the focus to the line as it now stands').toBe(true);
+  /* the same when the list it showed grows too old to count while it is open: its events are not shown as if they stood */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; renderGauges(); });
+  await alertBar.locator('button.gg-alert-btn').click();
+  await expect(page.locator('#ggDetailTitle')).toHaveText('News');
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now() - 3 * 3600000); ggRedraw(); });
+  const old = await listOf();
+  expect([old.title, old.heads, old.items.length, old.sub], 'too old: no events, the headlines, no reading time').toEqual(['News', ['Today\u2019s headlines'], rows.length, '']);
+  expect(old.say[0], 'and the line\'s words say so').toMatch(/^The news was last read 3 h ago: too old to count\. This is not an all-clear\.$/);
+  await page.keyboard.press('Escape');
+  await expect(back).toBeHidden();
+  /* a topic search in the News panel: its rows answer the search, so the list shows none of them and says why */
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; DESK.data.newsTopic = 'tariffs'; renderGauges(); });
+  await alertBar.locator('button.gg-alert-btn').click();
+  const topic = await listOf();
+  expect([topic.heads, topic.items.length], 'the four events, and no headline while a topic is searched').toEqual([['Threats and events', 'Today\u2019s headlines: not shown while the News panel is searching a topic'], 4]);
+  await page.keyboard.press('Escape');
   await page.evaluate(() => { DESK.data.newsTopic = ''; });
   expect(errs, 'no page errors').toEqual([]);
 });

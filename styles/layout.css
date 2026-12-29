@@ -1846,6 +1846,11 @@
 a.gg-dhead { color: var(--ly-accent); text-decoration: underline; }
 .gg-dby::before { content: '· '; }
 .gg-dli--words .gg-dv { width: 62%; font: 400 var(--font-sm)/1.45 var(--font-sans); }
+/* the list a click on the news line opens: one short paragraph an item, a headline of today being itself and who printed it */
+.gg-dli--news { padding: 6px 0; }
+.gg-dli--news .gg-dby { margin-left: var(--space-2); font: 400 var(--font-xs)/1.45 var(--font-sans); color: var(--ly-ink-2); white-space: nowrap; }
+.gg-dsay { margin: 0; color: var(--ly-ink-2); }
+#ggDetailBody[data-list="1"] .gg-dli { padding: 6px 0; }
 @media (max-width: 560px) {
   .gg-dk, .gg-dv, .gg-dli--words .gg-dk, .gg-dli--words .gg-dv { display: block; width: auto; text-align: left; }
 }

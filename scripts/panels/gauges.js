@@ -23,6 +23,7 @@
 let ggData = null;
 let ggInput = null;   /* the scored input and its breadth, kept for the detail list: [input, breadth] */
 let ggOpen = null;    /* the gauge whose detail is open ('big' or a gauge's key), null when shut */
+let ggOpenList = false;   /* the news is open as a LIST (opened from a line that carried news), not as the News watch's write-up */
 let ggOpenLine = false;   /* it was opened from the news line, not from the dial: where Escape takes the focus back to */
 const ggRad = d => d * Math.PI / 180;
 const ggF = n => (Math.round(n * 10) / 10).toString();
@@ -275,15 +276,16 @@ let ggAlertLate = false;   /* newer headlines are waiting for the pass now on th
    again within about a minute and a half). None while a topic search is in force (those rows answer the search, not
    the day), and none in live mode from a row with no date. They are headlines, not threats: each wears its source's
    name in plain ink, after a "Today's headlines" mark. The reading and the six are not ruled. */
-function ggHeadlines() {
+function ggHeadlines(max = GG_TICK_NEWS) {
   if (typeof DESK === 'undefined' || !DESK.data || !Array.isArray(DESK.data.news) || DESK.data.newsTopic) return [];
   const today = ptDateKey(new Date()), out = [];
   for (const n of DESK.data.news) {
     if (!n || !n.h) continue;
     const d = n.ts ? new Date(n.ts) : null;
     if (d ? isNaN(d.getTime()) || ptDateKey(d) !== today : DESK.mode !== 'demo') continue;
-    out.push({ src: String(n.src || ''), what: String(n.h) });   /* no source named: the headline alone, under the tag every headline has */
-    if (out.length === GG_TICK_NEWS) break;
+    /* no source named: the headline alone, under the tag every headline has. The link (the list's, never the line's) only when it is an https one, as an event's is */
+    out.push({ src: String(n.src || ''), what: String(n.h), t: typeof n.t === 'string' ? n.t : '', url: typeof n.url === 'string' && /^https:\/\/[^\s]+$/.test(n.url) ? n.url : null });
+    if (out.length >= max) break;
   }
   return out;
 }
@@ -328,7 +330,7 @@ function ggRedraw() {
   renderGauges();
   const next = key && !held.isConnected ? document.querySelector('#gaugesPanel .gg-open[data-open="' + key + '"]') : null;
   if (next) next.focus({ preventScroll: true });
-  if (ggOpen && (ggOpen !== 'news' || ggDetailFill('news'))) {
+  if (ggOpen && (ggOpen !== 'news' || ggDetailFill('news', ggOpenList))) {
     /* the news list was filled again: a headline's link under the keyboard hands the focus to the same link in the new list */
     const link = at ? [...body.querySelectorAll('a[href]')].find(a => a.getAttribute('href') === at) : null;
     if (link) link.focus({ preventScroll: true });
@@ -420,7 +422,7 @@ function ggPaintAlert(w, turn) {
   }
   ggAlertSig = sig; ggAlertEv = ev; ggAlertLate = false;
   const view = el('span', 'gg-alert-view'), track = el('span', 'gg-alert-track');
-  btn.title = events ? 'Open the list: each event with its headline and source' : 'No event is listed. Open the news watch for its sources';
+  btn.title = 'Open the news as a list: every threat, event and headline of today, one after another';   /* (a line that only says the watch has no list keeps its "see why" and opens the write-up) */
   track.append(ggAlertRun(w.alerts, false, news), ggAlertRun(w.alerts, true, news));
   track.addEventListener('animationiteration', ggAlertTurn);
   view.appendChild(track);
@@ -598,7 +600,7 @@ function ggSetInput(input, breadth, live) {
   ggWireDetail();
   renderGauges();
   ggPaintLamp();
-  if (ggOpen && ggDetailFill(ggOpen)) ggDetailRebind();   /* a new close arrived with the list open: it shows the new figures */
+  if (ggOpen && ggDetailFill(ggOpen, ggOpenList)) ggDetailRebind();   /* a new close arrived with the list open: it shows the new figures */
 }
 /* ── A gauge's detail in plain words: what it is, the idea behind it, what its numbers mean (with their dates and
    the needle's arithmetic) and where each number comes from, line by line and numbered (layersGaugeDetail in
@@ -607,6 +609,27 @@ function ggSetInput(input, breadth, live) {
    the gauge in more detail?"): the same face and needle, a tick every 5 points, the gauge's OWN values at every step
    of its scale (the big gauge keeps its points), its reading in the window, and beside it where the needle stands,
    the gauge's phrase and its one label. layersGaugeDetail's `dial` gives every figure. */
+/* What a click on the NEWS LINE opens (the owner, 2026-12-28, of the News watch's write-up opening there: "can you
+   just list all the news?", "I just wanted to see a list of news paragraphs", and of the write-up: "You can show me
+   the other one, other places that you click"): the news itself and nothing else, one short paragraph an item, in the
+   line's own order. First what the watch listed (each with the headline it came from), then EVERY headline of today in
+   the News panel, not the line's first six. No dial and no explanation: those are the News watch dial's own click.
+   A watch that loses its list while this is open (a failed reading, a list grown too old) says so first, in the
+   line's own words, and today's headlines still follow: in a list its words stay in view above them, which they could
+   not on a line that scrolls. A line that only says so opens the write-up instead (`openGaugeDetail`). */
+function ggNewsList(w, N = LAYERS_NEWS) {
+  const names = Object.fromEntries(N.levels), sections = [], heads = ggHeadlines(Infinity), counts = w.on && w.level != null;
+  const say = w.line ? w.line.text : !w.on ? w.why : w.note ? w.note + ' The list below is the last one read, at ' + w.at + '.' : null;
+  if (say) sections.push({ plain: true, rows: [say] });
+  if (counts) {
+    sections.push({ h: w.alerts.length ? 'Threats and events' : 'Threats and events: none listed', rows: w.alerts.map(a => ({ k: a.what, v: a.whenWord, tag: a.threat ? 'Threat' : 'Scheduled', threat: a.threat,
+      sector: a.level === 'sector' && a.sector ? a.sector : names[a.level], link: { h: a.h, url: a.url, by: a.src + (a.ago ? ', ' + a.ago : '') } })) });
+  }
+  const topic = typeof DESK !== 'undefined' && DESK.data && DESK.data.newsTopic;   /* the News panel's rows answer a search then: they are not the day's news */
+  sections.push({ h: heads.length ? 'Today\u2019s headlines' : topic ? 'Today\u2019s headlines: not shown while the News panel is searching a topic' : 'Today\u2019s headlines: none yet', rows: heads.map(n => ({ news: true, h: n.what, url: n.url, by: [n.src, n.t].filter(Boolean).join(', ') })) });
+  sections.push({ plain: true, rows: ['Threats and events are picked out of the headlines by an AI model, which can miss one or misjudge one: open the headline before acting on it. The headlines are the News panel\u2019s, newest first.'] });
+  return { k: 'news', name: 'News', list: true, sub: counts ? 'threats and events read at ' + w.at : '', asOf: null, sections };
+}
 function ggDetailFig(k, d) {
   const dl = d.dial;
   if (!dl) return null;
@@ -628,21 +651,30 @@ function ggDetailFig(k, d) {
   fig.appendChild(side);
   return fig;
 }
-function ggDetailFill(k) {
+function ggDetailFill(k, list) {
   const body = document.getElementById('ggDetailBody'), title = document.getElementById('ggDetailTitle'), sub = document.getElementById('ggDetailSub');
   if (!body || !ggInput) return false;
   let d = null;
-  try { d = k === 'news' ? layersNewsDetail(ggWatchModel()) : layersGaugeDetail(k, ggInput[0], ggInput[1]); } catch (e) { console.warn('Gauges: the detail failed', e && e.message); }
+  try { d = k !== 'news' ? layersGaugeDetail(k, ggInput[0], ggInput[1]) : list ? ggNewsList(ggWatchModel()) : layersNewsDetail(ggWatchModel()); } catch (e) { console.warn('Gauges: the detail failed', e && e.message); }
   if (!d) return false;
   title.textContent = d.name;
-  sub.textContent = k === 'news' ? 'events under way or dated in the next 7 days' : (k === 'big' ? 'what the big needle is and how it is summed' : 'what this gauge is and how to read it') + (d.asOf ? ' · close of ' + lyDay(d.asOf) : '');
+  sub.textContent = d.list ? d.sub : k === 'news' ? 'events under way or dated in the next 7 days' : (k === 'big' ? 'what the big needle is and how it is summed' : 'what this gauge is and how to read it') + (d.asOf ? ' · close of ' + lyDay(d.asOf) : '');
   let n = 0;
   const fig = ggDetailFig(k, d);
   body.replaceChildren(...(fig ? [fig] : []), ...d.sections.map(sec => {
     const box = el('section', 'gg-dsec'), list = el('ol', 'gg-dl');
+    if (sec.plain) { box.append(...sec.rows.map(t => el('p', 'gg-dsay', t))); return box; }   /* a sentence of the list's own, with no number: only the news is counted */
     list.start = n + 1;
     for (const row of sec.rows) {
       n++;
+      if (row.news) {   /* a headline of today: itself (a link when the feed gave an https one), then who printed it and when */
+        const li = el('li', 'gg-dli gg-dli--news');
+        let head = el('span', 'gg-dhead', row.h);
+        if (row.url) { head = el('a', 'gg-dhead', row.h); head.href = row.url; head.target = '_blank'; head.rel = 'noopener noreferrer'; }
+        li.append(head, ...(row.by ? [el('span', 'gg-dby', row.by)] : []));
+        list.appendChild(li);
+        continue;
+      }
       const li = el('li', 'gg-dli' + (row.note ? ' gg-dli--note' : '') + (row.reading || row.sum ? ' gg-dli--key' : '') + (row.words || sec.src ? ' gg-dli--words' : ''));
       li.append(el('span', 'gg-dk', row.k + (row.d ? ', ' + lyDay(row.d) : '')));
       if (!row.note) li.append(el('span', 'gg-dv', row.v));
@@ -657,10 +689,11 @@ function ggDetailFill(k) {
       }
       list.appendChild(li);
     }
-    box.append(el('h3', 'gg-dh', sec.h), list);
+    box.append(el('h3', 'gg-dh', sec.h), ...(sec.rows.length ? [list] : []));
     return box;
   }));
   body.dataset.k = k;
+  body.dataset.list = d.list ? '1' : '';
   return true;
 }
 /* renderGauges replaced every dial, so the open list's way back is the NEW button of the same gauge: the dialog is
@@ -676,8 +709,11 @@ function ggDetailRebind() {
 }
 function closeGaugeDetail() { ggOpen = null; closeModal(document.getElementById('ggDetailBackdrop')); }
 function openGaugeDetail(k, opener) {
-  if (!ggDetailFill(k)) return;
-  ggOpen = k; ggOpenLine = !!(opener && opener.closest && opener.closest('#ggAlert'));
+  /* from a news line that carries news: the news as a list. From a dial, that gauge's write-up; and from a line that
+     only says the watch has no list ("see why"), the News watch's write-up too, which is where the why is */
+  const line = !!(opener && opener.closest && opener.closest('#ggAlert')), list = line && !opener.querySelector('.gg-alert-list--say');
+  if (!ggDetailFill(k, list)) return;
+  ggOpen = k; ggOpenLine = line; ggOpenList = list;
   openModal(document.getElementById('ggDetailBackdrop'), { initialFocus: document.getElementById('ggDetailClose'), restoreFocusTo: opener, onDismiss: closeGaugeDetail });
 }
 /* One listener for the panel: the dial's own button, or a click anywhere on its tile or on the big gauge. */
