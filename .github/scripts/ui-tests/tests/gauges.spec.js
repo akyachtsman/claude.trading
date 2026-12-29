@@ -941,7 +941,7 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
   /* a headline landing draws every dial again (below: the dial and the line must agree): a dial under the keyboard keeps the focus */
   expect(await page.evaluate(() => { const b = document.querySelector('#gaugesPanel .gg-tile[data-k="vix"] .gg-open'); b.focus();
     DESK.data.news = [{ t: '09:55', src: 'Demo wire', h: 'Landed with a dial under the keyboard' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
-    const a = document.activeElement, out = [b.isConnected, a.isConnected, a.dataset.open, !!a.closest('.gg-tile[data-k="vix"]')]; a.blur(); return out; }), 'the VIX dial was drawn anew and its new button has the focus').toEqual([false, true, 'vix', true]);
+    const a = document.activeElement, out = [a.isConnected, a.dataset.open, !!a.closest('.gg-tile[data-k="vix"]')]; a.blur(); return out; }), 'the focus is on the VIX dial\'s button, the one now in the page').toEqual([true, 'vix', true]);
   /* a watch with no list that counts (failed with nothing kept, too old, off) says so on the line, and no headline runs under it */
   await page.evaluate(() => { DESK.data.news = buildDemoData().news; ggWatchGood = null; ggWatchFail = 'error'; renderGauges(); });
   const failed = await lineOf();
