@@ -188,11 +188,12 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     const ink = { short: [probe('--gg-r1'), probe('--gg-r2')], buy: [probe('--gg-g1'), probe('--gg-g2')] };
     return [...document.querySelectorAll('#ggRows .gg-tile')].map(t => { const row = t.querySelector('.gg-sayrow'), tb = t.getBoundingClientRect(), dial = t.querySelector('svg').getBoundingClientRect(), mid = (dial.left + dial.right) / 2;
       const ws = [...row.querySelectorAll('.gg-sayw')].map(w => { const b = w.getBoundingClientRect(), cs = getComputedStyle(w), side = w.classList.contains('gg-sayw--short') ? 'short' : 'buy', on = w.classList.contains('is-on');
-        return { text: w.textContent, at: Number(w.dataset.at), side, on, caps: cs.textTransform, ink: cs.color === ink[side][on ? 1 : 0], px: parseFloat(cs.fontSize), l: b.left, r: b.right, top: b.top, bottom: b.bottom }; });
+        return { text: w.textContent, at: Number(w.dataset.at), side, on, caps: cs.textTransform, ink: cs.color === ink[side][on ? 1 : 0], lit: [Number(cs.fontWeight), Number(cs.opacity)], px: parseFloat(cs.fontSize), l: b.left, r: b.right, top: b.top, bottom: b.bottom }; });
       const full = ws.filter(w => w.text);
       return { k: t.dataset.k, needle: t.dataset.needle === '' ? null : Number(t.dataset.needle), words: full.map(w => [w.at, w.text]), sides: ws.map(w => [w.at, w.side]), on: full.filter(w => w.on).map(w => w.at),
         ok: full.every(w => w.caps === 'uppercase' && w.ink && w.px >= 9 && w.l >= tb.left - 0.5 && w.r <= tb.right + 0.5 && w.bottom <= dial.top + 1 && (w.at < 0 ? (w.l + w.r) / 2 < mid : (w.l + w.r) / 2 > mid)),
-        apart: full.length < 2 || full[1].l - full[0].r >= 4, rowTop: Math.round(row.getBoundingClientRect().top - tb.top), rowH: Math.round(row.getBoundingClientRect().height) }; }); });
+        apart: full.length < 2 || full[1].l - full[0].r >= 4, rowTop: Math.round(row.getBoundingClientRect().top - tb.top), rowH: Math.round(row.getBoundingClientRect().height),
+        lit: full.every(w => w.on ? w.lit[0] === 600 && w.lit[1] === 1 : w.lit[0] === 500 && w.lit[1] < 0.7 && w.lit[1] > 0.5), hid: row.getAttribute('aria-hidden'), tileTop: Math.round(tb.top), dialTop: Math.round(dial.top - tb.top) }; }); });
   const sayWant = await page.evaluate(() => Object.fromEntries([...LAYERS_GAUGES.list.map(g => g.k), 'events', 'news'].map(k => [k, JSON.parse(JSON.stringify(layersGaugeSay(k).words))])));
   expect(sayRows.length, 'every small tile has the row').toBe(12);
   for (const t of sayRows) {
@@ -201,7 +202,14 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
     expect([t.ok, t.apart], t.k + ': in capitals, in its side\'s shade, inside the tile, above the dial, over its own half, apart').toEqual([true, true]);
     expect(t.on, t.k + ': lit only on the side the needle leans to').toEqual(t.words.map(w => w[0]).filter(a => t.needle != null && (a < 0 ? t.needle < -20 : t.needle > 20)));
     expect(t.rowH, t.k + ': the row holds its height, words or not').toBeGreaterThanOrEqual(11);
+    expect(t.lit, t.k + ': the lit word is heavier (600, a face the page loads) and at full strength, the other lighter (500) and stepped back').toBe(true);
+    expect(t.hid, t.k + ': the row is a legend for the eye; the dial\'s own label gives the reading to a screen reader').toBe('true');
   }
+  /* the tiles of one line across the panel: their rows of words start level and so do their dials, words or not */
+  const tileLines = {};
+  for (const t of sayRows) (tileLines[t.tileTop] = tileLines[t.tileTop] || []).push(t);
+  for (const ts of Object.values(tileLines)) expect(ts.map(t => [t.k, t.rowTop, t.dialTop]), 'one line of tiles: the rows of words and the dials stand level').toEqual(ts.map(t => [t.k, ts[0].rowTop, ts[0].dialTop]));
+  expect(await page.evaluate(() => document.querySelector('link[href*="IBM+Plex+Sans"]').href.match(/IBM\+Plex\+Sans:wght@([0-9;]+)/)[1].split(';')), 'both weights of the words are faces the page loads').toEqual(expect.arrayContaining(['500', '600']));
   expect((fg => fg.words)(sayRows.find(t => t.k === 'fearGreed')), 'Fear & Greed on the panel: Greed and Fear').toEqual([[-50, 'Greed'], [50, 'Fear']]);
   expect([sayRows.find(t => t.k === 'news').words, sayRows.find(t => t.k === 'options').words], 'no words where the rules give none').toEqual([[], []]);
   const fit = await fitOf();
@@ -423,7 +431,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
       return { first: f === document.getElementById('ggDetailBody').firstElementChild, k: f.dataset.k, needle: f.dataset.needle, marks: marks.map(m => m.textContent), read: svg.querySelector('text.gg-val').textContent, touch,
         turn: needle ? needle.getAttribute('transform') : null, ticks: svg.querySelectorAll('.gg-tick').length, role: svg.getAttribute('role'), label: svg.getAttribute('aria-label'),
         word: f.querySelector('.gg-dfig-side .gg-chip').textContent, why: (f.querySelector('.gg-dfig-why') || {}).textContent || null, counts: (f.querySelector('.gg-dfig-side .gg-w') || {}).textContent || null, tone: (f.querySelector('.gg-dfig-side .gg-w') || {}).className || null, countsWhy: (f.querySelector('.gg-dfig-counts') || {}).textContent || null,
-        say: [...svg.querySelectorAll('text.gg-say')].map(t => { const b = box(t); return { text: t.textContent, at: Number(t.dataset.at), on: t.classList.contains('is-on'), tone: (t.getAttribute('class').match(/gg-say--(\w+)/) || [])[1], len: t.getComputedTextLength(), in: b[0] >= s[0] - 0.5 && b[2] <= s[2] + 0.5 && b[1] >= s[1] - 0.5 && b[2] > b[0], side: (b[0] + b[2]) / 2 < (s[0] + s[2]) / 2 ? 'left' : 'right' }; }),
+        say: [...svg.querySelectorAll('text.gg-say')].map(t => { const b = box(t); return { text: t.textContent, at: Number(t.dataset.at), on: t.classList.contains('is-on'), weight: Number(getComputedStyle(t).fontWeight), tone: (t.getAttribute('class').match(/gg-say--(\w+)/) || [])[1], len: t.getComputedTextLength(), in: b[0] >= s[0] - 0.5 && b[2] <= s[2] + 0.5 && b[1] >= s[1] - 0.5 && b[2] > b[0], side: (b[0] + b[2]) / 2 < (s[0] + s[2]) / 2 ? 'left' : 'right' }; }),
         max: [...svg.querySelectorAll('text.gg-max')].map(t => { const b = box(t), m = marks.map(box).sort((x, y) => Math.abs((x[1] + x[3]) / 2 - (b[1] + b[3]) / 2) + Math.abs((x[0] + x[2]) / 2 - (b[0] + b[2]) / 2) - Math.abs((y[1] + y[3]) / 2 - (b[1] + b[3]) / 2) - Math.abs((y[0] + y[2]) / 2 - (b[0] + b[2]) / 2))[0];
           return { text: t.textContent, tone: (t.getAttribute('class').match(/gg-max--(\w+)/) || [])[1], in: b[0] >= face[0] && b[2] <= face[2] && b[1] >= face[1] && b[3] <= face[3], by: marks.find(e => box(e)[0] === m[0] && box(e)[1] === m[1]).textContent, gap: Math.round(Math.max(m[0] - b[2], b[0] - m[2])), level: Math.abs((m[1] + m[3]) / 2 - (b[1] + b[3]) / 2) < 3 }; }),
         note: (f.querySelector('.gg-dfig-note') || {}).textContent || null, noteIn: (n => !n || (box(n)[0] >= p[0] && box(n)[2] <= p[2] + 0.5 && n.scrollWidth <= n.clientWidth + 1))(f.querySelector('.gg-dfig-note')),
@@ -437,6 +445,7 @@ test('S90: the Gauges panel draws one big buy-or-short gauge over a small gauge 
        in its side's shade; lit only on the side the needle leans to (past the neutral band) */
     expect(fig.say.map(w => [w.at, w.text, w.side, w.tone]), k + ': its words').toEqual(dl.say.words.map(w => [w[0], w[1].toUpperCase(), w[0] < 0 ? 'left' : 'right', w[0] < 0 ? 'short' : 'buy']));
     expect(fig.say.filter(w => !w.in || w.len < 20).map(w => w.text), k + ': every word drawn, inside the drawing').toEqual([]);
+    expect(fig.say.filter(w => w.weight !== (w.on ? 600 : 500)).map(w => w.text), k + ': the lit word is drawn heavier in a face the page loads (600 over 500)').toEqual([]);
     expect(fig.say.filter(w => w.on).map(w => w.at), k + ': the side the needle leans to is lit, and only it').toEqual(dl.say.words.map(w => w[0]).filter(a => dl.v != null && (a < 0 ? dl.v < -20 : dl.v > 20)));
     /* "max" beside the dial's highest number and "min" beside its lowest (his words), each level with its number,
        close to it, on the face, in its side's shade; none on a dial without end numbers */
@@ -734,7 +743,7 @@ test('S92: the news line scrolls slowly through every event, a short list too', 
       runW: runs[0].getBoundingClientRect().width, viewW: v.clientWidth, lines: (bs => Math.round((b.querySelector('.gg-alert-btn').getBoundingClientRect().height - parseFloat(bs.paddingTop) - parseFloat(bs.paddingBottom)) / parseFloat(bs.lineHeight)))(getComputedStyle(b.querySelector('.gg-alert-btn'))),
       copies: runs.map(r => [r.getAttribute('aria-hidden'), getComputedStyle(r).display !== 'none', r.querySelectorAll('.gg-alert-it').length]) }; });
   /* it always moves. A long reading: one line, moving left at the one slow speed
-     (40 px a second, whatever the list's length), a second copy closing the loop; it holds still under the pointer; a
+     (40 px a second however many events there are; a pass takes 8 seconds at least), a second copy closing the loop; it holds still under the pointer; a
      redraw of the panel does not send it back to its start; and reduced motion wraps every event instead. */
   await page.mouse.move(0, 0);
   await page.evaluate(() => { const a = ggWatchGood.alerts; ggWatchGood.alerts = [...a, ...a, ...a].map((x, i) => ({ ...x, what: x.what + ' (' + (i + 1) + ')' })); renderGauges(); });

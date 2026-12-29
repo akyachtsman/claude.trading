@@ -1744,11 +1744,16 @@
 .gg-tile { padding: 2px 4px 8px; text-align: center; min-width: 0; }
 .gg-name { margin: 0; font: 600 12px/1.4 var(--font-sans); color: var(--gg-ink); }
 /* the dial's two words, one over each half of a small gauge (the large dial writes them round its top) */
-.gg-sayrow { display: flex; justify-content: space-between; gap: 6px; width: 136px; max-width: 100%; min-height: 11px; margin: 0 auto 1px; font: 600 9px/11px var(--font-sans); letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
+.gg-sayrow { display: flex; justify-content: space-between; gap: 6px; width: 136px; max-width: 100%; min-height: 11px; margin: 0 auto 1px; font: 500 9px/11px var(--font-sans); letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; }
+/* the word on the side the needle leans to is the lit one: full strength and the heavier face, the other stepped back.
+   The weights are 500 and 600 because the page loads IBM Plex Sans at 400, 500 and 600 only: a 700 would be drawn with
+   the 600 face and show nothing. */
+.gg-sayw { opacity: .62; }
 .gg-sayw--short { color: var(--gg-r1); }
 .gg-sayw--buy { color: var(--gg-g1); }
-.gg-sayw--short.is-on { color: var(--gg-r2); font-weight: 700; }
-.gg-sayw--buy.is-on { color: var(--gg-g2); font-weight: 700; }
+.gg-sayw.is-on { opacity: 1; font-weight: 600; }
+.gg-sayw--short.is-on { color: var(--gg-r2); }
+.gg-sayw--buy.is-on { color: var(--gg-g2); }
 /* why the needle leans, above its dial: two lines kept for it, so the dials of a row stand level */
 .gg-why { margin: 0 auto 3px; max-width: 27ch; min-height: 2.5em; font: 400 10.5px/1.25 var(--font-sans); color: var(--gg-ink-2); }
 .gg-tile[data-lean="buy"] .gg-why, .gg-tile[data-lean="short"] .gg-why { color: var(--gg-ink); }
@@ -1793,11 +1798,12 @@
 .gg-dfig-note { margin: 0; max-width: 400px; text-align: center; font: 400 var(--font-xs)/1.4 var(--font-sans); color: var(--gg-ink-2); }   /* what the dial's numbers are */
 /* a large dial's two words, round the top: each side's own light shade, the side the needle leans to in its full one;
    and "max" beside the dial's highest number, "min" beside its lowest */
-.gg-say { font-family: var(--font-sans); font-weight: 600; letter-spacing: .14em; text-anchor: middle; }
+.gg-say { font-family: var(--font-sans); font-weight: 500; letter-spacing: .14em; text-anchor: middle; }
 .gg-say--short { fill: var(--gg-r1); }
 .gg-say--buy { fill: var(--gg-g1); }
-.gg-say--short.is-on { font-weight: 700; fill: var(--gg-r2); }
-.gg-say--buy.is-on { font-weight: 700; fill: var(--gg-g2); }
+/* the lit word takes the heaviest face the page loads (600; a 700 would be drawn with it and show nothing) */
+.gg-say--short.is-on { font-weight: 600; fill: var(--gg-r2); }
+.gg-say--buy.is-on { font-weight: 600; fill: var(--gg-g2); }
 .gg-t.gg-max { font-weight: 600; letter-spacing: .08em; }
 .gg-t.gg-max--short { fill: var(--gg-r1); }
 .gg-t.gg-max--buy { fill: var(--gg-g1); }

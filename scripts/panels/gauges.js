@@ -204,6 +204,7 @@ function ggOpener(fan, k, name) {
    (the news watch, the options tile) keeps the empty row, so every dial of a row stands at one height. */
 function ggSayRow(k, v) {
   const row = el('div', 'gg-sayrow'), words = k ? layersGaugeSay(k).words : [], Z = LAYERS_GAUGES.zones;
+  row.setAttribute('aria-hidden', 'true');   /* a legend for the eye: read aloud, two bare words would pass for the reading, which the dial's own label gives */
   for (const at of [-50, 50]) {
     const w = words.find(x => x[0] === at), on = !!w && v != null && (at < 0 ? v < Z[3] : v > Z[4]);
     const s = el('span', 'gg-sayw gg-sayw--' + (at < 0 ? 'short' : 'buy') + (on ? ' is-on' : ''), w ? w[1] : '');
