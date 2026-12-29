@@ -328,10 +328,13 @@ function yahooQuote(q: any): Quote {
 }
 
 /* ── the small-cap roster: Yahoo's screener, biggest first ────────────────────
-   3,750 rows leave room above rank 3,000 for the preferreds and second share
-   classes that are dropped. */
+   3,650 rows leave room above rank 3,000 for the preferreds and second share
+   classes that are dropped. The pages OVERLAP by 50: Yahoo's order moves a few
+   places from one page to the next (up to 16 seen), so pages laid end to end
+   lost about 30 companies a read at the seams. screenerCompanies drops repeats. */
 const SCREENER_PAGE = 250;   // Yahoo's ceiling for one page
-const SCREENER_PAGES = 15;
+const SCREENER_STEP = 200;
+const SCREENER_PAGES = 18;
 const SCREENER_QUERY = {
   operator: 'and',
   operands: [
@@ -366,7 +369,7 @@ export function screenerCompanies(rows: unknown[]): Map<string, Quote> {
   return new Map([...byCompany.values()].map(({ sym, q }) => [sym, q]));
 }
 
-/* Every page or none: a missing (or short) page would move every company below it up 250
+/* Every page or none: a missing (or short) page would move every company below it up 200
    ranks and draw the wrong band, so a page gets a second try and then the whole
    read fails (the caller keeps its last good map). */
 async function yahooScreener(auth: { cookie: string; crumb: string }): Promise<Map<string, Quote>> {
@@ -379,7 +382,7 @@ async function yahooScreener(auth: { cookie: string; crumb: string }): Promise<M
       method: 'POST',
       headers: { ...UA, cookie: auth.cookie, 'content-type': 'application/json' },
       body: JSON.stringify({
-        size: SCREENER_PAGE, offset: n * SCREENER_PAGE, sortField: 'intradaymarketcap', sortType: 'DESC',
+        size: SCREENER_PAGE, offset: n * SCREENER_STEP, sortField: 'intradaymarketcap', sortType: 'DESC',
         quoteType: 'EQUITY', query: SCREENER_QUERY, userId: '', userIdType: 'guid',
       }),
       signal: AbortSignal.timeout(Math.min(FETCH_TIMEOUT_MS, Math.max(250, deadline - Date.now()))),
