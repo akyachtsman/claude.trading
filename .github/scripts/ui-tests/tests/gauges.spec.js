@@ -899,7 +899,7 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
     const anim = tk.getAnimations()[0], tm = anim.effect.getComputedTiming(); anim.currentTime = tm.delay + 3.6 * tm.duration; await frames(3);
     DESK.data.news = [{ t: '09:10', src: 'Demo wire', h: 'Waiting while the line is resized' }, ...DESK.data.news]; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' });
     const before = [ggAlertLate, parseFloat(getComputedStyle(tk).animationDuration)], t0 = turns;
-    view.style.flex = 'none'; view.style.width = Math.round(view.clientWidth * 0.6) + 'px'; ggAlertFit(); await frames(6);
+    view.style.flex = 'none'; view.style.width = Math.round(view.clientWidth * 0.75) + 'px'; ggAlertFit(); await frames(6);   /* 3.6 passes of the old length are 4.8 of the new: the middle of a pass, not its end */
     const out = { before, after: [ggAlertLate, parseFloat(getComputedStyle(tk).animationDuration), bar.querySelector('.gg-alert-hl').textContent], reported: turns - t0 };
     view.style.flex = ''; view.style.width = ''; tk.removeEventListener('animationiteration', count); DESK.data.news = keep[0]; ggWatchGood.alerts = keep[1]; renderGauges(); return out; });
   expect([refit.before[0], refit.after[0], refit.after[2]], 'a row waiting, and still waiting after the resize, the old row on the line').toEqual([true, true, 'Demo wire One short row']);
