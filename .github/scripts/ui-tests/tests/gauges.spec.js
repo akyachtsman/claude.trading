@@ -898,7 +898,7 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
     bar.querySelector('.gg-alert-track').getAnimations()[0].currentTime = 0;   /* back at its start, where the line takes new rows at once */
     ggWatchGood.alerts = []; DESK.data.news = [{ t: '09:00', src: 'Demo wire', h: 'One short row' }]; renderGauges();   /* a short list: its pass is as long as the line is wide */
     const view = bar.querySelector('.gg-alert-view'), tk = bar.querySelector('.gg-alert-track'), w0 = view.clientWidth, secs = () => parseFloat(getComputedStyle(tk).animationDuration);
-    const narrow = on => { view.style.flex = on ? 'none' : ''; view.style.width = on ? Math.round(w0 * 0.75) + 'px' : ''; ggAlertFit(); };
+    const narrow = on => { view.style.flex = on ? 'none' : ''; view.style.width = on ? Math.round(w0 * (w0 > 480 ? 0.75 : 2.5)) + 'px' : ''; ggAlertFit(); };   /* narrower; on a phone wider, where a pass is at its eight-second floor already */
     const d1 = secs(); narrow(true); const d2 = secs(); narrow(false); await frames(3);
     let n = 2; const at = k => (k + 0.5) * d2 / d1; while (n < 12 && (Math.floor(at(n)) === n || Math.abs(at(n) % 1 - 0.5) > 0.4)) n++;   /* (n + ½) passes of the new length, in another pass of the old, clear of its ends */
     let turns = 0; const count = () => { turns++; }; tk.addEventListener('animationiteration', count);
