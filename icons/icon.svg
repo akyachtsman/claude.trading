@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Every edge sits on an even number, so the 16px browser tab draws it sharp (1px = 2 units). -->
+  <rect width="32" height="32" rx="6" fill="#020305"/>
+  <path fill="#E8B04A" d="M4 14h2v2h2v10h-2v2h-2v-2h-2v-10h2zM14 8h2v2h2v10h-2v2h-2v-2h-2v-10h2zM24 4h2v2h2v10h-2v2h-2v-2h-2v-10h2z"/>
+</svg>
