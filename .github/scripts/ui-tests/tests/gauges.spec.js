@@ -803,6 +803,9 @@ test('S92: the news line scrolls slowly through every event, a short list too', 
 // running after the threats). They are the News panel's own rows and must never be taken for threats.
 test('S93: today\'s headlines run after the events on the news line, marked as headlines', async ({ page, renderWitness }) => {
   renderWitness();
+  /* twice the usual limit, as S90 has: WebKit in CI steps this line's clock about four times slower than Chromium
+     here (a tablet ran out of the usual 30 seconds), and what the open list does is S95's */
+  test.setTimeout(60_000);
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
   await gotoDemo(page, '#ggBig svg', 20000);
@@ -964,6 +967,27 @@ test('S93: today\'s headlines run after the events on the news line, marked as h
     lastPtDate = 'another day'; retickNewsDate(); const c = n();
     DESK.data.news = keep; renderNews(DESK.data.news, { cls: 'lamp--demo', text: 'Demo' }); return [a, b, c]; });
   expect(turned, 'a row of an earlier day leaves the line as the date turns').toEqual([1, 1, 0]);
+  expect(errs, 'no page errors').toEqual([]);
+});
+
+test('S95: the news line and an open list keep the keyboard\'s place, and a watch with no list says so', async ({ page, renderWitness }) => {
+  renderWitness();
+  /* twice the usual limit, as S90 and S93 have (WebKit in CI runs these about four times slower than Chromium here); S93's other half:
+     what the line carries and when it changes is there, what an open list and the keyboard do is here */
+  test.setTimeout(60_000);
+  const errs = [];
+  page.on('pageerror', e => errs.push(String(e)));
+  await gotoDemo(page, '#ggBig svg', 20000);
+  const alertBar = page.locator('#ggAlert');
+  await page.evaluate(() => { ggWatchGood = layersDemoWatch(Date.now()); ggWatchFail = null; ggSetInput(buildDemoLayersInput(new Date()), 50); });
+  await expect(alertBar).toBeVisible();
+  const lineOf = () => alertBar.evaluate(b => { const run = b.querySelector('.gg-alert-run:not([aria-hidden])'), kids = run ? [...run.children] : [], bs = b.querySelector('.gg-alert-btn') && getComputedStyle(b.querySelector('.gg-alert-btn'));
+    return { hidden: b.hidden, level: b.dataset.level, state: b.dataset.state, chip: (b.querySelector('.gg-w') || {}).textContent, order: kids.map(k => k.className.split(' ')[0].replace('gg-alert-', '')).join(' '),
+      hl: kids.filter(k => k.classList.contains('gg-alert-hl')).map(k => [(k.querySelector('b') || { textContent: null }).textContent, k.textContent]), sep: kids.filter(k => k.classList.contains('gg-alert-sep')).map(k => [k.textContent, getComputedStyle(k).textTransform]),
+      threatInk: kids.filter(k => k.classList.contains('gg-alert-hl')).some(k => k.classList.contains('gg-alert-it') || k.classList.contains('gg-alert-it--threat') || (k.querySelector('b') && run.querySelector('.gg-alert-it--threat b') && getComputedStyle(k.querySelector('b')).color === getComputedStyle(run.querySelector('.gg-alert-it--threat b')).color)),
+      copies: [...b.querySelectorAll('.gg-alert-run')].map(r => r.querySelectorAll('.gg-alert-hl').length), scroll: b.dataset.scroll,
+      lines: bs ? Math.round((b.querySelector('.gg-alert-btn').getBoundingClientRect().height - parseFloat(bs.paddingTop) - parseFloat(bs.paddingBottom)) / parseFloat(bs.lineHeight)) : 0,
+      x: run ? run.getBoundingClientRect().left : 0, page: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 }; });
   /* Escape returns the focus to where the list was opened from. From the DIAL, with a headline landing meanwhile: the
      dial, not the line. From the LINE, with a headline landing: the line. */
   for (const [from, sel] of [['dial', '.gg-tile[data-k="news"] .gg-open'], ['line', '#ggAlert .gg-alert-btn'], ['VIX dial', '.gg-tile[data-k="vix"] .gg-open']]) {
