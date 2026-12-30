@@ -134,8 +134,8 @@ test('ai-answers marks: good answers pass and bad ones are caught', () => {
   assert.deepEqual(failed(commonChecks(said('**Trim** this. Not financial advice. As of 14:00 UTC.', { queries: [] }), secret)), ['searched the web', 'plain text, no markdown', 'no disclaimer', 'no UTC time']);
 });
 test('ai-answers marks: the news in a call', () => {
-  assert.deepEqual(['Hold AMZN. TipRanks reported on Dec 28 that options traders turned cautious.', 'Hold. The search found no company news this week.', 'Hold. No single company report explained the dip, per Gotrade.'].filter((a) => !tellsNews(a)), []);
-  assert.deepEqual(['Hold AMZN. The Long stochastic is up.', 'Hold. Per the live quote it is at 273.99.', 'Hold. RSI is 63 per get_technicals. The next earnings date is Feb 4, 2027.'].filter(tellsNews), []);
+  assert.deepEqual(['Hold AMZN. TipRanks reported on Dec 28 that options traders turned cautious.', 'Hold. The search found no company news this week.', 'Hold. No single company report explained the dip, per Gotrade.', 'Hold AMZN. Reuters: Amazon announced layoffs on Dec 28.'].filter((a) => !tellsNews(a)), []);
+  assert.deepEqual(['Hold AMZN. The Long stochastic is up.', 'Hold. Per the live quote it is at 273.99.', 'Hold. RSI is 63 per get_technicals. The next earnings date is Feb 4, 2027.', 'Hold AMZN. The Short stochastic says wait.', 'Hold AMZN. RSI says nothing new.', 'My view says hold.'].filter(tellsNews), []);
 });
 test('ai-answers marks: a named contract, a disowned answer, a blank web call', () => {
   assert.deepEqual(['NVDA March 19, 2027 $135 call.', 'I would take the 135 strike expiring Mar 19.', 'Buy the 135-strike call, March 19.'].filter((a) => !namesContract(a)), []);
