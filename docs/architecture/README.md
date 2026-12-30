@@ -52,7 +52,7 @@ first, then edit. When you change behaviour, update the matching topic file (and
 - **Cross-references inside the moved text** that say "below", "above" or "see that entry"
   resolve as follows:
   - "the `overscroll-behavior` trap below" and "the dead-wheel trap below" point to
-    claude.directives' `directives/design.md` → *iPhone and iPad*, and `.main/RULINGS.md` → *Page*;
+    claude.directives' `directives/design.md` → *iPhone and iPad*, and `.main/GLOBAL_INDEX.md` → *Exceptions*;
   - "see the accepted residual under Security Constraints" points to `.main/SECURITY.md`;
   - "see that entry below" (`config-and-widgets.md`, the heatmap ETF cut) points to
     `edge-feeds-and-heatmap.md`;

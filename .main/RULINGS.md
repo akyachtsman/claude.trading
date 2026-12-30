@@ -30,8 +30,6 @@ The user's standing rulings, the rule alone. Panel-specific rulings live with th
   (2026-12-09; resume with `active := true` once a schedule is saved).
 
 ## Page
-- Stricter than `design.md` → *iPhone and iPad*: no `overscroll-behavior` shorthand or `-y` form anywhere on
-  this page, dialogs and pop-overs included (S42 scans every rule and inline style).
 - The three charts are the **Long, Short and Daily stochastic** (owner, 2026-12-29; Pro 1, 2, 3 before). Daily is the
   15-minute day-trading chart; the 14-3-3 on daily bars is Short, wherever it is named. Say "Long stochastic" / "Short
   stochastic" in full where the bare word could read as a trade. → `docs/architecture/charts-panes-and-stochastics.md`

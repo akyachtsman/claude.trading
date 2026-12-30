@@ -28,6 +28,9 @@ This is a code project: the shared index's "Code work" table applies in full.
 - **Edge functions** (`CODE_REUSE.md` section 1, one definition): each edge function stays one self-contained
   file, with no shared `_shared/` module; `tools/unit/server-copies.test.mjs` keeps the copied helpers in step
   (settled by the owner). Revisit when a bug is traced to copies drifting apart. → [CODING.md](CODING.md)
+- **Overscroll** (`design.md` → *iPhone and iPad*, which allows `overscroll-behavior: contain` on pop-overs and
+  dialog bodies): stricter here, no shorthand and no `-y` form anywhere on the page, dialogs and pop-overs
+  included (owner, ruling D of the Strategies rules file; S42 scans every rule and inline style). → [DESIGN.md](DESIGN.md)
 - **Scheduled jobs** (`global.md` → *Automations*, no database scheduler): `desk-ibkr-sync` and
   `desk-cron-ask` stay on `pg_cron`, so the cron secret never gets a copy in GitHub (owner, 2026-11-04).
   Revisit when a job fails because of `pg_cron` itself, or the user asks. → [CI.md](CI.md)
