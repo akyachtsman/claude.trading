@@ -19,7 +19,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   destructive-SQL detector, so a live run goes through a claude.ai chat (*Applying a migration* below); it passed on the scratch replay. The
   switch `DESK_SIM_LIVE` (`scripts/config.js`) is ON since; false takes the panel out of live with no deploy. Option prices come from
   `quote-proxy`, which takes an OCC contract since v21 (2026-11-16, below). A trade's DAILY bars (only the closes before a week,
-  month or year began) are read once per New York day, its price (`info`) on every poll (dashboard review E5, 2026-12-09:
+  month or year began) are read once per New York day (a stock's again after the opening bell, and until an answer names its splits), its price (`info`) on every poll (dashboard review E5, 2026-12-09:
   `simQuote`'s `seriesDay`; a forced or failed read asks again; S85). The simulation is no money the owner holds; never put a real holding in a fixture.
 - **Real positions against the limits** (owner 2026-12-25: "use the simulated training as that panel and include real trades and simulated
   trades", "an indicator that says this is simulated versus real money", "alerts and red boxes around the position ... updated during
@@ -48,7 +48,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
     session before when the expiry day has none), dated 4:00 PM that day (`settled`). It needs that very bar, read on a later day; without it
     the trade stays open and unpriced and the row says so. A worthless option closes at 0, which `simTradeNumbers` counts for a CLOSED trade
     only. Yahoo drops a contract once it expires, so a week, month or year that began while it was open has no base for it and the total says
-    a trade is left out. `quote-proxy` carries 800 daily bars (about 3 years): an older expiry reads as not settled.
+    a trade is left out. An expiry is no sale at the line, so it starts no wait (ruling S). `quote-proxy` carries 800 daily bars (about 3 years): an older expiry reads as not settled.
   - *Splits:* `quote-proxy` names a stock's splits in its daily answer (`splits: [{ t, n, d }]`; absent for a contract or from the fallback
     source). One counts from its opening bell (`simPriceDay`), so the bars are read again after the bell. Shares are multiplied, prices divided
     (`fac`), the option line and the readings' price with them. A closed trade keeps the shares it was closed with, and the feed is brought back

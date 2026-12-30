@@ -998,6 +998,13 @@ test('S99: an expired simulated option closes at its value on the expiry day, an
     try { simQuotes.set('ZZQA', { ...was, splits: [], barsFor: '2026-11-13' }); await simQuote('ZZQA', false); return [simSplitsKnown(simStored.find(t => t.id === '1')), simQuotes.get('ZZQA').series === was.series]; }
     finally { window.deskQuote = real; simQuotes.set('ZZQA', was); }
   }), 'nor do its bars stand beside it').toEqual([false, true]);
+  // an option that expires past its line was not sold at it: it starts no wait on that fund (ruling S)
+  expect(await live.evaluate(() => {
+    const was = simStored;
+    simStored = was.map(t => (t.id === '3' ? { ...t, snap: { line: simLineFor(5, null, '2026-11-02') } } : t)); simViewBuild();
+    const t = simTrades.find(x => x.id === '3'), out = [!!t.settled, simLineState(t).state, lyLineSales()];
+    simStored = was; simViewBuild(); return out;
+  })).toEqual([true, 'line', {}]);
   // closed: both expired options, at 12.50 and at nothing
   await live.locator('#simTabs [data-tab="closed"]').click();
   await expect(live.locator('#simList .sim-row')).toHaveCount(2);
