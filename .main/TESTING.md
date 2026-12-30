@@ -146,6 +146,7 @@ Every sandbox's facts, the browser ladder and the wrapper config: the shared `.m
 | S96 | A click on the news line lists all the news, one short paragraph an item; the News watch dial keeps its write-up |
 | S97 | The news is asked for with the tickers held, the sweeps with the PIN; a refused PIN locks the tab and is not sent again |
 | S98 | A hand-loaded chart follows the day; a 5-minute move is never the day's change; round-the-clock maps lamped by age |
+| S99 | An expired simulated option closes at its value on the expiry day; a split adjusts the shares and the entry price |
 
 ## AI answer check
 `tools/ai-answers/` asks the app's own committed AI code (desk-ask, desk-news) a fixed set of questions with the real models,

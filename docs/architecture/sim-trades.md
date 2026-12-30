@@ -19,7 +19,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   destructive-SQL detector, so a live run goes through a claude.ai chat (*Applying a migration* below); it passed on the scratch replay. The
   switch `DESK_SIM_LIVE` (`scripts/config.js`) is ON since; false takes the panel out of live with no deploy. Option prices come from
   `quote-proxy`, which takes an OCC contract since v21 (2026-11-16, below). A trade's DAILY bars (only the closes before a week,
-  month or year began) are read once per New York day, its price (`info`) on every poll (dashboard review E5, 2026-12-09:
+  month or year began) are read once per New York day (a stock's again after the opening bell, and until an answer names its splits), its price (`info`) on every poll (dashboard review E5, 2026-12-09:
   `simQuote`'s `seriesDay`; a forced or failed read asks again; S85). The simulation is no money the owner holds; never put a real holding in a fixture.
 - **Real positions against the limits** (owner 2026-12-25: "use the simulated training as that panel and include real trades and simulated
   trades", "an indicator that says this is simulated versus real money", "alerts and red boxes around the position ... updated during
@@ -41,8 +41,26 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   Accounts panel. The real symbols ride the panel's own poll (`simRefreshQuotes`: one `info` call a symbol, no bars; 60 s while the session
   is open, 15 min otherwise). Not read, because the import carries open positions with value and result only: purchase dates (no 21-session
   clock on a real position), parts of an index holding, closed real trades.
+- **Expired options and stock splits** (owner 2026-12-29: close an expired option "at what it's worth that day, and adjust share counts when
+  a stock splits"). Both are READ, never written: `simStored` holds the rows as the table keeps them and `simViewBuild` makes `simTrades` of
+  them with `simTradeNow` (pure, `scripts/sim.js`) after every read of the table and of the prices. The demo's trades are left as they are.
+  - *Expiry:* from the New York day after it, an open option is closed at its intrinsic value at the stock's close on its last session (the
+    session before when the expiry day has none), dated 4:00 PM that day (`settled`). It needs that very bar, read on a later day; without it
+    the trade stays open and unpriced and the row says so. A worthless option closes at 0, which `simTradeNumbers` counts for a CLOSED trade
+    only. Yahoo drops a contract once it expires, so a week, month or year that began while it was open has no base for it and the total says
+    a trade is left out. An expiry is no sale at the line, so it starts no wait (ruling S). `quote-proxy` carries 800 daily bars (about 3 years): an older expiry reads as not settled.
+  - *Splits:* `quote-proxy` names a stock's splits in its daily answer (`splits: [{ t, n, d }]`; absent for a contract or from the fallback
+    source). One counts from its opening bell (`simPriceDay`), so the bars are read again after the bell. Shares are multiplied, prices divided
+    (`fac`), the option line and the readings' price with them. A closed trade keeps the shares it was closed with, and the feed is brought back
+    into them (`after`, `simQuoteIn`). An option follows a split into a whole number of new shares (new strike, symbol and contract count); any
+    other leaves the contract as it was, with no price until it expires. A trade opened before the bell on the split's own day is taken as
+    priced in the old shares: one typed at the new price that morning reads wrong.
 
 ## Load-bearing rules
+
+- The table keeps a trade, its exit too, in the units of the day it was OPENED: `simCloseTrade` and `simClosePart` turn what the panel shows
+  back (`fac`) before they save. "Splits not known" (`simSplitsKnown`: not read in the session the price belongs to) is never "no split": no
+  crossing is kept, no expiry settled, and a sale reads them first, or asks for a second press when they cannot be read. Code that changes stored rows goes through `simStored`, never `simTrades`.
 
 - Real positions are drawn only while `simOn()`, from `simAccounts()`: the demo's accounts in demo, in live only what the accounts door
   answered (`DESK.privateAsOf`). A demo page forced live lists and prices none of the demo's (S85); Lock clears them (`renderSim`'s locked

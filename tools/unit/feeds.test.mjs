@@ -230,6 +230,21 @@ test('quote-proxy handler: an option contract goes to Yahoo as it is, for bars a
   assert.equal(bad.status, 400, 'month 13 is refused before anything is fetched');
 });
 
+test('quote-proxy handler: a stock\'s daily answer carries its splits, oldest first; a contract, an intraday or a fallback answer names none', async () => {
+  const urls = [], body = yahooChartBody(dailyBars(40));
+  body.chart.result[0].events = { splits: { b: { date: 1763389800, numerator: 10, denominator: 1 }, a: { date: 1436967000, numerator: 7, denominator: 1 }, bad: { date: 1436967000, numerator: 0, denominator: 1 }, junk: null } };
+  const e = qp({ fetch: (u) => { urls.push(String(u)); return Promise.resolve(json(body)); } });
+  const r = await call(e, qpReq({ symbol: 'NFLX' }));
+  assert.match(urls[0], /interval=1d&includePrePost=false&events=split$/);
+  assert.deepEqual(r.body.splits, [{ t: '2015-07-15', n: 7, d: 1 }, { t: '2025-11-17', n: 10, d: 1 }]);
+  const c = await call(e, qpReq({ symbol: 'AAPL261218C00200000' }));
+  assert.equal('splits' in c.body, false); assert.doesNotMatch(urls[1], /events=/);
+  const i = await call(e, qpReq({ symbol: 'NFLX', kind: 'intraday' }));
+  assert.equal('splits' in i.body, false); assert.doesNotMatch(urls[2], /events=/);
+  const none = qp({ fetch: () => Promise.resolve(json(yahooChartBody(dailyBars(40)))) });
+  assert.deepEqual((await call(none, qpReq({ symbol: 'MSFT' }))).body.splits, [], 'read, and there was none');
+});
+
 test('quote-proxy handler: a malformed bar timestamp skips that BAR, never the whole symbol (audit I7)', async () => {
   const bars = dailyBars(40);
   bars[5][0] = null;   // JSON has no NaN: Yahoo's gap arrives as null

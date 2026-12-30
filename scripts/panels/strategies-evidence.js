@@ -221,7 +221,7 @@ function lyTipSim(t) {
   tip.textContent = '';
   const p = simParsed(t), s = simSnapOf(t), st = lyData ? lyStock(p.under) : null, now = st ? simSnapshot(p.under) : null;
   const h = el('div', 'ly-tip-h');
-  h.append(el('span', null, p.under + (p.kind === 'option' ? ' ' + simContractLabel(p) : '') + ' · ' + (t.side === 'sell' ? 'SELL ' : 'BUY ') + t.qty),
+  h.append(el('span', null, p.under + (p.kind === 'option' ? ' ' + simContractLabel(p) : '') + ' · ' + (t.side === 'sell' ? 'SELL ' : 'BUY ') + simQty(t.qty)),
     el('span', 'ly-tp', 'opened ' + ((askWhen(t.openedAt) || {}).t || '—')));
   tip.appendChild(h);
   if (!s && !now) { tip.appendChild(el('div', 'ly-tip-f', p.under + ' is not on the Strategies Chart, so no readings were recorded.')); return; }

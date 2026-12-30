@@ -645,3 +645,102 @@ test('a share class is one symbol however it is written, and an option keeps its
   const acct = { accounts: [{ account_key: 1, nav: 1, day_pnl: 0, total_unrl: 0, cash: 0, as_of: '2026-12-11', positions: [{ sym: 'ZZZ B', qty: 1, mkt: 1 }, { sym: 'SPY   261218C00600000', qty: 1, mkt: 1 }] }], equity: [] };
   assert.deepEqual(Array.from(d.mapDashboardPayload(acct).accounts[0].positions, (p) => p.sym), ['ZZZ.B', 'SPY   261218C00600000']);
 });
+
+/* ── stock splits and expired options (owner 2026-12-29) ── */
+const TR = (o) => ({ id: '1', side: 'buy', qty: 100, mult: 1, entry: 200, note: '', openedAt: '2026-11-02T15:00:00Z', snap: null, closedAt: null, exit: null, exitSnap: null, partOf: null, ...o });
+const S41 = [{ t: '2026-11-10', n: 4, d: 1 }];
+const NOW = new Date('2026-11-16T15:00:00Z');   /* a Monday, the session open */
+
+test('a 4-for-1 split: four times the shares at a quarter of the price, the same cost and an unchanged result', () => {
+  const d = load(), raw = TR({ sym: 'ZZQA', snap: { asOf: '2026-10-30', px: 196, buy: 61 } });
+  const t = d.simTradeNow(raw, { splits: S41 }, NOW);
+  assert.equal(t.qty, 400); assert.equal(t.entry, 50); assert.equal(t.fac, 4); assert.equal(t.after, 1);
+  assert.equal(t.snap.px, 49); assert.equal(t.snap.buy, 61);
+  assert.equal(raw.qty, 100, 'the stored row is not touched');
+  const n = d.simTradeNumbers({ ...t, openedDay: '2026-11-02' }, { price: 55, prev: 54 }, '2026-11-16');
+  assert.equal(n.cost, 20000); assert.equal(n.pnl, 2000); assert.ok(Math.abs(n.pct - 10) < 1e-9);
+});
+
+test('a split counts from its opening bell, never before the trade was opened, and a reverse one the other way', () => {
+  const d = load(), at = (iso, o) => d.simTradeNow(TR({ sym: 'ZZQA', ...o }), { splits: S41 }, new Date(iso));
+  assert.equal(at('2026-11-10T14:00:00Z').qty, 100, '9:00 in New York on the day: the price is still the old share');
+  assert.equal(at('2026-11-10T14:31:00Z').qty, 400);
+  assert.equal(at('2026-11-16T15:00:00Z', { openedAt: '2026-11-10T15:00:00Z' }).qty, 100, 'bought after it took effect');
+  const r = d.simTradeNow(TR({ sym: 'ZZQA' }), { splits: [{ t: '2026-11-10', n: 1, d: 8 }] }, NOW);
+  assert.equal(r.qty, 12.5); assert.equal(r.entry, 1600);
+  const raw = TR({ sym: 'ZZQA' });
+  for (const u of [undefined, {}, { splits: null }, { splits: [] }, { splits: [{ t: 'x', n: 4, d: 1 }, { t: '2026-11-10', n: 0, d: 1 }] }]) assert.equal(d.simTradeNow(raw, u, NOW), raw, 'no split read: the row as it is');
+});
+
+test('a closed trade keeps the shares it was closed with; the feed is brought back into them', () => {
+  const d = load();
+  const before = d.simTradeNow(TR({ sym: 'ZZQA', closedAt: '2026-11-06T15:00:00Z', exit: 220 }), { splits: S41 }, NOW);
+  assert.equal(before.qty, 100); assert.equal(before.exit, 220); assert.equal(before.after, 4);
+  const q = d.simQuoteIn({ price: 55, prev: 54, series: { t: ['2026-10-30'], c: [49] } }, before.after);
+  assert.equal(q.price, 220); assert.equal(q.series.c[0], 196);
+  const later = d.simTradeNow(TR({ sym: 'ZZQA', closedAt: '2026-11-12T15:00:00Z', exit: 240 }), { splits: S41 }, NOW);   /* stored in the units it was opened in */
+  assert.equal(later.qty, 400); assert.equal(later.exit, 60); assert.equal(later.after, 1);
+});
+
+test('an option follows a whole split into its new contract, its line too; any other split leaves it unpriced', () => {
+  const d = load(), raw = TR({ sym: 'ZZQA270115C00200000', qty: 2, mult: 100, entry: 12, snap: { line: { v: 3, o: 6, u: 200, s: 190, last: '2026-12-02', n: 21, to: 24, ts: 220, part: 0.25, f: 12 } } });
+  const t = d.simTradeNow(raw, { splits: S41 }, NOW);
+  assert.equal(t.sym, 'ZZQA270115C00050000'); assert.equal(t.qty, 8); assert.equal(t.entry, 3);
+  assert.deepEqual(J_(t.snap.line), { v: 3, o: 1.5, u: 50, s: 47.5, last: '2026-12-02', n: 21, to: 6, ts: 55, part: 0.25, f: 3 });
+  const odd = d.simTradeNow(raw, { splits: [{ t: '2026-11-10', n: 3, d: 2 }] }, NOW);
+  assert.equal(odd.sym, raw.sym); assert.equal(odd.qty, 2); assert.equal(odd.entry, 12); assert.equal(odd.fac, 1); assert.equal(odd.after, 1.5);
+});
+
+const UND = (c, o) => ({ series: { t: ['2026-11-12', '2026-11-13'], c: [1, c] }, seriesDay: '2026-11-16', splits: [], ...o });
+test('an expired option is closed at what it was worth at the close of its last session', () => {
+  const d = load(), opt = (sym, und, now = NOW) => d.simTradeNow(TR({ sym, qty: 2, mult: 100, entry: 10 }), und, now);
+  const c = opt('SPY261113C00600000', UND(612.5));
+  assert.equal(c.exit, 12.5); assert.equal(c.closedAt, '2026-11-13T21:00:00.000Z'); assert.deepEqual(J_(c.settled), { day: '2026-11-13', spot: 612.5, strike: 600 });
+  assert.equal(opt('SPY261113P00600000', UND(590)).exit, 10);
+  const w = opt('SPY261113C00650000', UND(612.5));
+  assert.equal(w.exit, 0, 'worthless is 0, a value and not a missing one');
+  const n = d.simTradeNumbers({ ...w, openedDay: '2026-11-02', closedDay: '2026-11-13' }, {}, '2026-11-16');
+  assert.equal(n.pnl, -2000); assert.equal(n.pct, -100);
+  const unread = d.simTradeNumbers({ ...w, exit: null, openedDay: '2026-11-02', closedDay: '2026-11-13' }, {}, '2026-11-16');
+  assert.equal(unread.pnl, null, 'a missing exit is never read as 0');
+  assert.equal(d.simCloseMoment('2026-07-17'), '2026-07-17T20:00:00.000Z', 'summer time');
+});
+
+test('an option is not settled before the day after its expiry, nor without the final close of that very day', () => {
+  const d = load(), raw = TR({ sym: 'SPY261113C00600000', qty: 2, mult: 100, entry: 10 });
+  assert.equal(d.simTradeNow(raw, UND(612.5, { seriesDay: '2026-11-13' }), new Date('2026-11-13T22:00:00Z')), raw, 'the expiry evening');
+  assert.equal(d.simTradeNow(raw, UND(612.5, { seriesDay: '2026-11-13' }), NOW), raw, 'bars read during that session');
+  assert.equal(d.simTradeNow(raw, { series: { t: ['2026-11-12'], c: [612] }, seriesDay: '2026-11-16', splits: [] }, NOW), raw, 'no bar of that day');
+  assert.equal(d.simTradeNow(raw, undefined, NOW), raw);
+  for (const splits of [undefined, null]) assert.equal(d.simTradeNow(raw, UND(153.125, { splits }), NOW), raw, 'splits not read: the close may be in other shares');
+  const own = { ...raw, closedAt: '2026-11-12T15:00:00Z', exit: 11 };
+  assert.equal(d.simTradeNow(own, UND(612.5), NOW), own, 'closed by hand stays as closed');
+});
+
+test('expiry and splits together: the strike and the close are read in the same shares, whichever side of the expiry the split fell', () => {
+  const d = load(), raw = TR({ sym: 'ZZQA261113C00200000', qty: 1, mult: 100, entry: 10 });
+  /* 4-for-1 before the expiry: the feed closes at 55, the strike is 50 */
+  const a = d.simTradeNow(raw, UND(55, { splits: S41 }), NOW);
+  assert.equal(a.qty, 4); assert.equal(a.exit, 5); assert.equal((a.exit - a.entry) * a.qty * 100, 1000);
+  /* after it: the feed now says 55 for a day that closed at 220 */
+  const b = d.simTradeNow(raw, UND(55, { splits: [{ t: '2026-11-16', n: 4, d: 1 }] }), NOW);
+  assert.equal(b.qty, 1); assert.equal(b.exit, 20);
+  /* 3-for-2 before it: the contract is unchanged and stands for 150 new shares */
+  const c = d.simTradeNow(raw, UND(144, { splits: [{ t: '2026-11-10', n: 3, d: 2 }] }), NOW);
+  assert.equal(c.qty, 1); assert.equal(c.exit, 16);
+});
+
+test('a call that expired worthless reads as past its line, not as unchecked', () => {
+  const d = load(), line = d.simLineFor(10, null, '2026-11-02');
+  const st = d.simLineStatus(line, { openedDay: '2026-11-02', today: '2026-11-13', opt: { price: 0 }, und: {}, closed: true });
+  assert.equal(st.state, 'line'); assert.equal(st.hit.which, 'option'); assert.equal(st.hit.at, 0);
+});
+
+test('an expiry is the end of its day: the lines are read on that day\'s own bar, which a sale by hand leaves out', () => {
+  const d = load(), line = d.simLineFor(5, 600, '2026-11-02');   /* the stock line is 570 */
+  const und = { series: { t: ['2026-11-12', '2026-11-13'], o: [601, 600], h: [602, 601], l: [599, 560], c: [600, 590] }, seriesDay: '2026-11-16' };
+  const at = (o) => d.simLineStatus(line, { openedDay: '2026-11-02', today: '2026-11-13', opt: { price: 90 }, und, closed: true, ...o });
+  const st = at({ settled: true });
+  assert.equal(st.state, 'line'); assert.deepEqual([st.hit.which, st.hit.on, st.hit.at], ['stock', '2026-11-13', 570]);
+  assert.equal(at({}).state, 'holds');
+});

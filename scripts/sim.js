@@ -91,10 +91,11 @@ function simPriceDay(now = new Date()) {
 function simTradeNumbers(tr, q, nyDate, priceDay = nyDate) {
   const sign = tr.side === 'sell' ? -1 : 1, units = Number(tr.qty) * (Number(tr.mult) || 1);
   const entry = Number(tr.entry), closed = !!tr.closedDay;
-  const now = closed ? Number(tr.exit) : Number(q && q.price);
+  const now = closed ? (tr.exit == null ? NaN : Number(tr.exit)) : Number(q && q.price);
   const ok = v => Number.isFinite(v) && v > 0;
+  const okNow = v => ok(v) || (closed && v === 0);   /* an option that expired worthless was closed at 0 */
   const out = { sign, units, cost: ok(entry) && units > 0 ? sign * units * entry : null, value: null, pnl: null, pct: null, periods: {} };
-  if (ok(now) && units > 0) out.value = sign * units * now;
+  if (okNow(now) && units > 0) out.value = sign * units * now;
   const starts = simPeriodStarts(nyDate);
   for (const [k] of SIM_PERIODS) {
     let base, inPeriod = true;
@@ -107,12 +108,94 @@ function simTradeNumbers(tr, q, nyDate, priceDay = nyDate) {
       else base = simCloseOn(q && q.series, S, true);
     }
     if (!inPeriod) { out.periods[k] = null; continue; }
-    if (!(ok(base) && ok(now) && units > 0)) { out.periods[k] = { pnl: null, pct: null, base: ok(base) ? units * base : null }; continue; }
+    if (!(ok(base) && okNow(now) && units > 0)) { out.periods[k] = { pnl: null, pct: null, base: ok(base) ? units * base : null }; continue; }
     out.periods[k] = { pnl: sign * units * (now - base), pct: sign * (now - base) / base * 100, base: units * base };
   }
   if (out.periods.all) { out.pnl = out.periods.all.pnl; out.pct = out.periods.all.pct; }
   return out;
 }
+
+/* ── stock splits and expired options (owner 2026-12-29: close an expired option at what it is worth that day, and
+   adjust the share count when a stock splits) ──
+   The table keeps a trade as it was opened, its exit too: quantity and prices in the units of the day it was opened.
+   The page reads it through simTradeNow, so neither rule writes anything. */
+
+/* The product of the splits that took effect after `from` and up to `to` (New York dates; both prices belong to the
+   session named, simPriceDay): 4 after a 4-for-1, 0.1 after a 1-for-10, 1 when there is none. `splits`: quote-proxy's
+   [{ t, n, d }], n new shares for d old ones. */
+const simSplitsIn = (splits, from, to) => (Array.isArray(splits) ? splits : []).filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(String(x.t)) && Number(x.n) > 0 && Number(x.d) > 0 && x.t > from && x.t <= to);
+const simSplitFactor = (splits, from, to) => simSplitsIn(splits, from, to).reduce((f, x) => f * Number(x.n) / Number(x.d), 1);
+const simRound6 = v => Math.round(v * 1e6) / 1e6;
+
+/* The session an option's last price belongs to: its expiry day, or the session before when that day has none. */
+function simExpirySession(exp) {
+  const [y, m, d] = exp.split('-').map(Number);
+  return isTradingDay(new Date(y, m - 1, d)) ? exp : prevSessionDay(exp);
+}
+/* 4:00 PM in New York on `day`, as an ISO moment. */
+function simCloseMoment(day) {
+  const t = new Date(day + 'T20:00:00.000Z');
+  return (etClock(t).minutes === 16 * 60 ? t : new Date(day + 'T21:00:00.000Z')).toISOString();
+}
+
+/* A stored trade as it stands now. `und`: the quote of its stock ({ series, seriesDay, splits }). Pure; a trade that
+   neither rule touches comes back as it is.
+   Splits: a stock's shares are multiplied and its prices divided by the splits since it was opened (up to its close,
+   once closed), so they match the feed, whose closes are all in today's shares. An option follows when each old share
+   became a whole number of new ones (more contracts at a lower strike, a new symbol). Any other split leaves the
+   contract as it was: it then stands for an odd lot and has no price the feed can name.
+   `fac` turns the stored units into the ones shown; `after` turns the feed's into the ones shown (simQuoteIn).
+   Expiry: from the day after it, an option still open is closed at its value at the close of its last session (what
+   exercising would bring, 0 when nothing), read from the stock's FINAL bar of that day (`seriesDay` later than it).
+   Without that bar, or with the stock's splits not read (the close is in today's shares, the strike is not), it stays
+   open and unpriced: no value is ever guessed. */
+function simTradeNow(raw, und, now = new Date()) {
+  const p = simParseSym(raw && raw.sym), at = Date.parse(raw && raw.openedAt);
+  if (!p || !Number.isFinite(at)) return raw;
+  const today = etClock(now).date, priceDay = simPriceDay(now), opened = simPriceDay(new Date(at)), splits = und && und.splits;
+  let end = raw.closedAt ? simPriceDay(new Date(raw.closedAt)) : null, close = NaN;
+  if (!end && p.kind === 'option' && today > p.exp && Array.isArray(splits)) {
+    const day = simExpirySession(p.exp), ser = und && und.series, i = ser && ser.t ? ser.t.findIndex(t => String(t).slice(0, 10) === day) : -1;
+    if (i >= 0 && und.seriesDay > day && Number(ser.c[i]) > 0) { close = Number(ser.c[i]); end = day; }
+  }
+  const all = simSplitFactor(splits, opened, priceDay), upTo = end || priceDay;
+  let fac = simSplitFactor(splits, opened, upTo), sym = raw.sym;
+  if (p.kind === 'option' && fac !== 1) {
+    const occ = Number.isInteger(fac) ? simOcc(p.under, p.exp, p.right, Math.round(p.strike / fac * 100) / 100) : null;
+    if (occ) sym = occ; else fac = 1;
+  }
+  const after = all / fac, settled = Number.isFinite(close);
+  if (fac === 1 && after === 1 && !settled) return raw;
+  const per = v => (v == null ? v : Number(v) / fac), out = Object.assign({}, raw, { sym, qty: simRound6(Number(raw.qty) * fac), entry: per(raw.entry), exit: per(raw.exit), fac, after,
+    splits: simSplitsIn(splits, opened, upTo) });
+  if (raw.snap && fac !== 1) {
+    out.snap = Object.assign({}, raw.snap, raw.snap.px == null ? {} : { px: per(raw.snap.px) });
+    if (raw.snap.line) out.snap.line = Object.assign({}, raw.snap.line, ...['o', 'u', 's', 'to', 'ts', 'f'].map(k => (raw.snap.line[k] == null ? {} : { [k]: per(raw.snap.line[k]) })));
+  }
+  if (raw.exitSnap && fac !== 1) out.exitSnap = simExitUnits(raw.exitSnap, 1 / fac);
+  if (settled) {
+    const strike = p.strike / fac, spot = close * after;
+    out.exit = Math.round(Math.max(0, p.right === 'C' ? spot - strike : strike - spot) * 1e4) / 1e4;
+    out.closedAt = simCloseMoment(end);
+    out.settled = { day: end, spot, strike };
+  }
+  return out;
+}
+/* The prices stored with an exit (simExitSnap's crossings), in other units. */
+function simExitUnits(snap, by) {
+  if (!snap || by === 1) return snap;
+  const out = Object.assign({}, snap);
+  for (const k of ['cross', 'tgt', 'floor']) if (out[k] && Number.isFinite(out[k].at)) out[k] = Object.assign({}, out[k], { at: out[k].at * by });
+  return out;
+}
+/* A stock's quote in the units a trade is shown in. */
+function simQuoteIn(q, after) {
+  if (!q || !after || after === 1) return q;
+  const by = v => (Number.isFinite(v) ? v * after : v), out = Object.assign({}, q, { price: by(q.price), prev: by(q.prev), bid: by(q.bid), ask: by(q.ask) });
+  if (q.series) { out.series = Object.assign({}, q.series); for (const k of ['o', 'h', 'l', 'c']) if (q.series[k]) out.series[k] = q.series[k].map(by); }
+  return out;
+}
+const simSplitWords = x => Number(x.n) + '-for-' + Number(x.d) + ' split ' + simDayShort(x.t);
 
 /* The whole simulation over a period: the trades that take part and have a number, summed; the percent is the sum
    over the sum of their bases. `n` counts the trades summed and `missing` the ones that take part but could not be
@@ -212,7 +295,7 @@ function simLineStatus(line, x) {
     if (ser && ser.t && ser.c) for (let i = 0; i < ser.t.length; i++) {
       const d = String(ser.t[i]).slice(0, 10);
       if (d < from || d > x.today) continue;
-      if (x.closed && d === x.today) continue;   /* the closing day's bar holds prices from after the exit */
+      if (x.closed && !x.settled && d === x.today) continue;   /* the closing day's bar holds prices from after the exit; an expiry (`settled`) is the end of that day */
       const o = num(ser.o && ser.o[i]), l = num(ser.l && ser.l[i]), c = num(ser.c[i]);
       /* the opening day counts by its close alone, and only by a FINAL close: while that session is still today, or in
          bars read on that day (`seriesDay`: the page reads them once a day), the "close" is a price from before the
@@ -221,7 +304,7 @@ function simLineStatus(line, x) {
       if (o <= level) return { on: d, at: o, gap: true };
       if (l <= level || c <= level) return { on: d, at: level, gap: false };
     }
-    const p = num(q && q.price);
+    const p = x.closed && q && q.price === 0 ? 0 : num(q && q.price);   /* closed at 0: an option that expired worthless */
     return p <= level ? { on: x.today, at: p, gap: false } : null;
   };
   /* the same reading upward, for the target: a bar's high where the bars carry one, its close where they do not */
@@ -230,7 +313,7 @@ function simLineStatus(line, x) {
     if (ser && ser.t && ser.c) for (let i = 0; i < ser.t.length; i++) {
       const d = String(ser.t[i]).slice(0, 10);
       if (d < x.openedDay || d > x.today) continue;
-      if (x.closed && d === x.today) continue;
+      if (x.closed && !x.settled && d === x.today) continue;
       const o = num(ser.o && ser.o[i]), h = num(ser.h && ser.h[i]), c = num(ser.c[i]);
       if (d === x.openedDay) { if (x.today > d && !(q.seriesDay && q.seriesDay <= d) && c >= level) return { on: d, at: c, gap: false }; continue; }
       if (o >= level) return { on: d, at: o, gap: true };

@@ -243,7 +243,7 @@ const lyOplHeldWords = { weather: 'greed weather', earn: 'earnings inside the ho
    (null until they are loaded, or where the panel is off: nothing is then held back on a guess). */
 function lyLineSales() {
   if (!simOn() || !simLoaded) return null;
-  return simLineSales(simTrades.filter(t => t.closedAt).map(t => {
+  return simLineSales(simTrades.filter(t => t.closedAt && !t.settled).map(t => {
     const p = simParsed(t), ls = simLineOf(t) ? simLineState(t) : null;
     return { kind: p.kind, right: p.right, side: t.side, under: p.under, closedDay: simNyDay(new Date(t.closedAt)), state: ls ? ls.state : null, which: ls && ls.hit ? ls.hit.which : null };
   }));
