@@ -14,9 +14,7 @@
 --                           approved applying desk_023. The MCP's destructive-SQL detector stops a
 --                           statement that STARTS with delete, drop or truncate (inside the DO body
 --                           too, and an EXECUTE of a literal string that starts so). If it stops this
---                           probe, a project thread cannot draw its form: run the same text from a
---                           claude.ai chat with the Supabase connector, the SQL editor behind that
---                           (CLAUDE.md -> Applying a migration).
+--                           probe, follow claude.directives' data.md -> MCP Configuration.
 --                           Do not reword the keywords away: a probe that no longer attempts the
 --                           delete or the truncate no longer proves they are refused.
 --

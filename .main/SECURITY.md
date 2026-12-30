@@ -80,9 +80,8 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
   roster; `desk_login` is unchanged so CI still unlocks); `blockRosterWrites` refuses `desk_set_system_prompt` / `desk_set_ask_schedule` in every sweep.
 
 ## Applying a migration
-- The steps: `data.md` → *MCP Configuration* and *Reversible-by-Design Backend Changes*.
-- The rolled-back `tools/*-verify.sql` probes whose denials begin with `delete` or `truncate` are run live only
-  through a claude.ai chat with the Supabase connector, never from a thread.
+- The steps, a live run of a `tools/*-verify.sql` probe included: `data.md` → *MCP Configuration* and
+  *Reversible-by-Design Backend Changes*.
 
 ## Working-credential reach
 - The check and its expected answer: `data.md` → *MCP Configuration*. `list_projects` shows four projects; only
