@@ -147,13 +147,14 @@ function simCloseMoment(day) {
    `fac` turns the stored units into the ones shown; `after` turns the feed's into the ones shown (simQuoteIn).
    Expiry: from the day after it, an option still open is closed at its value at the close of its last session (what
    exercising would bring, 0 when nothing), read from the stock's FINAL bar of that day (`seriesDay` later than it).
-   Without that bar it stays open and unpriced: no value is ever guessed. */
+   Without that bar, or with the stock's splits not read (the close is in today's shares, the strike is not), it stays
+   open and unpriced: no value is ever guessed. */
 function simTradeNow(raw, und, now = new Date()) {
   const p = simParseSym(raw && raw.sym), at = Date.parse(raw && raw.openedAt);
   if (!p || !Number.isFinite(at)) return raw;
   const today = etClock(now).date, priceDay = simPriceDay(now), opened = simPriceDay(new Date(at)), splits = und && und.splits;
   let end = raw.closedAt ? simPriceDay(new Date(raw.closedAt)) : null, close = NaN;
-  if (!end && p.kind === 'option' && today > p.exp) {
+  if (!end && p.kind === 'option' && today > p.exp && Array.isArray(splits)) {
     const day = simExpirySession(p.exp), ser = und && und.series, i = ser && ser.t ? ser.t.findIndex(t => String(t).slice(0, 10) === day) : -1;
     if (i >= 0 && und.seriesDay > day && Number(ser.c[i]) > 0) { close = Number(ser.c[i]); end = day; }
   }

@@ -710,8 +710,9 @@ test('an option is not settled before the day after its expiry, nor without the 
   const d = load(), raw = TR({ sym: 'SPY261113C00600000', qty: 2, mult: 100, entry: 10 });
   assert.equal(d.simTradeNow(raw, UND(612.5, { seriesDay: '2026-11-13' }), new Date('2026-11-13T22:00:00Z')), raw, 'the expiry evening');
   assert.equal(d.simTradeNow(raw, UND(612.5, { seriesDay: '2026-11-13' }), NOW), raw, 'bars read during that session');
-  assert.equal(d.simTradeNow(raw, { series: { t: ['2026-11-12'], c: [612] }, seriesDay: '2026-11-16' }, NOW), raw, 'no bar of that day');
+  assert.equal(d.simTradeNow(raw, { series: { t: ['2026-11-12'], c: [612] }, seriesDay: '2026-11-16', splits: [] }, NOW), raw, 'no bar of that day');
   assert.equal(d.simTradeNow(raw, undefined, NOW), raw);
+  for (const splits of [undefined, null]) assert.equal(d.simTradeNow(raw, UND(153.125, { splits }), NOW), raw, 'splits not read: the close may be in other shares');
   const own = { ...raw, closedAt: '2026-11-12T15:00:00Z', exit: 11 };
   assert.equal(d.simTradeNow(own, UND(612.5), NOW), own, 'closed by hand stays as closed');
 });

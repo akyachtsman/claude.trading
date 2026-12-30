@@ -52,6 +52,12 @@ const simStockQuoteOf = t => simQuoteIn(simQuotes.get(simParsed(t).under), t.aft
 function simViewBuild() {
   if (DESK.mode !== 'demo') simTrades = simStored.map(r => simTradeNow(r, simQuotes.get(simParsed(r).under)));
 }
+/* Whether a trade's splits were read in the session its price belongs to. Until they are, its shares may be out of date:
+   nothing about it is kept or saved on the strength of a price. */
+function simSplitsKnown(t) {
+  const q = simQuotes.get(simParsed(t).under);
+  return DESK.mode === 'demo' || !!(q && Array.isArray(q.splits) && q.barsFor === simPriceDay());
+}
 /* A trade's snapshot holds two things: the Strategies Chart readings of its stock when it was opened (absent for a
    ticker the chart does not score, a fund among them) and, for a bought call, its line and clock (owner ruling P). */
 const simSnapOf = t => (t && t.snap && t.snap.asOf ? t.snap : null);
@@ -73,6 +79,7 @@ function simLineState(t) {
   const partDay = simFirstPartDay(t);   /* the floor of the rest counts from the first part sale (rules v28) */
   if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series, seriesDay: oq.seriesDay }, und: { series: uq.series, seriesDay: uq.seriesDay }, seen, seenT, seenF, partDay, closed: true });
   const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen, seenT, seenF, partDay });
+  if (!simSplitsKnown(t)) return st;   /* a split not read yet looks like a fall through the line: said, never kept */
   /* the first crossing of a line is kept: a later poll that finds the price back above it must not unsay "sell" */
   const first = st && st.hits.find(h => h.which !== 'clock' && h.which !== 'floor');
   if (first && (!seen || first.on < seen.on)) { simSeenMap().set(key, { which: first.which, on: first.on, at: keepAt(first.at) }); simSeenSave(); }
@@ -285,7 +292,7 @@ async function simQuote(sym, force, noBars) {
   /* They are read again once the bell has rung: a split takes effect with it, and the bars bring the splits. */
   const barsFor = simPriceDay(), haveDaily = noBars || (!force && old && old.series && old.seriesDay === day && (old.barsFor || barsFor) === barsFor);
   try {
-    const [info, daily] = await Promise.all([deskQuote(sym, 'info', false, { force }), haveDaily ? null : deskQuote(sym, 'daily', false, { force }).catch(() => null)]);
+    const [info, daily] = await Promise.all([deskQuote(sym, 'info', false, { force }), haveDaily ? null : deskQuote(sym, 'daily', false, { force: force || !!(old && old.barsFor && old.barsFor !== barsFor) }).catch(() => null)]);
     const i = info && info.ok ? info.info : null;
     const price = i && Number.isFinite(i.price) ? i.price : NaN;
     const prev = i && Number.isFinite(i.price) && Number.isFinite(i.change) ? i.price - i.change : NaN;
@@ -452,6 +459,7 @@ function simNumbersOf(tr, today) {
 function renderSim() {
   const sec = document.getElementById('simPanel');
   if (!sec) return;
+  simViewBuild();       /* a repaint between two polls: the prices held now, in the shares they are quoted in */
   lyLineSalesCheck();   /* ruling S: the Options side's wait reads these trades */
   const show = DESK.mode === 'demo' || DESK_SIM_LIVE;
   sec.hidden = !show;
@@ -666,6 +674,22 @@ function openSimDetail(id, opener) {
       if (!(v > 0)) { simDetailErr('Enter the exit price.'); inp.focus(); return; }
       if (qin && !(Number.isInteger(k) && k >= 1 && k <= t.qty)) { simDetailErr('Sell a whole number from 1 to ' + t.qty + '.'); qin.focus(); return; }
       cb.disabled = true;
+      /* the sale is stored in the units the trade was opened in, so its splits must be known first */
+      if (!simSplitsKnown(t) && cb.dataset.unsplit !== '1') {
+        await simQuote(p.under, true);
+        simViewBuild();
+        const nt = simTrades.find(x => x.id === t.id);
+        if (nt && (nt.fac || 1) !== (t.fac || 1)) {
+          closeModal(back); renderSim(); openSimDetail(t.id, opener);
+          simDetailErr(p.under + ' has split: the shares and the prices are now the new ones. Check them and sell again.');
+          return;
+        }
+        if (!simSplitsKnown(t)) {
+          cb.disabled = false; cb.dataset.unsplit = '1';
+          simDetailErr('Could not check whether ' + p.under + ' has split since this trade was opened. If it has not, press again to sell.');
+          return;
+        }
+      }
       const part = k < t.qty, out = part ? await simClosePart(t.id, k, v, simExitSnap(t)) : await simCloseTrade(t.id, v, simExitSnap(t));
       cb.disabled = false;
       if (!out.ok) { simDetailErr(out.error || (part ? 'The part was not sold.' : 'The trade was not closed.')); return; }

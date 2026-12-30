@@ -58,7 +58,8 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
 ## Load-bearing rules
 
 - The table keeps a trade, its exit too, in the units of the day it was OPENED: `simCloseTrade` and `simClosePart` turn what the panel shows
-  back (`fac`) before they save. Code that changes stored rows goes through `simStored`, never `simTrades`.
+  back (`fac`) before they save. "Splits not known" (`simSplitsKnown`: not read in the session the price belongs to) is never "no split": no
+  crossing is kept, no expiry settled, and a sale reads them first, or asks for a second press when they cannot be read. Code that changes stored rows goes through `simStored`, never `simTrades`.
 
 - Real positions are drawn only while `simOn()`, from `simAccounts()`: the demo's accounts in demo, in live only what the accounts door
   answered (`DESK.privateAsOf`). A demo page forced live lists and prices none of the demo's (S85); Lock clears them (`renderSim`'s locked
