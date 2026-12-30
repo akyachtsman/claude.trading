@@ -77,10 +77,12 @@ export async function askDesk({ model, prompt, question, context, verify = false
 
 /* What the turns show: the searches and pages asked for, what the web gave back, and what the app's own tools answered. */
 export function readTurns(turns) {
-  const queries = [], fetches = [], cites = [], tools = [], webErrors = [];
+  const queries = [], fetches = [], cites = [], tools = [], webErrors = [], blankCalls = [];
   const names = new Map();
   for (const t of turns) {
     for (const b of t.got?.content ?? []) {
+      // a web call with nothing to look up is refused by the provider: what it held instead, and who made it
+      if (b.type === 'server_tool_use' && /^web_/.test(b.name) && !String(b.input?.query ?? b.input?.url ?? '').trim()) blankCalls.push({ tool: b.name, input: b.input, caller: b.caller?.type });
       if (b.type === 'server_tool_use' && b.name === 'web_search') queries.push(String(b.input?.query ?? ''));
       if (b.type === 'server_tool_use' && b.name === 'web_fetch') fetches.push(String(b.input?.url ?? ''));
       if (b.type === 'tool_use') names.set(b.id, { tool: b.name, input: b.input });
@@ -92,7 +94,7 @@ export function readTurns(turns) {
       if (b.type === 'tool_result' && names.has(b.tool_use_id)) tools.push({ ...names.get(b.tool_use_id), out: JSON.parse(b.content) });
     }
   }
-  return { queries, fetches, cites, tools, webErrors, calls: turns.length, served: [...new Set(turns.map((t) => t.got?.model).filter(Boolean))], stops: turns.map((t) => t.got?.stop_reason ?? t.status) };
+  return { queries, fetches, cites, tools, webErrors, blankCalls, calls: turns.length, served: [...new Set(turns.map((t) => t.got?.model).filter(Boolean))], stops: turns.map((t) => t.got?.stop_reason ?? t.status) };
 }
 
 function newsApp(net, { feeds, live } = {}) {

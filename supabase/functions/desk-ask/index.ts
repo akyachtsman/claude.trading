@@ -34,6 +34,7 @@ const SITE_ORIGIN = 'https://akyachtsman.github.io';   // for the quote-proxy or
 const OPEN_ASK_DEFAULT_CAP = 25;
 // en-CA formats as YYYY-MM-DD; hoisted, like the other edge functions' date formatters
 const PT_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' });
+const NY_HHMM = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 function openAskCap(): number {
   const raw = Deno.env.get('OPEN_ASK_DAILY_CAP');
   if (raw === undefined) return OPEN_ASK_DEFAULT_CAP;
@@ -107,7 +108,62 @@ const CALL_RULE_NOTE =
   + 'Long stochastic DOWN with Short stochastic UP, then both DOWN; inside a group, the one higher in its 52-week range first. If none is a buy, say that '
   + 'none is a buy yet and name the first as the closest.';
 
-/* Appended LAST for an open (PIN-less) question, after PANE_ORDER_NOTE and CALL_RULE_NOTE. Both prompts
+/* What an answer may say about a chart's PAST, and what "RSI back below 70" in the prompt's exit rules
+   means. get_technicals used to return only the newest value of each line, so "just crossed", "no lower
+   high yet" and "RSI never got above 70" were invented, and an RSI that had never been above 70 was read
+   as "back below 70" by some answers and not by others (AI answer check, 2026-12-29). */
+const HISTORY_NOTE =
+  '\n\nCHART HISTORY (authoritative — supersedes anything above that conflicts). '
+  + 'What you know of a chart\'s past is `history` and `recent` in the get_technicals result, and nothing else. Say that '
+  + 'something crossed, turned, made a lower or higher high, lost a level, or was above 70 or below 30 only when those '
+  + 'lines say so, and give the day they give. "Just" means the newest session or the one before it. For anything '
+  + 'they do not cover, describe where the reading stands now and claim nothing about how it got there.\n'
+  + '"RSI back below 70" (also "rolling back below 70", "loss of 70") means one thing: RSI closed above 70 and then fell '
+  + 'to 70 or lower within the last 10 sessions. `history` says whether that happened. An RSI that is simply under 70 is '
+  + 'not that signal, and is no reason to trim. "RSI back above 30" is the same rule the other way up.';
+
+/* How an answer is written, stated last because the same rules inside the prompt's long style paragraph
+   were passed over: 85 of 110 answers ran past its 150 words (AI answer check, 2026-12-29). The other
+   three paragraphs each answer one failure of that run: an apology for a correct saved answer, whose data
+   is not replayed with it; an article believed over the desk's own quote; "one option" answered with no
+   strike or date. The option defaults are the desk's own options rules (scripts/layers.js optionsPlan:
+   `below` 5%, `expiry` 60 to 90 days). */
+const ANSWER_NOTE =
+  '\n\nEARLIER ANSWERS (authoritative, as is all that follows). Your earlier answers in this conversation were built from live quotes, '
+  + 'chart readings and searches made at the time. That data is not repeated here, so its absence says nothing about '
+  + 'them: never call an earlier answer ungrounded, made without data or a mistake for that reason, and never apologize '
+  + 'for one. If a figure has moved since, give the new one. Only when this turn\'s data shows that an earlier statement '
+  + 'was wrong when it was made, say so in one plain sentence.\n\n'
+  + 'PRICES. For a ticker\'s price, day change, range or after-hours move, get_quote is the record. If an article gives '
+  + 'a different figure for the same finished session, the quote is right: give the quote\'s figure and do not call it '
+  + 'stale or wrong because of the article, which may describe another day or an earlier hour. Use articles for the reason behind a '
+  + 'move. Every web_search call needs a `query` with words in it.\n\n'
+  + 'ONE OPTION. When asked for an option to buy, always name one contract: the ticker, call or put, the strike and the '
+  + 'expiry date. This holds even when the chart reads say wait: say to wait, and name the contract you would use when '
+  + 'they turn. Where the question leaves them open, take a strike about 5% in the money (below the price for a call, '
+  + 'above it for a put), rounded to a strike that is likely listed, and the monthly expiry named below. Only the cost stays open: '
+  + 'the desk has no option prices, so say to read the ask in the broker\'s chain, or quote one from a named, dated '
+  + 'source. Never invent a premium, a delta or an implied volatility. If earnings fall before the expiry, say so.\n\n'
+  + 'LENGTH. This decides the length of every answer. Write 2 to 4 sentences, under 100 words. To compare or rank '
+  + 'tickers, write one line for each with one or two sentences, under 150 words in all. Give the call first, then the '
+  + 'two or three numbers that decide it, and leave the rest out: the reader can ask for more. Go longer only when the '
+  + 'question itself asks for a list, a table, a breakdown or more detail.';
+
+/* The standard monthly expiry (third Friday) nearest to 75 days out, the middle of the desk's 60 to 90. */
+function monthlyExpiry(now: Date): string {
+  const [y, m] = PT_DAY.format(now).split('-').map(Number);
+  const target = now.getTime() + 75 * 864e5;
+  const fridays = [1, 2, 3, 4].map((add) => {
+    const first = new Date(Date.UTC(y, m - 1 + add, 1, 20));
+    return new Date(Date.UTC(y, m - 1 + add, 15 + (5 - first.getUTCDay() + 7) % 7, 20));
+  });
+  fridays.sort((a, b) => Math.abs(a.getTime() - target) - Math.abs(b.getTime() - target));
+  return fridays[0].toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+}
+const expiryLine = (now: Date) =>
+  `\n\nMONTHLY EXPIRY to use when none is asked for: ${monthlyExpiry(now)} (the day before, if the market is closed that Friday).`;
+
+/* Appended LAST for an open (PIN-less) question, after every note above. Both prompts
    (DEFAULT_SYSTEM and the owner's stored row) say the reader is the owner, talking
    about their own accounts — true for the PIN and cron paths, false here, and nothing
    else in the request says so. The real protection is that none of the owner's data is
@@ -137,8 +193,13 @@ const TOOLS = [
   // multi-ticker question was hitting Anthropic's own per-turn search cap
   // almost immediately — a separate limit from MAX_TOOL_CALLS below, which
   // only counts get_quote/get_technicals.
-  { type: 'web_search_20260209', name: 'web_search', max_uses: 25 },
-  { type: 'web_fetch_20260209', name: 'web_fetch' },
+  // allowed_callers: these versions are otherwise called from code the model writes ("dynamic
+  // filtering"), and Haiku and Sonnet opened 51 of 94 answers with calls that carried no `query`
+  // (or, twice, no `url`): refused as invalid_tool_input and counted against max_uses (AI answer
+  // check, 2026-12-29). 'direct' is a plain tool call. The price is that results reach the model
+  // unfiltered, so a fetched page is capped.
+  { type: 'web_search_20260209', name: 'web_search', max_uses: 25, allowed_callers: ['direct'] },
+  { type: 'web_fetch_20260209', name: 'web_fetch', allowed_callers: ['direct'], max_content_tokens: 30000 },
   {
     name: 'get_quote',
     description: 'Live quote and fundamentals for one ticker (last, day change, bid/ask, next earnings, market cap, P/E, 52-week range, dividend yield). price / change / changePct are the regular session against the previous day\'s close. afterHours, when present, is the last after-hours trade: movePctAfterClose is the after-hours move itself, measured from that day\'s closing price — quote THIS as what the stock did after hours; pctFromPreviousDayClose is the day and the after-hours move together, never "after hours". No afterHours means none was reported. Times in the reply are already Pacific. Use for any symbol, on or off the page.',
@@ -150,7 +211,7 @@ const TOOLS = [
   },
   {
     name: 'get_technicals',
-    description: 'Real computed technical-oscillator reading for one ticker: RSI(14, Wilder-smoothed), the Short stochastic %K/%D (slow 14-3-3 on daily bars), and the Long stochastic %K/%D (92-15-15 on the same bars, weekly scale), each as the chart of that name draws it. It does not cover the Daily stochastic (15-minute bars). The numbers run through the newest daily bar, the same one the charts draw, which during and after a trading day is that day itself: `includesToday` and `coverage` in the result say whether today is in them. Never say the reading leaves out today, or is only the last completed session, when includesToday is true; when it is false, name the day it runs through if asked for a live/current read. Covers both the Short and the Long stochastic in one call. Use this whenever asked about RSI, stochastic, overbought, or oversold — never estimate or guess these from memory, the dashboard snapshot, or a web search; this computes them directly from live OHLC data.',
+    description: 'Real computed technical-oscillator reading for one ticker: RSI(14, Wilder-smoothed), the Short stochastic %K/%D (slow 14-3-3 on daily bars), and the Long stochastic %K/%D (92-15-15 on the same bars, weekly scale), each as the chart of that name draws it. It does not cover the Daily stochastic (15-minute bars). The numbers run through the newest daily bar, the same one the charts draw, which during and after a trading day is that day itself: `includesToday` and `coverage` in the result say whether today is in them. Never say the reading leaves out today, or is only the last completed session, when includesToday is true; when it is false, name the day it runs through if asked for a live/current read. `history` says in words what the lines did before now (last crosses, RSI above 70 or below 30, swing highs and lows) and `recent` lists the last sessions: they are the only source for any statement about the past of a chart. Covers both the Short and the Long stochastic in one call. Use this whenever asked about RSI, stochastic, overbought, or oversold — never estimate or guess these from memory, the dashboard snapshot, or a web search; this computes them directly from live OHLC data.',
     input_schema: {
       type: 'object',
       properties: { symbol: { type: 'string', description: 'Ticker, e.g. AAPL' } },
@@ -550,7 +611,7 @@ async function handle(req: Request): Promise<Response> {
     }
   } catch (_e) { /* keep DEFAULT_SYSTEM */ }
   /* LAST WORD on the charts' names, whichever prompt won above. See PANE_ORDER_NOTE. */
-  SYSTEM += PANE_ORDER_NOTE + CALL_RULE_NOTE;
+  SYSTEM += PANE_ORDER_NOTE + CALL_RULE_NOTE + HISTORY_NOTE + ANSWER_NOTE + expiryLine(new Date());
   if (anonymous) SYSTEM += OPEN_SESSION_NOTE;
 
   // ── memory replay (FR-MEM2) — non-fatal ────────────────────────────────────
@@ -663,7 +724,7 @@ async function handle(req: Request): Promise<Response> {
   const WSTOCH_K = 92, WSTOCH_K_SMOOTH = 15, WSTOCH_D = 15;
   const STOCH_WARMUP = STOCH_K + STOCH_K_SMOOTH + STOCH_D - 2; // 18
   type Series = { t: string[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[] };
-  function stochLatest(s: { h: number[]; l: number[]; c: number[] }, n: number, k: number, kSmooth: number, d: number) {
+  function stochLines(s: { h: number[]; l: number[]; c: number[] }, n: number, k: number, kSmooth: number, d: number) {
     const raw: (number | null)[] = new Array(n).fill(null);
     for (let i = k - 1; i < n; i++) {
       let hi = -Infinity, lo = Infinity;
@@ -677,8 +738,97 @@ async function handle(req: Request): Promise<Response> {
       return sum / len;
     });
     const kLine = sma(raw, kSmooth);
-    const dLine = sma(kLine, d);
-    return { k: kLine[n - 1], d: dLine[n - 1] };
+    return { k: kLine, d: sma(kLine, d) };
+  }
+  // RSI(14), Wilder's smoothing (standard formula), for every bar that has one.
+  function rsiLine(c: number[]): (number | null)[] {
+    const out: (number | null)[] = new Array(c.length).fill(null);
+    let avgGain = 0, avgLoss = 0;
+    for (let i = 1; i < c.length; i++) {
+      const diff = c[i] - c[i - 1], gain = Math.max(diff, 0), loss = Math.max(-diff, 0);
+      if (i <= RSI_LEN) { avgGain += gain / RSI_LEN; avgLoss += loss / RSI_LEN; }
+      else { avgGain = (avgGain * (RSI_LEN - 1) + gain) / RSI_LEN; avgLoss = (avgLoss * (RSI_LEN - 1) + loss) / RSI_LEN; }
+      // No movement at all is neutral (50), never overbought; only gains with no losses is 100.
+      if (i >= RSI_LEN) out[i] = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - 100 / (1 + avgGain / avgLoss);
+    }
+    return out;
+  }
+  const HISTORY_SESSIONS = 60;   // how far back `history` looks
+  const RECENT_SESSIONS = 5;     // rows in `recent`
+  const RSI_SIGNAL_SESSIONS = 10;   // a fall from above 70 older than this is no longer "back below 70" (HISTORY_NOTE says the same)
+  const SWING_SIDE = 3;          // a swing high tops the 3 sessions on either side of it
+  type Line = (number | null)[];
+  const price = (v: number) => Number(v.toFixed(v < 10 ? 4 : 2));
+  const round = (v: number | null) => v != null ? Number(v.toFixed(2)) : null;
+  /* What the charts did before now, in sentences: a flag or a bare list was misread (see `coverage`), and a
+     history the model is not given is one it makes up. Compared on the rounded values it is shown. */
+  function chartHistory(s: Series, lines: { k: Line; d: Line; wk: Line; wd: Line; rsi: Line }, stillOpen: boolean): string[] {
+    const n = s.c.length, from = Math.max(0, n - HISTORY_SESSIONS), over = (i: number) => `the last ${n - i} sessions`, span = over(from);
+    const when = (i: number) => {
+      const ago = n - 1 - i, day = PT_DATE.format(new Date(s.t[i].slice(0, 10) + 'T20:00:00Z'));
+      return `${day} (${ago === 0 ? 'the newest session' + (stillOpen ? ', which can still change until the close' : '') : ago === 1 ? '1 session before the newest' : ago + ' sessions before the newest'})`;
+    };
+    const cross = (name: string, k: Line, d: Line) => {
+      // 1 fast line above, -1 below, 0 level, null when either line has no reading (a new listing reaches one late)
+      const side = (i: number) => { const a = round(k[i]), b = round(d[i]); return a == null || b == null ? null : Math.sign(a - b); };
+      let last = 0, at = -1, first = -1, level = false;
+      for (let i = from; i < n; i++) {
+        const now = side(i);
+        if (now === null) continue;
+        if (first < 0) first = i;
+        if (now === 0) { level = true; continue; }   // touching is not crossing: the side before it stands
+        if (last && now !== last) at = i;
+        last = now;
+      }
+      if (first < 0) return `${name}: no reading, so nothing can be said about a cross.`;
+      if (first === n - 1) return `${name}: the newest session is the first with a reading, so nothing can be said about a cross.`;
+      if (!last) return `${name}: no cross in ${over(first)}, as far back as it can be told; the two lines have been level throughout.`;
+      return (at < 0
+        ? `${name}: no cross in ${over(first)}, as far back as it can be told; the fast line has been ${last > 0 ? 'above' : 'below'} the slow line${level ? ' or level with it' : ''} throughout.`
+        : `${name}: the last cross was ${last > 0 ? 'UP (fast line above slow line)' : 'DOWN (fast line below slow line)'} on ${when(at)}.`)
+        + (side(n - 1) === 0 ? ' In the newest session the two are level.' : '');
+    };
+    const rsi = lines.rsi.map(round);
+    const zone = (level: number, out: (v: number) => boolean, beyond: string, back: string) => {
+      const start = Math.max(from, RSI_LEN);   // no RSI before that
+      let last = -1;
+      for (let i = start; i < n; i++) if (rsi[i] != null && out(rsi[i] as number)) last = i;
+      if (last < 0) return `RSI(14) has not closed ${beyond} ${level} in ${over(start)}, so there is no "RSI back ${back} ${level}".`;
+      if (last === n - 1) return `RSI(14) is ${beyond} ${level} now; it has not come back ${back} it.`;
+      const ago = n - 1 - (last + 1);
+      return `RSI(14) was last ${beyond} ${level} on ${when(last)} and came back ${back} it on ${when(last + 1)}: `
+        + (ago < RSI_SIGNAL_SESSIONS ? `"RSI back ${back} ${level}" is TRUE.` : `too long ago to count as "RSI back ${back} ${level}".`);
+    };
+    const swings = (v: number[], sign: 1 | -1) => {
+      const at: number[] = [];
+      for (let i = Math.max(from, SWING_SIDE); i < n - SWING_SIDE; i++) {
+        let top = true;
+        for (let j = i - SWING_SIDE; j <= i + SWING_SIDE; j++) if (j !== i && (v[j] - v[i]) * sign >= 0) top = false;
+        if (top) at.push(i);
+      }
+      return at;
+    };
+    const turning = (what: 'high' | 'low', v: number[], sign: 1 | -1) => {
+      const at = swings(v, sign), b = at[at.length - 1], a = at[at.length - 2];
+      if (b === undefined) return `Swing ${what}s: none in ${span}, so no higher or lower ${what} can be claimed.`;
+      const newest = `Swing ${what}s: the newest is ${price(v[b])} on ${when(b)}`;
+      const pair = a === undefined
+        ? `${newest}, the only one in ${span}, so no higher or lower ${what} can be claimed.`
+        : `${newest}, the one before it ${price(v[a])} on ${when(a)}: ${v[b] === v[a] ? `level ${what}s` : `a ${v[b] > v[a] ? 'HIGHER' : 'LOWER'} ${what}`}.`;
+      let broken = -1;
+      for (let i = b + 1; i < n && broken < 0; i++) if ((s.c[i] - v[b]) * sign > 0) broken = i;
+      return pair + (broken < 0
+        ? ` No close ${what === 'high' ? 'above' : 'below'} the newest one since.`
+        : ` Price first closed ${what === 'high' ? 'above' : 'below'} the newest one on ${when(broken)}; the newest close is ${(s.c[n - 1] - v[b]) * sign > 0 ? 'still' : 'no longer'} ${what === 'high' ? 'above' : 'below'} it.`);
+    };
+    return [
+      cross('Short stochastic', lines.k, lines.d),
+      cross('Long stochastic', lines.wk, lines.wd),
+      zone(70, (v) => v > 70, 'above', 'below'),
+      zone(30, (v) => v < 30, 'below', 'above'),
+      turning('high', s.h, 1),
+      turning('low', s.l, -1),
+    ];
   }
   // Direct port of app.js's graftTodayBar(): aggregate the intraday feed's
   // bars for its latest session into one OHLCV bar and append it, UNLESS
@@ -743,25 +893,11 @@ async function handle(req: Request): Promise<Response> {
       }
 
       // Short stochastic, 14-3-3 — slow %K, then %D, over a 14-bar high/low window.
-      const { k: stochK, d: stochD } = stochLatest(s, n, STOCH_K, STOCH_K_SMOOTH, STOCH_D);
+      const { k, d } = stochLines(s, n, STOCH_K, STOCH_K_SMOOTH, STOCH_D);
       // Long stochastic, 92-15-15, weekly scale — same daily bars, longer/heavier
       // window; null (not an error) if the ticker has under ~120 bars of history.
-      const { k: stochWK, d: stochWD } = stochLatest(s, n, WSTOCH_K, WSTOCH_K_SMOOTH, WSTOCH_D);
-
-      // RSI(14), Wilder's smoothing (standard formula).
-      let avgGain = 0, avgLoss = 0;
-      for (let i = 1; i <= RSI_LEN; i++) {
-        const diff = s.c[i] - s.c[i - 1];
-        if (diff >= 0) avgGain += diff; else avgLoss -= diff;
-      }
-      avgGain /= RSI_LEN; avgLoss /= RSI_LEN;
-      for (let i = RSI_LEN + 1; i < n; i++) {
-        const diff = s.c[i] - s.c[i - 1];
-        avgGain = (avgGain * (RSI_LEN - 1) + Math.max(diff, 0)) / RSI_LEN;
-        avgLoss = (avgLoss * (RSI_LEN - 1) + Math.max(-diff, 0)) / RSI_LEN;
-      }
-      // No movement at all is neutral (50), never overbought; only gains with no losses is 100.
-      const rsi14 = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - 100 / (1 + avgGain / avgLoss);
+      const { k: wk, d: wd } = stochLines(s, n, WSTOCH_K, WSTOCH_K_SMOOTH, WSTOCH_D);
+      const rsi = rsiLine(s.c);
 
       // Whether today is in the reading is the newest bar's DATE against today's, never whether the graft ran:
       // the daily series usually carries today's bar already, so the graft has nothing to add, and the flag this
@@ -770,16 +906,22 @@ async function handle(req: Request): Promise<Response> {
       const dayName = PT_DATE.format(new Date(lastDay + 'T20:00:00Z'));
       const includesToday = lastDay >= PT_DAY.format(now);
 
-      const round = (v: number | null) => v != null ? Number(v.toFixed(2)) : null;
+      const stillOpen = includesToday && NY_HHMM.format(now) < '16:00';
+
       return {
         ok: true, symbol, asOf: lastDay, includesToday,
         coverage: includesToday
           ? `Today's session (${dayName}) IS in these numbers.`
           : `These numbers run through ${dayName}. Today (${PT_DATE.format(now)}) is not in them: it has not traded yet, the market is closed, or its bar has not arrived.`,
-        stochK: round(stochK), stochD: round(stochD),
-        stochWK: round(stochWK), stochWD: round(stochWD),
-        rsi14: Number(rsi14.toFixed(2)),
-        note: 'stochK/stochD: the Short stochastic, slow 14-3-3 on daily bars. stochWK/stochWD: the Long stochastic, the SAME daily bars run through a 92-15-15 config, weekly scale (null if the ticker has under ~120 bars of history). rsi14: standard 14-period RSI (Wilder), not otherwise charted on the dashboard. coverage: whether today is in every number here. Conventional zones: stochastic <20 oversold / >80 overbought (weekly-scale strip draws its band at 30, not 20); RSI <30 oversold / >70 overbought.',
+        stochK: round(k[n - 1]), stochD: round(d[n - 1]),
+        stochWK: round(wk[n - 1]), stochWD: round(wd[n - 1]),
+        rsi14: round(rsi[n - 1]),
+        history: chartHistory(s, { k, d, wk, wd, rsi }, stillOpen),
+        recent: Array.from({ length: RECENT_SESSIONS }, (_, i) => n - RECENT_SESSIONS + i).map((i) => ({
+          day: s.t[i].slice(0, 10), close: price(s.c[i]), rsi14: round(rsi[i]),
+          stochK: round(k[i]), stochD: round(d[i]), stochWK: round(wk[i]), stochWD: round(wd[i]),
+        })),
+        note: 'stochK/stochD: the Short stochastic, slow 14-3-3 on daily bars. stochWK/stochWD: the Long stochastic, the SAME daily bars run through a 92-15-15 config, weekly scale (null if the ticker has under ~120 bars of history). rsi14: standard 14-period RSI (Wilder), not otherwise charted on the dashboard. coverage: whether today is in every number here. history: what these lines and the price did before now, over about the last 60 sessions; recent: the newest sessions, oldest first. Say nothing about the past of a chart that is not in one of the two. Conventional zones: stochastic <20 oversold / >80 overbought (weekly-scale strip draws its band at 30, not 20); RSI <30 oversold / >70 overbought.',
       };
     } catch (e) {
       return { ok: false, error: 'technicals fetch error: ' + (e instanceof Error ? e.message : String(e)) };
@@ -862,7 +1004,8 @@ async function handle(req: Request): Promise<Response> {
      version of the request, it is an invalid one, so the turn dies rather than
      degrading. Carried for the WHOLE turn, not just the next hop: the
      forced-search retry and the grounding-check revision resume the same
-     conversation and inherit the same pending state. */
+     conversation and inherit the same pending state. (Since both web tools are
+     called directly, see TOOLS, none is expected; one that arrives is still kept.) */
   let containerId: string | null = null;
   /* What this question actually cost, summed over every Anthropic call in the
      turn — the tool loop, the forced-search retry, and the grounding check when

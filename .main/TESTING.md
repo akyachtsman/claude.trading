@@ -155,7 +155,7 @@ marks the answers by program and by a second model, and reports. Change nothing 
 - Inputs are made up or public; accounts, saved questions and the stored prompt are never read. It uses the committed prompt
   (`config/prompts/system-prompt-2026-08-05-proposed.md`), which can lag the stored one.
 - Run: `node tools/ai-answers/seal.mjs keygen <dir outside the repo>`, dispatch `ai-answers.yml` on `main` with the printed key as
-  `seal_to` and plan `check` (free), then `small`, then `full` (or `fixes`: Verify, the call rule and after-hours moves only); results are the run's neutral check runs on its commit, joined in
+  `seal_to` and plan `check` (free), then `small`, then `full` (or `fixes`: only what the last change touched, listed in `run.mjs` → `PLANS`); results are the run's neutral check runs on its commit, joined in
   order and opened with `seal.mjs open`.
 - Stops: each run at its `cap`; all runs ever at `TOTAL_LIMIT_USD` (`budget.mjs`), every run counted at its full cap, or at its lower figure in `COUNTED_AT`.
 - Its own checks: `tools/unit/ai-answers.test.mjs`. A new question goes in `cases.mjs`; a new model needs its price in `budget.mjs`.

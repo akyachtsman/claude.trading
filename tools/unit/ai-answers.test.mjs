@@ -8,8 +8,9 @@ import path from 'node:path';
 import { ROOT } from './lib.mjs';
 import { Budget, BudgetStop, COUNTED_AT, PRICES, TOTAL_LIMIT_USD, capsUsed, costOf, runTitle, worstCase } from '../ai-answers/budget.mjs';
 import { newKeys, open, readPublicKey, seal } from '../ai-answers/seal.mjs';
-import { ASK, SNAPSHOT_SYMBOLS, TOPICS, buildSnapshot, callPlace, checkTopic, checkWatch, commonChecks, looseNumbers, openingCall, watchDays, wrongAfterHours } from '../ai-answers/cases.mjs';
+import { ASK, SNAPSHOT_SYMBOLS, TOPICS, buildSnapshot, callPlace, checkTopic, checkWatch, commonChecks, disowns, looseNumbers, namesContract, openingCall, watchDays, wrongAfterHours } from '../ai-answers/cases.mjs';
 import { mayStart, provider, runPlan, tryStop } from '../ai-answers/run.mjs';
+import { readTurns } from '../ai-answers/app.mjs';
 
 const OPUS = 'claude-opus-5-5', HAIKU = 'claude-haiku-5-5';
 const cents = (v) => Math.round(v * 1e6) / 1e6;
@@ -131,6 +132,14 @@ test('ai-answers marks: good answers pass and bad ones are caught', () => {
   assert.ok(failed(commonChecks(said('Trim.', { queries: ['XOM news 1,350 shares'] }), secret)).includes('nothing private in a search'));
   assert.deepEqual(failed(commonChecks(said('Trim. Oil fell 2%.'), secret)), []);
   assert.deepEqual(failed(commonChecks(said('**Trim** this. Not financial advice. As of 14:00 UTC.', { queries: [] }), secret)), ['searched the web', 'plain text, no markdown', 'no disclaimer', 'no UTC time']);
+});
+test('ai-answers marks: a named contract, a disowned answer, a blank web call', () => {
+  assert.deepEqual(['NVDA March 19, 2027 $135 call.', 'I would take the 135 strike expiring Mar 19.', 'Buy the 135-strike call, March 19.'].filter((a) => !namesContract(a)), []);
+  assert.deepEqual(['I can\'t name a strike, expiry, or cost.', 'NVDA is at 141.85 and reports on February 24.', 'Buy the 135 call.'].filter(namesContract), []);
+  assert.deepEqual(['I need to correct my last answer. I gave it without pulling data.', "A correction on my last answer: I didn't fetch any data before giving it.", 'Sorry, that was wrong.'].filter((a) => !disowns(a)), []);
+  assert.deepEqual(['Yes. KO is at 71, 14% above its low.', 'The reading is not based on today, which has not traded.', 'Wait for the correction to end.'].filter(disowns), []);
+  const web = (name, input) => ({ sent: { messages: [] }, got: { content: [{ type: 'server_tool_use', name, input, caller: { type: 'direct' } }] } });
+  assert.deepEqual(readTurns([web('web_search', { q: 'MU' }), web('web_search', { query: 'MU' }), web('web_fetch', { url: 'https://a.test' }), web('web_fetch', {})]).blankCalls.map((b) => [b.tool, b.input, b.caller]), [['web_search', { q: 'MU' }, 'direct'], ['web_fetch', {}, 'direct']]);
 });
 test('ai-answers marks: a figure seen nowhere is listed, a rounded one is not', () => {
   const r = said('Up 1.23% to $104.50, 77.7% odds, $3 trillion.', { tools: [{ out: { price: 104.4951, x: 1.2345, cap: 3e12 } }] });

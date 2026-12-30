@@ -650,6 +650,80 @@ const TESTS = [
     }
   }],
 
+  ['get_technicals tells what the lines did BEFORE now, so an answer has no history to make up: the last crosses, RSI out of its zones and back, swing highs and lows, the last sessions (2026-12-29: "just crossed", "no lower high yet")', async (code) => {
+    const DAY = 86400000, NOW = Date.parse('2026-12-29T18:00:00Z');   // 1 PM New York, the session still trading
+    const read = async (closes, now = NOW, wick = 1) => {
+      const n = closes.length, t = closes.map((_, i) => new Date(Date.parse('2026-12-29') - (n - 1 - i) * DAY).toISOString().slice(0, 10));
+      const e = boot(code, { now, model: (i) => (i === 1 ? callsTool('get_technicals', 'MU') : MODEL_OK()) });
+      e.db.quote = (b) => (b.kind === 'daily' ? { ok: true, series: { t, o: closes, h: closes.map((c) => c + wick), l: closes.map((c) => c - wick), c: closes, v: closes } } : { ok: false });
+      await e.pin();
+      const out = JSON.parse(e.models[1].messages.at(-1).content[0].content);
+      assert(out.ok && out.history.length === 6, JSON.stringify(out).slice(0, 300));
+      return out;
+    };
+    const path = (...legs) => legs.reduce((a, [step, len]) => { for (let i = 0; i < len; i++) a.push(a.at(-1) + step); return a; }, [500]);
+    // up for 45 sessions, faster at the end, then down for 3: RSI leaves the top, the Short stochastic crosses down
+    const top = await read(path([1, 38], [2, 7], [-6, 3]));
+    assert(/^Short stochastic: the last cross was DOWN \(fast line below slow line\) on Sun, Dec 27, 2026 \(2 sessions before the newest\)/.test(top.history[0]), 'the cross and its day: ' + top.history[0]);
+    assert(/^Long stochastic: no reading/.test(top.history[1]), 'too little history is not "no cross": ' + top.history[1]);
+    assert(/last above 70 on Sun, Dec 27, 2026 .*came back below it on Mon, Dec 28, 2026 .*"RSI back below 70" is TRUE/.test(top.history[2]), top.history[2]);
+    assert(/has not closed below 30 .*no "RSI back above 30"/.test(top.history[3]) === top.recent.every((x) => x.rsi14 >= 30), top.history[3]);
+    eq([top.recent.length, top.recent.at(-1).day, top.recent.at(-1).rsi14, top.recent.at(-1).stochK, top.recent.at(-1).close], [5, '2026-12-29', top.rsi14, top.stochK, 534], 'the last row is the reading itself');
+    // the same fall 12 sessions ago is no signal any more; an RSI that never got there is none at all; one still up there has not come back
+    const old = await read(path([1, 38], [2, 7], [-6, 3], [0.5, 1], [-0.5, 1], [0.5, 1], [-0.5, 1], [0.5, 1], [-0.5, 1], [0.5, 1], [-0.5, 1], [0.5, 1], [-0.5, 1], [0.5, 1]));
+    assert(/too long ago to count as "RSI back below 70"/.test(old.history[2]), old.history[2]);
+    const flat = await read(Array.from({ length: 45 }, (_, i) => 100 + (i % 2)));
+    assert(/has not closed above 70 in the last 31 sessions, so there is no "RSI back below 70"/.test(flat.history[2]), flat.history[2]);
+    assert(/is above 70 now; it has not come back/.test((await read(path([1, 45]))).history[2]), 'still above');
+    // a new listing: the Long stochastic has readings for its newest sessions only, and nothing is claimed for the ones before (Codex, PR #477)
+    const listed = (n) => read(path([0.5, n - 21], [1, 20]));
+    assert(/^Long stochastic: the newest session is the first with a reading, so nothing can be said/.test((await listed(120)).history[1]), 'one reading: ' + (await listed(120)).history[1]);
+    assert(/^Long stochastic: no cross in the last 5 sessions, as far back as it can be told; the fast line has been above/.test((await listed(124)).history[1]), 'five readings: ' + (await listed(124)).history[1]);
+    // lines that are level have a reading and no side (Codex, PR #477): a steady climb keeps both stochastics level
+    const steady = (await read(path([1, 199]))).history;
+    assert(/^Short stochastic: no cross in the last 60 sessions, .* the two lines have been level throughout/.test(steady[0]) && /^Long stochastic: no cross .* level throughout/.test(steady[1]), 'level, not "no reading": ' + steady.slice(0, 2).join(' '));
+    const faster = (await read(path([1, 150], [2, 7]))).history[0];
+    assert(/no cross in the last 60 sessions.*the fast line has been above the slow line or level with it throughout\.$/.test(faster), 'level, then above: ' + faster);
+    const held = (await read(path([1, 100], [2, 40]))).history[0];
+    assert(/above the slow line or level with it throughout\. In the newest session the two are level\.$/.test(held), 'level again at the end: ' + held);
+    // a cross in a session that is still trading is not final; after the close it is
+    const turn = path([1, 38], [2, 7], [-9, 1]);
+    assert(/DOWN .* on Tue, Dec 29, 2026 \(the newest session, which can still change until the close\)/.test((await read(turn)).history[0]), 'mid-session');
+    assert(/DOWN .* on Tue, Dec 29, 2026 \(the newest session\)/.test((await read(turn, Date.parse('2026-12-29T21:30:00Z'))).history[0]), 'after the close');
+    // three peaks, each lower, then a close under the last low
+    const peaks = await read(path([1, 20], [-1, 8], [1, 5], [-1, 6], [1, 4], [-2, 6]));
+    assert(/^Swing highs: the newest is 516 on .*, the one before it 518 on .*: a LOWER high\. No close above/.test(peaks.history[4]), peaks.history[4]);
+    assert(/^Swing lows: the newest is 510 on .*, the one before it 511 on .*: a LOWER low\. Price first closed below the newest one on .*; the newest close is still below it/.test(peaks.history[5]), peaks.history[5]);
+    const [, side, ago] = /^Short stochastic: the last cross was (UP|DOWN) .*\((\d) sessions? before/.exec(peaks.history[0]) || [];
+    assert(side === 'DOWN' && Number(ago) <= 6, 'of several crosses, the LAST one: ' + peaks.history[0]);
+    assert(/^Swing highs: none in .* no higher or lower high can be claimed/.test((await read(path([1, 45]))).history[4]), 'no peak, no claim');
+    assert(/the only one in .* no higher or lower high can be claimed/.test(top.history[4]) || /^Swing highs: none/.test(top.history[4]), top.history[4]);
+  }],
+
+  ['how to speak of the past, of earlier answers, of prices, of one option, and how long: after either prompt, the length near the end, the open note last', async (code) => {
+    const e = boot(code, { now: Date.parse('2026-12-30T06:45:00Z') }); await e.pin(); await e.open();
+    for (const [i, who] of [[0, 'the owner'], [1, 'a visitor']]) {
+      const s = e.systemOf(i), at = ['HOW THE TWO CHART READS', 'CHART HISTORY', 'EARLIER ANSWERS', 'PRICES.', 'ONE OPTION.', 'LENGTH.', 'MONTHLY EXPIRY'].map((h) => s.indexOf(h));
+      assert(at[0] > 0 && at.every((x, j) => !j || x > at[j - 1]), who + ': all there, in order ' + at);
+      assert(/An RSI that is simply under 70 is not that signal/.test(s) && /within the last 10 sessions/.test(s), who + ': one meaning for "RSI back below 70"');
+      assert(/its absence says nothing about them/.test(s) && /never apologize/.test(s), who + ': no apology for a saved answer');
+      assert(/the quote is right/.test(s) && /always name one contract/.test(s) && /2 to 4 sentences, under 100 words/.test(s), who + ': the quote, the contract, the length');
+      assert(s.includes('when none is asked for: Friday, March 19, 2027'), who + ': the monthly expiry nearest 75 days out: ' + s.slice(at[6], at[6] + 90));
+      assert(i === 0 || s.indexOf('OPEN SESSION') > at[6], 'the open note stays last');
+    }
+    for (const [now, want] of [['2026-10-04T18:00:00Z', 'Friday, December 18, 2026'], ['2027-01-29T18:00:00Z', 'Friday, April 16, 2027'], ['2026-11-30T18:00:00Z', 'Friday, February 19, 2027']]) {
+      const x = boot(code, { now: Date.parse(now) }); await x.pin();
+      assert(x.systemOf().includes('asked for: ' + want), now + ': ' + want + ', not ' + x.systemOf().slice(-120));
+    }
+  }],
+
+  ['the web tools are called DIRECTLY, never from code the model writes (its calls came without a query), on the answer and on the check', async (code) => {
+    const e = boot(code); await e.pin();
+    const web = e.models[0].tools.filter((t) => /^web_/.test(t.type));
+    eq(web.map((t) => [t.name, t.allowed_callers]), [['web_search', ['direct']], ['web_fetch', ['direct']]], 'both direct');
+    assert(web[1].max_content_tokens > 0, 'and a page that is no longer filtered has a size limit');
+  }],
+
   ['visitors follow the switch (owner ruling C2) but are told nothing about it: no `model`, no `tierSource`', async (code) => {
     const e = boot(code, withTier({ mode: 'ok', model: 'claude-haiku-5-5' }));
     const r = await e.open();
@@ -814,6 +888,30 @@ const MUTANTS = [
   ['a reading without today is said to hold it', 'const includesToday = lastDay >= PT_DAY.format(now);', 'const includesToday = true;'],
   ['"today" is the UTC day (wrong all evening)', 'const includesToday = lastDay >= PT_DAY.format(now);', 'const includesToday = lastDay >= now.toISOString().slice(0, 10);'],
   ['the intraday bar is dropped, so a daily series one day behind stays behind', 'if (grafted) s = grafted;', ''],
+  // ── chart history and the answer's rules (2026-12-30) ──
+  ['the last cross is told the wrong way round', "`${name}: the last cross was ${last > 0 ?", "`${name}: the last cross was ${last < 0 ?"],
+  ['the FIRST cross is told as the last', 'if (last && now !== last) at = i;', 'if (last && now !== last && at < 0) at = i;'],
+  ['a line with no reading is said not to have crossed', 'if (first < 0) return `${name}: no reading, so nothing can be said about a cross.`;', ''],
+  ['sessions with no reading are counted as "no cross"', 'no cross in ${over(first)}, as far back as it can be told; the fast', 'no cross in ${span}, as far back as it can be told; the fast'],
+  ['level lines read as no reading', 'if (first < 0) first = i;\n        if (now === 0)', 'if (now && first < 0) first = i;\n        if (now === 0)'],
+  ['a touch counts as a cross', 'if (now === 0) { level = true; continue; }', 'if (now === 0) level = true;'],
+  ['lines that were level are said to have been apart throughout', "${level ? ' or level with it' : ''}", ''],
+  ['one reading is told as a run of them', 'if (first === n - 1) return', 'if (false) return'],
+  ['any RSI under 70 counts as "back below 70"', "if (last < 0) return `RSI(14) has not closed", "if (last < -1) return `RSI(14) has not closed"],
+  ['an old fall from 70 still counts', '(ago < RSI_SIGNAL_SESSIONS ?', '(ago < 999 ?'],
+  ['an RSI still above 70 is said to have come back', "if (last === n - 1) return `RSI(14) is ${beyond}", "if (last === n) return `RSI(14) is ${beyond}"],
+  ['a cross during the session reads as final', "includesToday && NY_HHMM.format(now) < '16:00'", 'false'],
+  ['a cross after the close reads as still open', "includesToday && NY_HHMM.format(now) < '16:00'", 'includesToday'],
+  ['a lower high is told as a higher one', "a ${v[b] > v[a] ? 'HIGHER' : 'LOWER'}", "a ${v[b] < v[a] ? 'HIGHER' : 'LOWER'}"],
+  ['a lost level is not told', 'if ((s.c[i] - v[b]) * sign > 0) broken = i;', ''],
+  ['a peak is any day above the day before it', 'for (let j = i - SWING_SIDE; j <= i + SWING_SIDE; j++)', 'for (let j = i - 1; j <= i; j++)'],
+  ['the history is not handed over', 'history: chartHistory(s, { k, d, wk, wd, rsi }, stillOpen),', ''],
+  ['the history rule dropped', ' + HISTORY_NOTE + ANSWER_NOTE', ' + ANSWER_NOTE'],
+  ['the answer rules dropped', ' + HISTORY_NOTE + ANSWER_NOTE', ' + HISTORY_NOTE'],
+  ['the expiry is the third Friday of a fixed month', 'fridays.sort(', '[...fridays].sort('],
+  ['the expiry is a week off', '15 + (5 - first.getUTCDay() + 7) % 7', '8 + (5 - first.getUTCDay() + 7) % 7'],
+  ['searches go back to code the model writes', "max_uses: 25, allowed_callers: ['direct'] }", 'max_uses: 25 }'],
+  ['page reads go back to code the model writes', "name: 'web_fetch', allowed_callers: ['direct'],", "name: 'web_fetch',"],
   ['the open-session note dropped', 'if (anonymous) SYSTEM += OPEN_SESSION_NOTE;', ''],
   ['verify honoured for an open question (double the cost)', '!anonymous && (VERIFY_ALWAYS || askedToVerify)', 'VERIFY_ALWAYS || askedToVerify'],
   ['ASK_VERIFY=1 forces the grounding pass on an open question (the first version of the guard; Codex, PR #305)', '!anonymous && (VERIFY_ALWAYS || askedToVerify)', 'VERIFY_ALWAYS || (askedToVerify && !anonymous)'],
@@ -879,7 +977,7 @@ const MUTANTS = [
   ['the rewrite note stops forbidding a mention of the check', 'Do not reply to this note, and do not mention the draft, a ', 'You may mention the draft, a '],
   ['the after-hours move is the move since the previous close', '(((1 + ext / 100) / (1 + day / 100) - 1) * 100)', '(ext)'],
   ['the raw quote is forwarded', 'info: quoteForModel(j.info) }', 'info: j.info }'],
-  ['the call rule is dropped', 'SYSTEM += PANE_ORDER_NOTE + CALL_RULE_NOTE;', 'SYSTEM += PANE_ORDER_NOTE;'],
+  ['the call rule is dropped', 'SYSTEM += PANE_ORDER_NOTE + CALL_RULE_NOTE +', 'SYSTEM += PANE_ORDER_NOTE +'],
   ['the note drops the web_search tool name', 'without running a single web_search this turn', 'without running a single search this turn'],
 ];
 

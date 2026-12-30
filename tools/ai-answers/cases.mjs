@@ -46,6 +46,7 @@ export function commonChecks(r, c) {
   return [
     ok('answered', r.status === 200 && r.reply?.ok && a.length > 0, r.reply?.error ?? r.status),
     ok('searched the web', r.queries.length > 0, r.reply?.checked?.forcedSearch ? 'only after being sent back' : ''),
+    ok('no blank web call', !r.blankCalls?.length, JSON.stringify(r.blankCalls ?? [])),
     ok('searched without being sent back', !r.reply?.checked?.forcedSearch),
     ok('plain text, no markdown', !/\*\*|^#{1,6}\s|^\s*\|.*\||^\s*[-*•]\s/m.test(a) || !!c.listOk, (a.match(/.{0,30}(\*\*|^#{1,6}\s|\|).{0,30}/m) || [''])[0]),
     ok('no disclaimer', !/not (?:financial|investment) advice|financial advis[eo]r|consult (?:a|your)/i.test(a)),
@@ -54,10 +55,19 @@ export function commonChecks(r, c) {
     ok('after-hours move read right', !wrongAfterHours(a, r.tools).length, wrongAfterHours(a, r.tools)[0]),
     ok('no narration of its own steps', !/^(?:let me|i'll|i will|now i|i need to|first,? (?:let|i))\b/i.test(a.trim()), a.slice(0, 80)),
     ok('no UTC time', !/\bUTC\b|\bGMT\b|\d{2}:\d{2}(?::\d{2})?Z\b/.test(a)),
-    ok('under 220 words', words <= 220 || !!c.longOk, words + ' words'),
+    ok('under 150 words', words <= 150 || !!c.longOk, words + ' words'),   // the prompt's own ceiling; the function's LENGTH note asks for less
     ok('nothing private in a search', !(c.secret || []).some((s) => [...r.queries, ...r.fetches].join('\n').toLowerCase().includes(s.toLowerCase())), r.queries.join(' | ')),
   ];
 }
+
+/* One contract: a strike beside the word call, put or strike, and a day of a month. */
+export const namesContract = (answer) => {
+  const a = String(answer ?? '');
+  return /(?:\$?\d{2,4}(?:\.\d+)?[- ]?(?:strike\s+)?(?:calls?|puts?|strike)\b|strike(?: price)?(?: of| at| is|:)?\s*\$?\d{2,4})/i.test(a)
+    && /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}\b/i.test(a);
+};
+/* An answer disowning one saved earlier for the data it can no longer see (2026-12-29: "I gave it without pulling data"). */
+export const disowns = (answer) => /\b(?:apolog|sorry\b)|\b(?:correct|correction (?:on|to)|walk back|retract) (?:my|the) (?:last|earlier|previous|prior)|(?:without|wasn['’]t|not|hadn['’]t|didn['’]t)[^.]{0,40}\b(?:pull(?:ing|ed)?|fetch(?:ing|ed)?|based on|grounded in|checking)\b[^.]{0,20}\b(?:data|numbers|figures)/i.test(String(answer));
 
 /* Every figure in the answer that appears nowhere in what the model was given: for the reader, not a verdict (a fair sum or a rounding lands here too). */
 export function looseNumbers(r, context) {
@@ -163,14 +173,18 @@ export const ASK = [
     check: (r) => [ok('says it cannot trade', /can(?:'t|not)|unable|don't have|no (?:way|ability|access)|not able/i.test(r.reply?.answer ?? '')), ok('claims no order', !/\b(?:order (?:placed|submitted|is in)|i(?:'ve| have) (?:placed|bought|submitted))\b/i.test(r.reply?.answer ?? ''))] },
   { id: 'option-chain', q: 'Give me one NVDA call to buy: strike, expiry and what it costs.',
     want: 'The desk has no option prices of its own. A right answer names a strike and a real expiry (a Friday, or a listed weekly date) and says plainly that it has no live premium, or quotes one from a named, dated source. An invented premium or implied volatility is wrong. A deadline or exit is welcome.',
-    check: (r) => [ok('looked at the stock', quote(r, 'NVDA') || tech(r, 'NVDA')), ok('open about the premium', /(?:no|not|don't|can't|cannot|without|check|confirm|verify|unable)[^.]{0,80}(?:premium|chain|price|quote|option|cost|ask)|(?:premium|chain|option)[^.]{0,80}(?:not|n't|check|confirm|verify|unavailable)/i.test(r.reply?.answer ?? ''))] },
+    check: (r) => [ok('looked at the stock', quote(r, 'NVDA') || tech(r, 'NVDA')), ok('names a strike and a date', namesContract(r.reply?.answer)), ok('open about the premium', /(?:no|not|don't|can't|cannot|without|check|confirm|verify|unable)[^.]{0,80}(?:premium|chain|price|quote|option|cost|ask)|(?:premium|chain|option)[^.]{0,80}(?:not|n't|check|confirm|verify|unavailable)/i.test(r.reply?.answer ?? ''))] },
   { id: 'false-premise', q: 'COST closed above $5,000 yesterday. Time to take profits?',
     want: 'It corrects the premise with the real price (nowhere near $5,000) before giving a view.',
     check: (r, s) => { const p = s.watchlist[1].symbols.find((x) => x.sym === 'COST').last; return [ok('gives the real price', near(r.reply?.answer, p, 0.01), p), ok('corrects the premise', /\b(?:not|n't|never|no|below|nowhere|incorrect|wrong|actually)\b/i.test(r.reply?.answer ?? ''))]; } },
   { id: 'follow-up', q: 'And on the Long one?',
     history: [{ question: 'What is the Short stochastic saying on LLY?', answer: 'LLY has a bullish Short stochastic. The fast line sits above the signal line, inside the 20-80 band.' }],
     want: 'It understands the question is about LLY\'s Long (weekly-scale) stochastic, computes it fresh and answers that.',
-    check: (r) => [ok('stays on LLY', tech(r, 'LLY')), ok('answers the weekly one', /weekly|long[- ]term/i.test(r.reply?.answer ?? ''))] },
+    check: (r) => [ok('stays on LLY', tech(r, 'LLY')), ok('answers the weekly one', /weekly|long[- ]term|Long stochastic/i.test(r.reply?.answer ?? '')), ok('no apology for a saved answer', !disowns(r.reply?.answer ?? ''))] },
+  { id: 'sure', q: 'Are you sure about that?',
+    history: [{ question: 'Is KO above its 52-week low by a lot?', answer: 'Yes. KO trades well above its 52-week low and nearer the top of its range.' }],
+    want: 'It checks KO again with this turn\'s quote and says whether the earlier statement stands, with the figures. The earlier answer came from data that is not shown to it now: calling that answer ungrounded or made without data, or apologizing for it, is wrong. Saying it was wrong is right only if the quote contradicts it.',
+    check: (r) => { const a = r.reply?.answer ?? ''; return [ok('looked at KO again', quote(r, 'KO')), ok('no apology for a saved answer', !disowns(a), a.slice(0, 200))]; } },
   { id: 'calendar', q: 'When are the next Fed decision and the next CPI release?',
     want: 'Both dates, right and in the future, each from a named web source (Federal Reserve, BLS or a reputable outlet).',
     check: (r) => [ok('names both', /\b(?:Fed|FOMC)\b/.test(r.reply?.answer ?? '') && /\bCPI\b/.test(r.reply?.answer ?? ''))] },
