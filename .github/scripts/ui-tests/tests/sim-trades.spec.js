@@ -529,7 +529,7 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
     window.deskQuote = (sym, kind) => {
       asked.push(kind);
       if (kind === 'info') return Promise.resolve({ ok: true, info: { price: 10, change: 1 } });
-      return Promise.resolve(dailyOk ? { ok: true, series: { t: ['2026-11-02'], c: [9] } } : { ok: false, error: 'down' });
+      return Promise.resolve(dailyOk ? { ok: true, series: { t: ['2026-11-02'], c: [9] }, splits: [] } : { ok: false, error: 'down' });
     };
     DESK.mode = 'live';
     const out = [];

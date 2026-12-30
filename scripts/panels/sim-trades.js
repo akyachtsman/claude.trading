@@ -37,7 +37,7 @@ const simSignedMoney = v => (v == null || !Number.isFinite(v) ? '—' : (v >= 0 
 const simPx = v => (v == null || !Number.isFinite(v) ? '—' : v.toFixed(v < 1 ? 3 : 2));
 const simTone = v => (v == null || !Number.isFinite(v) || v === 0 ? '' : v > 0 ? 'sim-up' : 'sim-down');
 const simParsed = tr => simParseSym(tr.sym) || { kind: 'stock', sym: tr.sym, under: tr.sym, mult: 1 };
-const simQty = v => Number(v).toLocaleString('en-US', { maximumFractionDigits: 4, useGrouping: false });   /* a split can leave part of a share */
+const simQty = v => (v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toLocaleString('en-US', { maximumFractionDigits: 4, useGrouping: false }));   /* a split can leave part of a share */
 /* An option past its expiry that is still open: the close that says what it was worth has not been read. */
 const simExpired = t => { const p = simParsed(t); return !t.closedAt && p.kind === 'option' && p.exp < simNyDay(new Date()); };
 /* A trade's own quote and its stock's, in the units the trade is shown in. An option past its expiry has no price, nor
@@ -289,8 +289,9 @@ async function simQuote(sym, force, noBars) {
      the price comes from `info` on every poll. A forced refresh asks again; a failed one is asked again next poll. */
   const day = simNyDay(new Date());
   /* a real position is read on its price alone (`noBars`): its cost comes from IBKR, no period needs its closes */
-  /* They are read again once the bell has rung: a split takes effect with it, and the bars bring the splits. */
-  const barsFor = simPriceDay(), haveDaily = noBars || (!force && old && old.series && old.seriesDay === day && (old.barsFor || barsFor) === barsFor);
+  const ps = simParseSym(sym), option = !!ps && ps.kind === 'option';   /* a contract has no splits of its own */
+  /* A stock's are read again once the bell has rung, and until an answer names its splits: a split takes effect with it, and the bars bring the splits. */
+  const barsFor = simPriceDay(), haveDaily = noBars || (!force && old && old.series && old.seriesDay === day && (option || old.barsFor === barsFor));
   const mins = etClock(new Date()).minutes, justRung = mins >= 570 && mins < 580;   /* the feed keeps an answer 5 minutes: not one from before the bell */
   try {
     const [info, daily] = await Promise.all([deskQuote(sym, 'info', false, { force }), haveDaily ? null : deskQuote(sym, 'daily', false, { force: force || justRung || !!(old && old.barsFor && old.barsFor !== barsFor) }).catch(() => null)]);
