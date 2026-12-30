@@ -8,6 +8,8 @@ The user's standing rulings, the rule alone. Panel-specific rulings live with th
 - Dedicated Supabase project only ("trading dashboard"): never put desk tables, RPCs or functions in
   another project. If no slot exists, stop and ask. Any resource decision outside this repo needs the
   user's approval first.
+- Keep as many functions as possible in Supabase, so they stay private: rules, calculations and data handling run
+  there; the page draws, formats and takes input. New page code that calculates goes there from the start.
 - Every deploy, migration, data reset or destructive command needs the user's explicit approval, each time.
 - Live mode is real data or nothing: no panel renders demo or made-up data outside `?demo=1`; a failed
   feed shows an empty state with a STALE lamp and a fast, visibility-aware retry, or keeps the last good live render.
@@ -21,7 +23,7 @@ The user's standing rulings, the rule alone. Panel-specific rulings live with th
 - Ask the desk's open (no-PIN) path is off (`OPEN_ASK_DAILY_CAP=0`).
 - The user picks the model that answers Ask the desk; the database row is the gate.
 - The live yields have no fallback source: CNBC or NOT LIVE.
-- The desk runs no vendor JS and no iframes (the embed loader and `config/widgets.json` were removed 2026-12-25).
+- The desk runs no vendor JS and no iframes.
 - The Strategies Chart's rules file (`specs/layers-heat-map/LAYERS_HEAT_MAP.md`) is the only master;
   the owner rules on the scoring (INVEST, which wrote it, was closed 2026-11-18); code.TRADE writes a
   change only on his ruling.
