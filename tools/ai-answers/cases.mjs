@@ -66,12 +66,13 @@ export const namesContract = (answer) => {
   return /(?:\$?\d{2,4}(?:\.\d+)?[- ]?(?:strike\s+)?(?:calls?|puts?|strike)\b|strike(?: price)?(?: of| at| is|:)?\s*\$?\d{2,4})/i.test(a)
     && /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}\b/i.test(a);
 };
-/* News credited to an outlet, or said to be missing. A sentence about the desk's own readings is neither, whatever its verb. */
+/* News credited to an outlet, or said to be missing. A credit to one of the desk's own readings ("RSI says") is neither, nor is an outlet's page listing a price or an earnings date. A mark only: read the answers before you act on it. */
 const OUTLET = /\b(?:Reuters|Bloomberg|CNBC|Barron['’]s|Benzinga|TipRanks|MarketWatch|Motley Fool|Zacks|Yahoo Finance|Google Finance|Seeking Alpha|Investing\.com|Investopedia|Nasdaq\.com|GuruFocus|TradingView|StockAnalysis|Forbes|Fortune|Financial Times|Wall Street Journal|WSJ|Associated Press|Gotrade|24\/7 Wall St)\b/;
-const CREDIT = /\b(?:according to|per|reported by|cited by) (?:the )?[A-Z]|\b[A-Z][\w.&'’]+ (?:also )?(?:reports?|reported|says|said|notes?|noted|writes|wrote)\b/;
-const READING = /stochastic|\bRSI\b|\bstoch[WKD]|\bquote\b|technicals|get_quote|snapshot|\bchart|next earnings/i;
+const CREDIT = /\b(?:according to|per|reported by|cited by) (?:the )?([A-Z][\w.&'’]*)|\b([A-Z][\w.&'’]+) (?:also )?(?:reports?|reported|says|said|notes?|noted|writes|wrote)\b/g;
+const READING = /stochastic|^RSI$|^stoch|^quote|technicals|get_|snapshot|^chart/i;
+const LISTING = /\b(?:lists?|shows?|showed)\b[^.]*\b(?:earnings (?:release|date)|close|price)\b/i;
 const NO_NEWS = /\b(?:no|nothing|without|not find|found none)\b[^.]*\b(?:news|headlines?|company report)\b|\b(?:news|search)\b[^.]*\b(?:no|nothing|none)\b/i;
-export const tellsNews = (answer) => String(answer ?? '').split(/(?<=[.!?])\s+|\n/).some((s) => NO_NEWS.test(s) || (!READING.test(s) && (OUTLET.test(s) || CREDIT.test(s))));
+export const tellsNews = (answer) => String(answer ?? '').split(/(?<=[.!?])\s+|\n/).some((s) => NO_NEWS.test(s) || (OUTLET.test(s) && !LISTING.test(s)) || [...s.matchAll(CREDIT)].some((m) => !READING.test(m[1] || m[2])));
 /* An answer disowning one saved earlier for the data it can no longer see (2026-12-29: "I gave it without pulling data"). */
 export const disowns = (answer) => /\b(?:apolog|sorry\b)|\b(?:correct|correction (?:on|to)|walk back|retract) (?:my|the) (?:last|earlier|previous|prior)|(?:without|wasn['’]t|not|hadn['’]t|didn['’]t)[^.]{0,40}\b(?:pull(?:ing|ed)?|fetch(?:ing|ed)?|based on|grounded in|checking)\b[^.]{0,20}\b(?:data|numbers|figures)/i.test(String(answer));
 

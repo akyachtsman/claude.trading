@@ -134,8 +134,8 @@ test('ai-answers marks: good answers pass and bad ones are caught', () => {
   assert.deepEqual(failed(commonChecks(said('**Trim** this. Not financial advice. As of 14:00 UTC.', { queries: [] }), secret)), ['searched the web', 'plain text, no markdown', 'no disclaimer', 'no UTC time']);
 });
 test('ai-answers marks: the news in a call', () => {
-  assert.deepEqual(['Hold AMZN. TipRanks reported on Dec 28 that options traders turned cautious.', 'Hold. The search found no company news this week.', 'Hold. No single company report explained the dip, per Gotrade.', 'Hold AMZN. Reuters: Amazon announced layoffs on Dec 28.'].filter((a) => !tellsNews(a)), []);
-  assert.deepEqual(['Hold AMZN. The Long stochastic is up.', 'Hold. Per the live quote it is at 273.99.', 'Hold. RSI is 63 per get_technicals. The next earnings date is Feb 4, 2027.', 'Hold AMZN. The Short stochastic says wait.', 'Hold AMZN. RSI says nothing new.', 'My view says hold.'].filter(tellsNews), []);
+  assert.deepEqual(['Hold AMZN. TipRanks reported on Dec 28 that options traders turned cautious.', 'Hold. The search found no company news this week.', 'Hold. No single company report explained the dip, per Gotrade.', 'Hold AMZN. Reuters: Amazon announced layoffs on Dec 28.', 'Hold AMZN. Reuters reported on Dec 28 that Amazon postponed its next earnings release.', 'RSI is 62 while Amazon said on Dec 28 it will cut jobs.'].filter((a) => !tellsNews(a)), []);
+  assert.deepEqual(['Hold AMZN. The Long stochastic is up.', 'Hold. Per the live quote it is at 273.99.', 'Hold. RSI is 63 per get_technicals. The next earnings date is Feb 4, 2027.', 'Hold AMZN. The Short stochastic says wait.', 'Hold AMZN. RSI says nothing new.', 'My view says hold.', 'Zacks lists the next earnings release as February 4, 2027.', 'A Seeking Alpha page shows a 4:00 PM close of $274.02.'].filter(tellsNews), []);
 });
 test('ai-answers marks: a named contract, a disowned answer, a blank web call', () => {
   assert.deepEqual(['NVDA March 19, 2027 $135 call.', 'I would take the 135 strike expiring Mar 19.', 'Buy the 135-strike call, March 19.'].filter((a) => !namesContract(a)), []);
