@@ -16,7 +16,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   APPLIED 2026-11-15 (owner: "ok") through the connector as version `20261115212353`, the file's statements without its own `begin`/`commit`;
   its six function bodies read back md5-identical to the file, RLS on with no policy and no API-role table privilege, the anon key refused on
   the table and on `desk_sim_who` (`42501`). The probe was NOT run live: one of its test values (`'msft; drop'`) trips the connector's
-  destructive-SQL detector, so a live run goes through a claude.ai chat (*Applying a migration* below); it passed on the scratch replay. The
+  destructive-SQL detector (claude.directives' `data.md` → *MCP Configuration*); it passed on the scratch replay. The
   switch `DESK_SIM_LIVE` (`scripts/config.js`) is ON since; false takes the panel out of live with no deploy. Option prices come from
   `quote-proxy`, which takes an OCC contract since v21 (2026-11-16, below). A trade's DAILY bars (only the closes before a week,
   month or year began) are read once per New York day (a stock's again after the opening bell, and until an answer names its splits), its price (`info`) on every poll (dashboard review E5, 2026-12-09:

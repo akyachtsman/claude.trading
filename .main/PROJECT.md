@@ -73,7 +73,7 @@ Full list and the rules around each: [SECURITY.md](SECURITY.md).
 - `desk-cron-ask` (pg_cron jobid 5) is paused: a saved ⏱ schedule does not fire until it is resumed.
 - A replay of `supabase/migrations/` has never been tested.
 - `tools/sim-trades-verify.sql` (`desk_028`) was not run live: its `'msft; drop'` value trips the
-  connector's detector, so a live run goes through a claude.ai chat (SECURITY.md → *Applying a migration*).
+  connector's detector (`data.md` → *MCP Configuration*).
 
 ## Communication
 - The table that explains how something works has one row per component and these columns: what / where it
