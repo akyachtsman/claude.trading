@@ -551,10 +551,10 @@ function wlFail(title, msg) {
   const group = [...document.querySelectorAll('#wlStrip .mkt-group')].find(g => g.getAttribute('aria-label') === title);
   const box = group && group.querySelector('.mkt-group-tiles');
   if (!box) { wlNote(msg, 'error'); return; }
-  const p = el('p', 'wl-band-err', msg);
+  const p = el('p', 'wl-band-err');
   p.setAttribute('role', 'alert');
   box.prepend(p);
-  p.scrollIntoView({ block: 'nearest' });   /* a long list: its top can be off the screen when a tile further down is moved */
+  deskErr(p, msg, group);   /* a long list: its top can be off the screen when a tile further down is moved */
 }
 
 async function wlCommitMove(from, to, sym) {

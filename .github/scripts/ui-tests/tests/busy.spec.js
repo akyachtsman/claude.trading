@@ -339,6 +339,7 @@ test('S102: the Ask, lock, passphrase and Refresh buttons say what they are doin
   await live(page);
   expect(await page.evaluate(() => { wireDeskLock(); renderDeskLockBtn(); resolveMode = () => 'live'; const b = document.getElementById('deskLockBtn'); b.click(); return [b.textContent, b.disabled, b.getAttribute('aria-busy')]; }),
     'Lock says so on the press').toEqual(['Locking…', true, 'true']);
+  await expect.poll(() => page.evaluate(() => window.__net === undefined).catch(() => false), { message: 'and the page reloads', timeout: 15000 }).toBe(true);
   await expect(page.locator('#wlStrip .wl-tile').first(), 'and the page comes back').toBeVisible({ timeout: 15000 });
 });
 
@@ -464,21 +465,36 @@ test('S105: an answer that lands after its window was opened again, or beside an
   }
   const text = page.locator('#sysPromptText'), submit = page.locator('#sysPromptSubmit');
   const openPrompt = () => page.evaluate(() => { openSysPromptModal('stub-pin', null); });
-  await openPrompt();
-  await expect(text).toHaveValue('Be brief.');
-  await hold(page, 'desk_set_system_prompt');
-  await submit.click();
+  for (const fail of [false, true]) {
+    await openPrompt();
+    await expect(text).toHaveValue('Be brief.');
+    await hold(page, 'desk_set_system_prompt', fail);
+    await submit.click();
+    await expect.poll(() => asked(page)).toBe(1);
+    await page.keyboard.press('Escape');
+    await openPrompt();
+    await expect(text).toHaveValue('Be brief.');
+    await text.fill('Typed since');
+    await expect(submit).toBeDisabled();
+    await release(page);
+    await expect(submit).toBeEnabled();
+    await expect(page.locator('#sysPromptBackdrop')).toBeVisible();
+    await expect(text).toHaveValue('Typed since');
+    await expect(page.locator('#sysPromptErr'), 'the new window is not blamed for the old save').toBeHidden();
+    await page.keyboard.press('Escape');
+    if (fail) await expect(page.locator('#askBody .lock-error'), 'the reason goes to the panel').toContainText('was not saved');
+  }
+
+  // a refused move of a list the owner has scrolled away from says so there, and leaves the page where it is
+  await page.evaluate(async () => { window.__roster = [{ title: 'Radar', symbols: ['NVDA'] }, { title: 'Macro', symbols: ['TLT'] }]; await loadWatchlist(true); });
+  await page.locator('#wlStrip').scrollIntoViewIfNeeded();
+  await hold(page, 'desk_get_watchlists_pin', true);
+  await page.locator('#wlStrip .wl-move:not([disabled])').first().click();
   await expect.poll(() => asked(page)).toBe(1);
-  await page.keyboard.press('Escape');
-  await openPrompt();
-  await expect(text).toHaveValue('Be brief.');
-  await text.fill('Typed since');
-  await expect(submit).toBeDisabled();
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await release(page);
-  await expect(submit).toBeEnabled();
-  await expect(page.locator('#sysPromptBackdrop')).toBeVisible();
-  await expect(text).toHaveValue('Typed since');
-  await page.keyboard.press('Escape');
+  await expect(page.locator('.wl-band-err')).toHaveCount(1);
+  expect(await page.evaluate(() => window.scrollY), 'the page stays where it was put').toBe(0);
 
   // a scheduled question run while the history still loads: Ask is busy until its answer, and free after it
   const ask = page.locator('#askBody form button[type="submit"]');
@@ -493,6 +509,20 @@ test('S105: an answer that lands after its window was opened again, or beside an
   await expect(page.locator('#askBody .ask-a').last()).toHaveText('Fine.');
   await expect(ask, 'the answer does').toBeEnabled();
   await expect(ask).toHaveText('Ask');
+  // the answer first: nothing can be typed above a history that is still on its way
+  await hold(page, 'desk_chat_history desk-ask');
+  await page.evaluate(() => { renderAsk(); askRun('How is it going?', { scheduled: true }); });
+  await expect.poll(() => asked(page)).toBe(2);
+  await page.evaluate(() => { window.__net.waiting.pop()(); });
+  await expect(ask).toHaveText('Ask');
+  await expect(ask, 'the history is still loading').toBeDisabled();
+  await release(page);
+  await expect(ask).toBeEnabled();
+  // the panel drawn again while a question is out: its new button does not wait for the old one's answer
+  await hold(page, 'desk-ask');
+  await page.evaluate(() => { askRun('How is it going?'); renderAsk(); });
+  await expect(ask, 'the new panel is ready').toBeEnabled();
+  await release(page);
 
   // a background refresh that was out before the search fails: the search is still on its way
   await page.evaluate(() => { newsLive = true; });

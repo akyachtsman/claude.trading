@@ -884,6 +884,7 @@ function askThreadWriters(thread, authed) {
 function askReplay(ui, write, pinNow) {
   const { thread, input, btn, clearBtn, err } = ui;
   const { appendSources, appendModelProof, appendWhen } = write;
+  ui.loading = true;
   input.disabled = true; btn.disabled = true;
   deskChatHistory(pinNow()).then(rows => {
     /* A failed read is not an empty history — an empty thread would tell the
@@ -914,7 +915,9 @@ function askReplay(ui, write, pinNow) {
     clearBtn.hidden = !(rows && rows.length);
     thread.scrollTop = thread.scrollHeight;
   }).catch(() => {}).finally(() => {
-    input.disabled = false; btn.disabled = askBusy;   /* a scheduled question run meanwhile gives the button back itself */
+    ui.loading = false;
+    input.disabled = false;
+    if (btn.getAttribute('aria-busy') !== 'true') btn.disabled = false;   /* a scheduled question run meanwhile gives it back itself */
   });
 }
 
@@ -970,7 +973,7 @@ function askSender(ui, write, authed, pinNow) {
         ? { ok: false, stopped: true }
         : { ok: false, error: 'Could not reach the ask service — try again in a moment.' });
     const arrivedAt = new Date().toISOString();   // when the reply landed, read before anything is drawn
-    free(); input.disabled = false; btn.disabled = false;   /* free() alone would put back an "off" from the history's load */
+    free(); input.disabled = btn.disabled = !!ui.loading;   /* the history's load gives them back if it is still out */
     stopBtn.hidden = true;
     askAbort = null;
     askBusy = false;
@@ -1072,9 +1075,12 @@ function wireSysPromptModal() {
     err.hidden = true;
     const out = await deskSetSystemPrompt(pin, content);
     free();
+    if (!out.ok && gen !== sysPromptGen) {   /* its window was closed: said on the panel it was opened from */
+      deskErr(document.querySelector('#askBody .lock-error'), 'The system prompt was not saved. Open it and save it again.', document.getElementById('askBody'));
+    }
     submitBtn.disabled = textEl.disabled;   /* opened again while the save was out: Save stays off until that read is in */
-    if (!out.ok) { deskErr(err, 'Could not save — try again.'); return; }
     if (gen !== sysPromptGen) return;   /* closed, or opened again, while the save was out: that window is left alone */
+    if (!out.ok) { deskErr(err, 'Could not save — try again.'); return; }
     if (out.updatedAt) stamp.textContent = 'Saved ' + fmtClock(out.updatedAt);
     closeSysPromptModal();
   });
