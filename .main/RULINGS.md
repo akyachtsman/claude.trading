@@ -8,8 +8,6 @@ The user's standing rulings, the rule alone. Panel-specific rulings live with th
 - Dedicated Supabase project only ("trading dashboard"): never put desk tables, RPCs or functions in
   another project. If no slot exists, stop and ask. Any resource decision outside this repo needs the
   user's approval first.
-- Keep as many functions as possible in Supabase, out of the page: rules, calculations and data handling run
-  there; the page draws, formats and takes input. New page code that calculates goes there from the start.
 - Every deploy, migration, data reset or destructive command needs the user's explicit approval, each time.
 - Live mode is real data or nothing: no panel renders demo or made-up data outside `?demo=1`; a failed
   feed shows an empty state with a STALE lamp and a fast, visibility-aware retry, or keeps the last good live render.

@@ -5,8 +5,8 @@ symbol, read the topic file [ARCHITECTURE.md](ARCHITECTURE.md) names for it; eac
 its load-bearing rules.
 
 - Where code goes (owner, 2026-12-25: a structured codebase, no patchwork):
-  - Rules with no screen code: `scripts/config.js`, `data.js`, `layers.js`, `sim.js`; a new one goes in Supabase
-    ([RULINGS.md](RULINGS.md)).
+  - Rules with no screen code: `scripts/config.js`, `data.js`, `layers.js`, `sim.js`. Where a new one runs:
+    `data.md` → *App Logic*.
   - `scripts/core/`: helpers that know no panel. `scripts/panels/`: a panel's code lives in that panel's file.
     `scripts/shell/`: the lock, the pollers, the panel strip, start-up.
   - A helper two panels need moves to `core/`. A new file gets its `<script>` tag in `index.html`, in layer order.
