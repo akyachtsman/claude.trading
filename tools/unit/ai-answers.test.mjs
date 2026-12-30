@@ -8,7 +8,7 @@ import path from 'node:path';
 import { ROOT } from './lib.mjs';
 import { Budget, BudgetStop, COUNTED_AT, PRICES, TOTAL_LIMIT_USD, capsUsed, costOf, runTitle, worstCase } from '../ai-answers/budget.mjs';
 import { newKeys, open, readPublicKey, seal } from '../ai-answers/seal.mjs';
-import { ASK, SNAPSHOT_SYMBOLS, TOPICS, buildSnapshot, callPlace, checkTopic, checkWatch, commonChecks, disowns, looseNumbers, namesContract, openingCall, watchDays, wrongAfterHours } from '../ai-answers/cases.mjs';
+import { ASK, SNAPSHOT_SYMBOLS, TOPICS, buildSnapshot, callPlace, checkTopic, checkWatch, commonChecks, disowns, looseNumbers, namesContract, openingCall, tellsNews, watchDays, wrongAfterHours } from '../ai-answers/cases.mjs';
 import { mayStart, provider, runPlan, tryStop } from '../ai-answers/run.mjs';
 import { readTurns } from '../ai-answers/app.mjs';
 
@@ -132,6 +132,10 @@ test('ai-answers marks: good answers pass and bad ones are caught', () => {
   assert.ok(failed(commonChecks(said('Trim.', { queries: ['XOM news 1,350 shares'] }), secret)).includes('nothing private in a search'));
   assert.deepEqual(failed(commonChecks(said('Trim. Oil fell 2%.'), secret)), []);
   assert.deepEqual(failed(commonChecks(said('**Trim** this. Not financial advice. As of 14:00 UTC.', { queries: [] }), secret)), ['searched the web', 'plain text, no markdown', 'no disclaimer', 'no UTC time']);
+});
+test('ai-answers marks: the news in a call', () => {
+  assert.deepEqual(['Hold AMZN. TipRanks reported on Dec 28 that options traders turned cautious.', 'Hold. The search found no company news this week.', 'Hold. No single company report explained the dip, per Gotrade.'].filter((a) => !tellsNews(a)), []);
+  assert.deepEqual(['Hold AMZN. The Long stochastic is up.', 'Hold. Per the live quote it is at 273.99.', 'Hold. RSI is 63 per get_technicals. The next earnings date is Feb 4, 2027.'].filter(tellsNews), []);
 });
 test('ai-answers marks: a named contract, a disowned answer, a blank web call', () => {
   assert.deepEqual(['NVDA March 19, 2027 $135 call.', 'I would take the 135 strike expiring Mar 19.', 'Buy the 135-strike call, March 19.'].filter((a) => !namesContract(a)), []);

@@ -645,7 +645,7 @@ const TESTS = [
     for (const [i, who] of [[0, 'the owner'], [1, 'a visitor']]) {
       const s = e.systemOf(i), at = s.indexOf('HOW THE TWO CHART READS MAKE A CALL');
       assert(at > s.indexOf('CHART NAMES') && s.indexOf('CHART NAMES') > 0, who + ': after the chart names');
-      assert(/One UP and one DOWN: wait, or hold if held/.test(s) && /To rank several tickers/.test(s), who + ': the reads apart mean wait, and a ranking has an order');
+      assert(/One UP and one DOWN: wait, or hold if held[^\n]*come back under 80/.test(s) && /To rank several tickers/.test(s), who + ': the reads apart mean wait, and a ranking has an order');
       assert(i === 0 || s.indexOf('OPEN SESSION') > at, 'the open note stays last');
     }
   }],
@@ -707,7 +707,7 @@ const TESTS = [
       assert(at[0] > 0 && at.every((x, j) => !j || x > at[j - 1]), who + ': all there, in order ' + at);
       assert(/An RSI that is simply under 70 is not that signal/.test(s) && /within the last 10 sessions/.test(s), who + ': one meaning for "RSI back below 70"');
       assert(/its absence says nothing about them/.test(s) && /never apologize/.test(s), who + ': no apology for a saved answer');
-      assert(/the quote is right/.test(s) && /always name one contract/.test(s) && /2 to 4 sentences, under 100 words/.test(s), who + ': the quote, the contract, the length');
+      assert(/the quote is right/.test(s) && /always name one contract/.test(s) && /2 to 4 sentences, under 100 words/.test(s) && /one sentence is always the news/.test(s), who + ': the quote, the contract, the length, and the news kept in it');
       assert(s.includes('when none is asked for: Friday, March 19, 2027'), who + ': the monthly expiry nearest 75 days out: ' + s.slice(at[6], at[6] + 90));
       assert(i === 0 || s.indexOf('OPEN SESSION') > at[6], 'the open note stays last');
     }
@@ -907,6 +907,7 @@ const MUTANTS = [
   ['a peak is any day above the day before it', 'for (let j = i - SWING_SIDE; j <= i + SWING_SIDE; j++)', 'for (let j = i - 1; j <= i; j++)'],
   ['the history is not handed over', 'history: chartHistory(s, { k, d, wk, wd, rsi }, stillOpen),', ''],
   ['the history rule dropped', ' + HISTORY_NOTE + ANSWER_NOTE', ' + ANSWER_NOTE'],
+  ['the length rule squeezes the news out of a call', 'one sentence is always the news', 'one sentence may be the news'],
   ['the answer rules dropped', ' + HISTORY_NOTE + ANSWER_NOTE', ' + HISTORY_NOTE'],
   ['the expiry is the third Friday of a fixed month', 'fridays.sort(', '[...fridays].sort('],
   ['the expiry is a week off', '15 + (5 - first.getUTCDay() + 7) % 7', '8 + (5 - first.getUTCDay() + 7) % 7'],
