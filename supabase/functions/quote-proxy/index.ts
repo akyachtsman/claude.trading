@@ -193,20 +193,36 @@ function refusedBy(status: number): void {
   if (status !== 404 && status !== 400 && status !== 422) throw new Error(`Yahoo HTTP ${status}`);
 }
 
+// A stock's splits, oldest first: `n` new shares for `d` old ones from the open of
+// `t`. The daily closes are already in today's shares; the simulated trades need
+// the splits to bring a quantity and an entry price into the same shares.
+type Split = { t: string; n: number; d: number };
+// deno-lint-ignore no-explicit-any
+function splitsOf(r: any): Split[] {
+  const out: Split[] = [];
+  for (const x of Object.values(r?.events?.splits ?? {}) as { date?: unknown; numerator?: unknown; denominator?: unknown }[]) {
+    const ts = Number(x?.date), n = Number(x?.numerator), d = Number(x?.denominator), at = new Date(ts * 1000);
+    if (!(ts > 0) || !(n > 0) || !(d > 0) || Number.isNaN(at.getTime())) continue;
+    out.push({ t: at.toISOString().slice(0, 10), n, d });
+  }
+  return out.sort((a, b) => (a.t < b.t ? -1 : 1));
+}
+
 // Yahoo v8 chart: primary daily source and the only intraday source.
 // `prepost` widens an intraday fetch to the 4:00am–8:00pm ET extended session
 // (owner request 2026-07-29). Indices carry `hasPrePostMarketData:false` — an
 // index is computed from constituent trades, so once those stop printing the
 // value simply repeats its close; those flat trailing bars still classify as
 // extended via `x`, so callers can drop them rather than draw a dead flat tail.
-async function yahooChart(symbol: string, range: string, interval: string, intraday: boolean, prepost = false): Promise<Series | null> {
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(toYahoo(symbol))}?range=${range}&interval=${interval}&includePrePost=${prepost ? 'true' : 'false'}`;
+async function yahooChart(symbol: string, range: string, interval: string, intraday: boolean, prepost = false, splits?: Split[]): Promise<Series | null> {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(toYahoo(symbol))}?range=${range}&interval=${interval}&includePrePost=${prepost ? 'true' : 'false'}${splits ? '&events=split' : ''}`;
   const res = await tfetch(url, { headers: UA });
   if (!res.ok) { refusedBy(res.status); return null; }
   const json = await res.json().catch(() => null);
   const r = json?.chart?.result?.[0];
   const q = r?.indicators?.quote?.[0];
   if (!r?.timestamp || !q) return null;
+  if (splits) splits.push(...splitsOf(r));
   // Classify ONLY when extended hours were actually requested. Two reasons:
   // daily bars are whole sessions, and with includePrePost=false Yahoo returns
   // regular bars exclusively — so every bar is regular by construction, and
@@ -423,6 +439,7 @@ async function handle(req: Request, allowed: boolean, cors: Record<string, strin
   }
 
   let series: Series | null = null;
+  let splits: Split[] | null = null;   // null = not known (a contract, intraday, or the fallback answered)
   if (kind === 'intraday') {
     series = await yahooChart(symbol, '5d', '5m', true, prepost);
   } else {
@@ -431,7 +448,9 @@ async function handle(req: Request, allowed: boolean, cors: Record<string, strin
     // as HTTP 200, so stooqDaily's shape checks reject it and every daily
     // request paid for that round-trip before reaching Yahoo anyway.
     let refused: unknown = null;
-    series = await yahooChart(symbol, '5y', '1d', false).catch((e) => { refused = e; return null; });
+    const found: Split[] = [];
+    series = await yahooChart(symbol, '5y', '1d', false, false, option ? undefined : found).catch((e) => { refused = e; return null; });
+    if (series && !option) splits = found;
     // Fallback only: its failure must not turn a plain not-found into a 502.
     // Stooq carries no options, so a contract is never sent there.
     if (!series && !option) series = await stooqDaily(symbol).catch(() => null);
@@ -443,7 +462,7 @@ async function handle(req: Request, allowed: boolean, cors: Record<string, strin
     return reply(404, body, cors);
   }
 
-  const body = { ok: true, symbol, kind, prepost, asOf: series.t[series.t.length - 1], series };
+  const body = { ok: true, symbol, kind, prepost, asOf: series.t[series.t.length - 1], series, ...(splits ? { splits } : {}) };
   cacheSet(cacheKey, { at: Date.now(), status: 200, body });
   return reply(200, body, cors);
 }

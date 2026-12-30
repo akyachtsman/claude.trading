@@ -639,7 +639,7 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
 
   // a refused read: STALE, said in words, no trade drawn that the server did not send
   listOk = false;
-  await live.evaluate(() => { simTrades = []; simLoaded = false; return simRepaint(); });
+  await live.evaluate(() => { simTrades = []; simStored = []; simLoaded = false; return simRepaint(); });
   await expect(live.locator('#simLamp')).toHaveText('Stale');
   await expect(live.locator('#simStamp')).toContainText('Could not read');
   await expect(live.locator('#simList .sim-row')).toHaveCount(0);
@@ -888,5 +888,73 @@ test('S89: one switch shows the real positions or the simulated trades, each mar
   await expect(live.locator('#simAlerts')).toBeHidden();
   expect(await live.locator('#simPanel').innerText()).not.toMatch(/ZZQ|Invested/);
   expect(lerrs.filter(e => !/503|Failed to fetch|Load failed|NetworkError/.test(e)), 'no page errors live').toEqual([]);
+  await live.close();
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S99 — an expired simulated option closes itself and a split adjusts the shares (owner 2026-12-29: close it "at what
+// it's worth that day, and adjust share counts when a stock splits"). Live, through the real boot of an unlocked desk
+// with the doors and the quote feed stubbed: the sums are tools/unit/sim.test.mjs; here, that the panel draws them,
+// that nothing is written by it, and that a sale after a split is stored in the units the trade was opened in.
+// ─────────────────────────────────────────────────────────────────────────────
+test('S99: an expired simulated option closes at its value on the expiry day, and a split adjusts the shares and the entry price', async ({ page }) => {
+  await gotoDemo(page, '#simList .sim-pos', 20000);
+  const live = await page.context().newPage(), errs = [];
+  live.on('pageerror', e => errs.push(String(e)));
+  await live.clock.install({ time: new Date('2026-11-16T15:00:00Z') });   // Monday 10:00 in New York
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+  const json = (r, o) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify(o) });
+  const T = (id, sym, qty, mult, entry) => ({ id, opened_at: '2026-11-02T15:00:00+00:00', sym, side: 'buy', qty, mult, entry, note: '', snap: null, closed_at: null, exit: null, exit_snap: null });
+  const rows = [T(1, 'ZZQA', 100, 1, 200), T(2, 'ZZQB261113C00600000', 2, 100, 10), T(3, 'ZZQB261113C00650000', 1, 100, 5), T(4, 'ZZQC261113C00050000', 1, 100, 5)];
+  const bars = (c13) => ({ t: ['2026-10-30', '2026-11-12', ...(c13 ? ['2026-11-13'] : [])], o: [50, 50, 50], h: [50, 50, 50], l: [50, 50, 50], c: [49, 50, ...(c13 ? [c13] : [])] });
+  const daily = { ZZQA: { series: bars(54), splits: [{ t: '2026-11-10', n: 4, d: 1 }] }, ZZQB: { series: bars(612.5), splits: [] }, ZZQC: { series: bars(null), splits: [] } };
+  const price = { ZZQA: 55, ZZQB: 610, ZZQC: 52 }, doors = [], asked = [];
+  await live.route(`${LIVE_BACKEND}/**`, r => r.fulfill({ status: 503, contentType: 'application/json', headers: cors, body: '{}' }));
+  await liveUnlockedStub(live);
+  await live.route(new RegExp('/rest/v1/rpc/desk_sim_'), r => {
+    const fn = r.request().url().split('/rpc/')[1];
+    doors.push({ fn, body: JSON.parse(r.request().postData() || '{}') });
+    return json(r, fn === 'desk_sim_list' ? { ok: true, trades: rows } : { ok: true, id: 9 });
+  });
+  await live.route(new RegExp('/functions/v1/quote-proxy'), r => {
+    if (r.request().method() !== 'POST') return json(r, {});
+    const b = JSON.parse(r.request().postData() || '{}');
+    asked.push(b.symbol);
+    if (b.kind === 'info') return json(r, b.symbol in price ? { ok: true, info: { price: price[b.symbol], change: 1 } } : { ok: false, error: 'no price' });
+    return json(r, daily[b.symbol] ? { ok: true, ...daily[b.symbol] } : { ok: false, error: 'no data' });
+  });
+  await live.goto(new URL('./', page.url()).href);
+  await live.waitForFunction(() => typeof DESK !== 'undefined' && DESK.mode !== 'demo' && DESK.authed, null, { timeout: 20000 });
+  const row = id => live.locator(`#simList .sim-row[data-id="${id}"]`);
+  // open: the stock after its split, and the one option whose stock has no bar of the expiry day
+  await expect(live.locator('#simList .sim-row')).toHaveCount(2, { timeout: 20000 });
+  await expect(row(1).locator('.sim-side')).toHaveText('BUY 400');
+  await expect(row(1).locator('.sim-mv')).toHaveText('22,000');
+  await expect(row(1)).toContainText('4-for-1 split Nov 10');
+  await expect(row(1)).toContainText('+2,000');
+  await expect(row(4), 'no close of the day: open, unpriced, and saying why').toContainText('Expired Nov 13: closed at its value once ZZQC\'s close of that day is read');
+  await expect(row(4).locator('.sim-mv')).toHaveText('—');
+  await row(1).click();
+  await expect(live.locator('#simDetailBody')).toContainText('4-for-1 split Nov 10: 100 at 200.00 became 400 at 50.00');
+  // sold after the split: 100 of the 400 at 60 is a quarter of the 100 stored, at 240
+  await live.locator('#simExitPx').fill('60');
+  await live.locator('#simExitQty').fill('100');
+  await live.locator('#simCloseBtn').click();
+  await expect(live.locator('#simDetailBackdrop')).toBeHidden();
+  expect(doors.filter(d => d.fn !== 'desk_sim_list'), 'one sale, and nothing written for the split or the expiries').toEqual([
+    { fn: 'desk_sim_close_part', body: { pin: 'stub-pin', p_id: 1, p_qty: 25, p_exit: 240, p_exit_snap: null } }]);
+  // closed: both expired options, at 12.50 and at nothing
+  await live.locator('#simTabs [data-tab="closed"]').click();
+  await expect(live.locator('#simList .sim-row')).toHaveCount(2);
+  await expect(row(2)).toContainText('expired 12.50');
+  await expect(row(2)).toContainText('+500');
+  await expect(row(3)).toContainText('expired 0.000');
+  await expect(row(3)).toContainText('−500');
+  await row(3).click();
+  await expect(live.locator('#simDetailBody')).toContainText('Value at expiry');
+  await expect(live.locator('#simDetailBody')).toContainText('(ZZQB closed at 612.50, strike 650.00)');
+  await expect(live.locator('#simCloseBtn'), 'nothing left to close').toHaveCount(0);
+  expect(asked.some(s => /^ZZQ[BC]2611/.test(s)), 'an expired contract is never asked of the feed').toBe(false);
+  expect(errs.filter(e => !/503|Failed to fetch|Load failed|NetworkError/.test(e)), 'no page errors').toEqual([]);
   await live.close();
 });
