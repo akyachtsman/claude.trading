@@ -301,6 +301,7 @@ function wbWireSymbolBox() {
   /* select the pre-filled symbol on focus so typing REPLACES it (the box shows
      the current ticker) instead of appending to it */
   symInput.addEventListener('focus', () => symInput.select());
+  symInput.addEventListener('input', wbPaintPending);   /* another ticker typed while one loads: Load is free again */
   symInput.addEventListener('input', () => { sugItems = matchSug(symInput.value); sugAt = -1; paintSug(); });
   symInput.addEventListener('blur', () => setTimeout(closeSug, 120)); /* let a click land first */
   /* keyboard: arrows move the highlight; Enter takes the highlighted suggestion

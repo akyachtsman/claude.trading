@@ -143,14 +143,16 @@ function renderAccountsUnavailable() {
   head.appendChild(el('span', 'lamp ml-auto lamp--stale', 'Unavailable'));
   panel.appendChild(head);
   const body = el('div', 'panel-body');
-  body.appendChild(el('p', 'lock-explain',
-    'Your PIN worked — the desk just could not load your accounts. Everything else on the page is unaffected.'));
+  const why = el('p', 'lock-explain',
+    'Your PIN worked — the desk just could not load your accounts. Everything else on the page is unaffected.');
+  why.setAttribute('role', 'alert');
+  body.appendChild(why);
   const btn = el('button', 'legacy-btn', 'Retry');
   btn.type = 'button';
   btn.addEventListener('click', async () => {
     const pin = sessionStorage.getItem('desk_pin');
     if (!pin) return;
-    btn.disabled = true; btn.textContent = 'Loading…';
+    deskBusy(btn, 'Loading…');
     await loadPrivate(pin);
     /* On success loadPrivate has replaced this panel; on failure it re-rendered
        a fresh one, so this node is gone either way — nothing to restore. */

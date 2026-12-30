@@ -761,6 +761,7 @@ function wireHeatToggle() {
 
 async function loadHeatmap(force) {
   if (!hmOpen) { if (force) hmForceOnOpen = true; return; }   /* collapsed → costs nothing, "Refresh now" included */
+  if (!heatBase) document.getElementById('heatSource').textContent = 'Loading the heatmap…';   /* the map below or the failure line replaces it */
   if (!mapView.filters) {
     try { mapView.filters = await fetchPublic('config/map-filters.json'); }
     catch { mapView.filters = {}; }

@@ -319,7 +319,7 @@ function openAskSched(pin, opener) {
      reflected the real one, and Save (or Add, then Save) would wipe every
      scheduled question — the same rule the watchlist editor follows (PR #188). */
   let loaded = false;
-  let saving = false;
+  let saving = false, freeSave = () => {};
   const syncButtons = () => {
     if (saveBtn) saveBtn.disabled = saving || !loaded;
     if (add) add.disabled = !loaded;
@@ -347,6 +347,7 @@ function openAskSched(pin, opener) {
   const save = async () => {
     if (saving || !loaded) return;
     saving = true;
+    freeSave = deskBusy(saveBtn, 'Saving…');
     syncButtons();
     try {
       fail(''); note('Saving…');
@@ -372,6 +373,7 @@ function openAskSched(pin, opener) {
       note('Saved');
     } finally {
       saving = false;
+      freeSave();
       syncButtons();
     }
   };
@@ -735,7 +737,7 @@ function askComposer(pinNow) {
   const sysBtn = el('button', 'legacy-btn legacy-btn-secondary', '⚙'); sysBtn.type = 'button';
   sysBtn.setAttribute('aria-label', 'Edit the Ask-the-desk system prompt');
   sysBtn.addEventListener('click', () => openSysPromptModal(pinNow(), sysBtn));
-  const err = el('p', 'lock-error', ''); err.hidden = true;
+  const err = el('p', 'lock-error', ''); err.setAttribute('role', 'alert'); err.hidden = true;
   return { toolbar, clearBtn, thread, form, input, btn, stopBtn, verifyBtn, schedBtn, sysBtn, err, setVerify, verifyArmed: () => askVerify };
 }
 
@@ -924,9 +926,10 @@ function askWireClear(ui, pinNow) {
   const { thread, clearBtn, err } = ui;
   clearBtn.addEventListener('click', async () => {
     if (!confirm('Clear the entire saved conversation? This permanently deletes all stored history.')) return;
-    clearBtn.disabled = true;
+    const free = deskBusy(clearBtn, 'Clearing…');
+    err.hidden = true;
     const out = await deskChatClear(pinNow()).catch(() => ({ ok: false }));
-    clearBtn.disabled = false;
+    free();
     if (out && out.ok) {
       err.hidden = true;
       while (thread.firstChild) thread.removeChild(thread.firstChild); clearBtn.hidden = true;
@@ -953,7 +956,7 @@ function askSender(ui, write, authed, pinNow) {
        2026-08-01). Disabling it was the old way of saying "busy", but it also
        took away the one thing someone reaching for Stop wants next: typing the
        question they meant. askBusy still guards against a second send. */
-    btn.disabled = true; btn.textContent = 'Asking…';
+    const free = deskBusy(btn, 'Asking…');
     askAbort = new AbortController();
     stopBtn.hidden = false;
     const qEl = el('p', 'ask-q' + (scheduled ? ' ask-q--sched' : ''), q);
@@ -972,7 +975,7 @@ function askSender(ui, write, authed, pinNow) {
         ? { ok: false, stopped: true }
         : { ok: false, error: 'Could not reach the ask service — try again in a moment.' });
     const arrivedAt = new Date().toISOString();   // when the reply landed, read before anything is drawn
-    btn.disabled = false; btn.textContent = 'Ask'; input.disabled = false;
+    free(); input.disabled = false;
     stopBtn.hidden = true;
     askAbort = null;
     askBusy = false;
@@ -1051,7 +1054,7 @@ async function openSysPromptModal(pin, opener) {
     return;
   }
   textEl.disabled = false;
-  submitBtn.disabled = false;
+  submitBtn.disabled = submitBtn.getAttribute('aria-busy') === 'true';   /* a save from the last opening may still be out */
   textEl.value = out.content;
   stamp.textContent = out.updatedAt ? 'Saved ' + fmtClock(out.updatedAt) : '—';
   updateSysPromptCounter();
@@ -1071,10 +1074,13 @@ function wireSysPromptModal() {
     if (!content) { err.textContent = 'System prompt can’t be empty.'; err.hidden = false; return; }
     if (!confirm('This changes how Ask-the-desk behaves for every future question. Save?')) return;
     const pin = sessionStorage.getItem('desk_pin');
-    submitBtn.disabled = true;
+    const free = deskBusy(submitBtn, 'Saving…'), gen = sysPromptGen;
+    err.hidden = true;
     const out = await deskSetSystemPrompt(pin, content);
-    submitBtn.disabled = false;
+    free();
+    submitBtn.disabled = textEl.disabled;   /* opened again while the save was out: Save stays off until that read is in */
     if (!out.ok) { err.textContent = 'Could not save — try again.'; err.hidden = false; return; }
+    if (gen !== sysPromptGen) return;   /* closed, or opened again, while the save was out: that window is left alone */
     if (out.updatedAt) stamp.textContent = 'Saved ' + fmtClock(out.updatedAt);
     closeSysPromptModal();
   });

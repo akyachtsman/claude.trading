@@ -625,6 +625,7 @@
                                 background more black"; was #05080e ← #08111c) */
     --color-surface: #06090f;
     --color-surface-2: #0d141d;
+    --color-press: rgba(255,255,255,.55); --color-press-tint: rgba(255,255,255,.14);   /* black on black would show nothing */
     --color-text-primary: #eef2f7;
     --color-text-secondary: #93a6ba;
     --color-border: #1e2c3b;
@@ -1153,6 +1154,7 @@
     --color-bg: var(--ly-canvas);
     --color-surface: var(--ly-canvas);
     --color-surface-2: var(--ly-panel-2);
+    --color-press: rgba(255,255,255,.55); --color-press-tint: rgba(255,255,255,.14);
     --color-text-primary: var(--ly-ink);
     --color-text-secondary: var(--ly-ink-2);
     --color-border: var(--ly-border);

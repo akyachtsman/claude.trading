@@ -23,6 +23,8 @@ its load-bearing rules.
   `inert` (`syncModalInert()`: every sibling along the chain from the top backdrop up to `<body>`, never
   the chain itself; tracked in `modalInerted`; an `inert` set by something else is never stripped).
   Lift `inert` BEFORE `opener.focus()`.
+- A handler whose act waits calls `deskBusy()` (`scripts/core/busy.js`) as its first step; never a hand-written
+  "disabled + Saving…". The pressed look is one rule in `styles/legacy.css`. → `docs/architecture/page-and-config.md`
 - Series colours and order are CVD-validated (`--color-series-1..3`): never reorder.
 - Gain/loss colours: [GLOBAL_INDEX.md](GLOBAL_INDEX.md) → *Exceptions*. The Strategies Chart and the Gauges panel carry their own
   BUY / SELL and buy / short inks inside their scopes (`.ly-scope`, `.gg-scope`; rules file, rulings A and U): never

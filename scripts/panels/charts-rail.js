@@ -37,6 +37,7 @@ function wbRailBtn(sym) {
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'wb-side-btn';
   b.setAttribute('aria-current', String(sym === wbState.sym));
+  b.dataset.load = sym; wbMarkPending(b);
   b.appendChild(el('span', 'wb-side-sym' + wbSymTier(sym), sym));
   /* A roster name the charts sweep never fetched loads on demand through the
      same path the Load box uses. It writes nothing into the SYMBOL column —
@@ -103,6 +104,7 @@ function wbPosBtn(d) {
   b.title = chartable ? d.tip + ' — click to chart ' + d.chart : d.tip + ' — no chart for this instrument';
   b.setAttribute('aria-label', d.opt ? d.tip + ' — chart ' + d.chart : d.label);
   if (!chartable) { b.disabled = true; return b; }
+  b.dataset.load = d.chart; wbMarkPending(b);
   b.dataset.pkey = d.key;                 /* a stable name for the focus restore in renderWbSidebar */
   b.addEventListener('click', () => {
     wbSlotClick = { i: -1, at: 0 };       /* any other navigation breaks a pending slot pair — see wbRailBtn */
@@ -139,7 +141,7 @@ function wbPurgePositionLoads() {
   const pinned = ['short', 'long', 'daily'].some(k => wbState.cfg && wbState.cfg[k] && gone.includes(wbState.cfg[k].sym));
   if (onScreen) {
     const saved = readWbSticky().sel;
-    wbLoadGen++; wbLoadPending = '';     /* a lookup still running for a holding must not chart it later */
+    wbLoadGen++; wbSetPending('');     /* a lookup still running for a holding must not chart it later */
     wbState.sym = (saved && wbState.data.symbols[saved]) ? saved : Object.keys(wbState.data.symbols)[0];
     wbState.off = wbState.woff = wbState.off3 = wbState.off3d = 0;
   }
@@ -856,6 +858,7 @@ function wbSlotButton({ data, i, row, sym }) {
      reaches it — which is a SINGLE click there, not a double, since there is
      nothing to chart. */
   const chartable = !!sym && WL_SYM_RE.test(sym);
+  if (chartable) { b.dataset.load = sym; wbMarkPending(b); }
   b.title = !sym ? 'Empty slot — click to fill'
     : chartable ? sym + ' — double-click or F2 to edit; drag or Alt+↑/↓ to move; Delete to remove'
     : sym + ' — not a ticker; click to correct; drag or Alt+↑/↓ to move; Delete to remove';

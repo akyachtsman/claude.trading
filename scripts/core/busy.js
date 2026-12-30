@@ -1,0 +1,36 @@
+'use strict';
+/* scripts/core/busy.js — the busy look: what a pressed control shows while its work is on the way.
+   One of the page's scripts: index.html loads them in order and they share one scope. */
+
+/* The shared rule is design.md → "Every press answers at once". Every handler whose act waits (a request, a reload)
+   calls deskBusy(button, label) as its FIRST step and calls the function it gets back when the answer is in:
+     const free = deskBusy(btn, 'Saving…', [input, cancelBtn]);  …await…  free();
+   The button is natively `disabled`, stays pressed in (`aria-busy`, styles/legacy.css) and shows the label; a glyph
+   button (✎, ↑, ×: two characters or fewer) shows "…" and carries the label in its name and tooltip (a named button carries it in its name). `held` are the
+   controls that must wait with it: a field, a Cancel that would be refused. free() puts everything back as it was, the
+   keyboard focus included, and is safe to call twice. A button already busy is left alone. */
+function deskBusy(btn, label, held = []) {
+  if (!btn || btn.getAttribute('aria-busy') === 'true') return () => {};
+  const focused = document.activeElement;
+  const kids = [...btn.childNodes], glyph = [...btn.textContent.trim()].length <= 2;
+  const names = ['aria-label', 'title'].filter(n => glyph || (n === 'aria-label' && btn.hasAttribute(n))).map(n => [n, btn.getAttribute(n)]);
+  const off = [btn, ...held].filter(Boolean).map(n => [n, n.disabled]);
+  for (const [n] of off) n.disabled = true;
+  btn.setAttribute('aria-busy', 'true');
+  btn.textContent = glyph ? '…' : label;
+  for (const [n] of names) btn.setAttribute(n, label);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    btn.replaceChildren(...kids);
+    for (const [n, v] of names) { if (v === null) btn.removeAttribute(n); else btn.setAttribute(n, v); }
+    for (const [n, was] of off) n.disabled = was;
+    btn.removeAttribute('aria-busy');
+    /* a control switched off drops the focus to the page: give it back, unless it has gone somewhere since */
+    if (off.some(([n]) => n === focused) && focused.isConnected && !focused.disabled
+      && (!document.activeElement || document.activeElement === document.body)) focused.focus({ preventScroll: true });
+  };
+}
+/* Safari on an iPhone draws `:active` (the pressed look) only on a page that listens for touches. */
+document.addEventListener('touchstart', () => {}, { passive: true });

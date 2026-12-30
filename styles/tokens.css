@@ -91,6 +91,8 @@
   --shadow-lg: 0 12px 32px rgba(29,26,19,.18);
   /* the dim layer behind a dialog — the value .modal-backdrop already paints */
   --color-backdrop: rgba(0,0,0,.4);
+  /* the pressed look (legacy.css → "pressed and busy"): the inner shadow and the tint; the dark panels set their own */
+  --color-press: rgba(0,0,0,.4); --color-press-tint: rgba(0,0,0,.08);
 
   /* layers (house names) — design.md §10: one shared scale decides stacking.
      The desk's own dialogs and ghosts keep their own z-index until they move. */

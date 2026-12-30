@@ -52,6 +52,22 @@
   background: var(--color-surface-2); border-color: var(--color-border-hover);
 }
 
+.legacy-btn:disabled { opacity: .55; cursor: default; }
+
+/* pressed and busy (design.md → "Every press answers at once"). ONE rule for everything on the page that can be pressed,
+   whatever it is drawn as: while it is held, and while its work is on the way (`aria-busy`, scripts/core/busy.js), it
+   sinks in. It is an INNER shadow and a tint, never a transition and never a change of size, so nothing beside it moves
+   and a button drawn as text or as a tile shows it too. Three classes strong, so no panel's own rule hides it.
+   A free-standing button also shrinks a little; the ring around it (::after) keeps the edge it left pressable, or a press
+   on that edge would be released outside the button and do nothing. */
+.legacy-screen :is(button, summary, a[href], th, [role="option"], .wl-tile, .gg-tile, .gg-bigw):active:not(:disabled, [aria-disabled="true"]),
+.legacy-screen :is(button, .wl-tile)[aria-busy="true"] {
+  box-shadow: inset 0 2px 6px var(--color-press), inset 0 0 0 100vmax var(--color-press-tint);
+}
+.legacy-screen .legacy-btn:active:not(:disabled), .legacy-screen .legacy-btn[aria-busy="true"] { transform: scale(.97); }
+.legacy-btn:active::after { content: ""; position: absolute; inset: calc(-1.6% - 2px); }
+.legacy-screen :is(button, .wl-tile)[aria-busy="true"] { opacity: 1; cursor: progress; }
+
 /* segmented control (timeframes, view toggles) */
 .seg { display: inline-flex; border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
 .seg button {
@@ -575,7 +591,10 @@ a.news-headline:hover, a.news-headline:focus-visible { text-decoration: underlin
 .wl-strip .wl-band-head .wl-split:hover:not(:disabled),
 .wl-strip .wl-band-head .wl-split:focus-visible { color: var(--color-accent-bright); border-color: var(--color-accent-bright); }
 .wl-strip .wl-band-head .wl-split:disabled { opacity: .35; cursor: default; }
+.wl-strip .wl-band-head .wl-split[aria-busy="true"] { opacity: 1; cursor: progress; }
 .wl-strip .wl-band-head .wl-split[hidden] { display: none; }
+/* why an edit of this list did not save, across the top of its tiles (wlFail) */
+.wl-band-err { grid-column: 1 / -1; margin: 0; padding: 4px 6px; font: 500 var(--font-xs)/1.4 var(--font-sans); color: var(--color-danger); overflow-wrap: anywhere; }
 .wl-strip .wl-band-head .mkt-group-label {
   order: 2; flex: 1 0 100%; min-width: 0;
   white-space: normal; overflow-wrap: anywhere; line-height: 1.2;
@@ -625,6 +644,7 @@ a.news-headline:hover, a.news-headline:focus-visible { text-decoration: underlin
 
 /* Transient note in the panel header (replaces the staging row's hint line). */
 .wl-note { font: 400 11px/1 var(--font-sans); color: var(--color-text-secondary); }
+.wl-note.is-error { color: var(--color-danger); }
 .wl-note[hidden] { display: none; }
 /* Header-resident now (owner ruling 2026-07-31), so NO `margin-left: auto` —
    that pushed it to the far edge when it lived on its own row, and in the
@@ -860,6 +880,10 @@ body.wl-drag-active .wl-tile { cursor: grabbing; }
    311px rail, and EMPTY most of the time (an empty <p> must take no room, so no margin then). Never a gain/loss colour. */
 .news-topic-note { margin: 4px 10px 0; line-height: 1.4; overflow-wrap: anywhere; }
 .news-topic-note:empty { margin: 0; }
+/* a search the owner asked for is out (or failed): said on top of the list, the earlier rows dimmed under it */
+.news-searching { position: sticky; top: 0; z-index: 1; margin: 0; padding: 6px 0; background: var(--color-surface); line-height: 1.4; overflow-wrap: anywhere; }
+.news-searching.is-error { color: var(--color-danger); }
+#newsList[aria-busy="true"] .news-row { opacity: .5; }
 /* "Search as typed": a text button that reads as the link it is, inside the sentence */
 .news-topic-raw {
   display: inline; margin: 0; padding: 0; border: 0; background: none; cursor: pointer;

@@ -11,10 +11,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles/tokens.css?v=20261230a">
-<link rel="stylesheet" href="styles/components.css?v=20261230a">
-<link rel="stylesheet" href="styles/legacy.css?v=20261230a">
-<link rel="stylesheet" href="styles/layout.css?v=20261230a">
+<link rel="stylesheet" href="styles/tokens.css?v=20261230b">
+<link rel="stylesheet" href="styles/components.css?v=20261230b">
+<link rel="stylesheet" href="styles/legacy.css?v=20261230b">
+<link rel="stylesheet" href="styles/layout.css?v=20261230b">
 </head>
 <body>
 <div class="shell legacy-screen">
@@ -46,7 +46,7 @@
       <button type="submit" class="legacy-btn" id="deskUnlockSubmit">Unlock</button>
     </form>
     <p class="lock-explain desk-lock-small">Ten wrong tries in an hour lock the desk for an hour.</p>
-    <p class="lock-error" id="deskLockMsg" role="status"></p>
+    <p class="lock-error" id="deskLockMsg" role="alert"></p>
   </section>
 
   <main id="main">
@@ -171,7 +171,7 @@
         <div class="sys-prompt-actions">
           <button type="button" class="legacy-btn" id="sysPromptSubmit">Save &amp; exit</button>
         </div>
-        <p class="lock-error" id="sysPromptErr" hidden></p>
+        <p class="lock-error" id="sysPromptErr" role="alert" hidden></p>
       </div>
     </section>
   </div>
@@ -201,7 +201,7 @@
       <div class="panel-body">
         <p class="lock-explain">The desk asks these itself on the schedule you set and answers into the thread — it does not need this page open. All times are Pacific. Up to 10 questions; each firing spends real Claude quota.</p>
         <div id="askSchedList"></div>
-        <p class="lock-error" id="askSchedErr" hidden></p>
+        <p class="lock-error" id="askSchedErr" role="alert" hidden></p>
         <div class="wl-edit-actions">
           <button type="button" class="legacy-btn legacy-btn-secondary" id="askSchedAdd">+ Add question</button>
           <button type="button" class="legacy-btn" id="askSchedSave">Save</button>
@@ -228,7 +228,7 @@
         <div class="wl-edit-actions">
           <button type="button" class="legacy-btn" id="wlQuickSaveBtn">Add</button>
         </div>
-        <p class="lock-error" id="wlQuickErr" hidden></p>
+        <p class="lock-error" id="wlQuickErr" role="alert" hidden></p>
       </div>
     </section>
   </div>
@@ -247,7 +247,7 @@
           <button type="button" class="legacy-btn legacy-btn-secondary" id="wlRmCancelBtn">Keep it</button>
           <button type="button" class="legacy-btn" id="wlRmConfirmBtn">Remove</button>
         </div>
-        <p class="lock-error" id="wlRmErr" hidden></p>
+        <p class="lock-error" id="wlRmErr" role="alert" hidden></p>
       </div>
     </section>
   </div>
@@ -266,7 +266,7 @@
           <button type="button" class="legacy-btn legacy-btn-secondary" id="wlNewCloseBtn">Cancel</button>
           <button type="button" class="legacy-btn" id="wlNewSaveBtn">Create</button>
         </div>
-        <p class="lock-error" id="wlNewErr" hidden></p>
+        <p class="lock-error" id="wlNewErr" role="alert" hidden></p>
       </div>
     </section>
   </div>
@@ -285,7 +285,7 @@
           <button type="button" class="legacy-btn legacy-btn-secondary" id="wlDelCancelBtn">Keep it</button>
           <button type="button" class="legacy-btn" id="wlDelConfirmBtn">Delete</button>
         </div>
-        <p class="lock-error" id="wlDelErr" hidden></p>
+        <p class="lock-error" id="wlDelErr" role="alert" hidden></p>
       </div>
     </section>
   </div>
@@ -433,7 +433,7 @@
           <button type="button" class="legacy-btn legacy-btn-secondary" id="wlAddListBtn">+ Add list</button>
           <button type="button" class="legacy-btn" id="wlSaveBtn">Save &amp; exit</button>
         </div>
-        <p class="lock-error" id="wlEditErr" hidden></p>
+        <p class="lock-error" id="wlEditErr" role="alert" hidden></p>
       </div>
     </section>
   </div>
@@ -870,7 +870,7 @@
           <button type="button" class="legacy-btn legacy-btn-secondary" id="pinChangeCloseBtn">Cancel</button>
           <button type="submit" class="legacy-btn" id="pinChangeSaveBtn">Change</button>
         </div>
-        <p class="lock-error" id="pinChangeErr" hidden></p>
+        <p class="lock-error" id="pinChangeErr" role="alert" hidden></p>
         <p class="lock-explain" id="pinChangeOk" role="status"></p>
       </form>
     </section>
@@ -884,41 +884,42 @@
 
 </div>
 
-<script src="scripts/config.js?v=20261230a"></script>
-<script src="scripts/data.js?v=20261230a"></script>
-<script src="scripts/layers.js?v=20261230a"></script>
-<script src="scripts/sim.js?v=20261230a"></script>
-<script src="scripts/core/dom.js?v=20261230a"></script>
-<script src="scripts/core/modal.js?v=20261230a"></script>
-<script src="scripts/core/state.js?v=20261230a"></script>
-<script src="scripts/core/tables.js?v=20261230a"></script>
-<script src="scripts/core/stamps.js?v=20261230a"></script>
-<script src="scripts/panels/markets.js?v=20261230a"></script>
-<script src="scripts/panels/accounts.js?v=20261230a"></script>
-<script src="scripts/panels/watchlists.js?v=20261230a"></script>
-<script src="scripts/panels/watchlist-edit.js?v=20261230a"></script>
-<script src="scripts/panels/symbol-detail.js?v=20261230a"></script>
-<script src="scripts/panels/news.js?v=20261230a"></script>
-<script src="scripts/panels/ask.js?v=20261230a"></script>
-<script src="scripts/panels/heatmap.js?v=20261230a"></script>
-<script src="scripts/panels/charts-core.js?v=20261230a"></script>
-<script src="scripts/panels/charts-rail.js?v=20261230a"></script>
-<script src="scripts/panels/charts-panes.js?v=20261230a"></script>
-<script src="scripts/panels/charts-controls.js?v=20261230a"></script>
-<script src="scripts/panels/economy.js?v=20261230a"></script>
-<script src="scripts/panels/economy-feeds.js?v=20261230a"></script>
-<script src="scripts/panels/economy-big-chart.js?v=20261230a"></script>
-<script src="scripts/panels/strategies-feed.js?v=20261230a"></script>
-<script src="scripts/panels/strategies.js?v=20261230a"></script>
-<script src="scripts/panels/strategies-evidence.js?v=20261230a"></script>
-<script src="scripts/panels/strategies-card.js?v=20261230a"></script>
-<script src="scripts/panels/signals.js?v=20261230a"></script>
-<script src="scripts/panels/gauges.js?v=20261230a"></script>
-<script src="scripts/panels/sim-trades.js?v=20261230a"></script>
-<script src="scripts/shell/masthead.js?v=20261230a"></script>
-<script src="scripts/shell/lock.js?v=20261230a"></script>
-<script src="scripts/shell/poller.js?v=20261230a"></script>
-<script src="scripts/shell/strip.js?v=20261230a"></script>
-<script src="scripts/shell/boot.js?v=20261230a"></script>
+<script src="scripts/config.js?v=20261230b"></script>
+<script src="scripts/data.js?v=20261230b"></script>
+<script src="scripts/layers.js?v=20261230b"></script>
+<script src="scripts/sim.js?v=20261230b"></script>
+<script src="scripts/core/dom.js?v=20261230b"></script>
+<script src="scripts/core/busy.js?v=20261230b"></script>
+<script src="scripts/core/modal.js?v=20261230b"></script>
+<script src="scripts/core/state.js?v=20261230b"></script>
+<script src="scripts/core/tables.js?v=20261230b"></script>
+<script src="scripts/core/stamps.js?v=20261230b"></script>
+<script src="scripts/panels/markets.js?v=20261230b"></script>
+<script src="scripts/panels/accounts.js?v=20261230b"></script>
+<script src="scripts/panels/watchlists.js?v=20261230b"></script>
+<script src="scripts/panels/watchlist-edit.js?v=20261230b"></script>
+<script src="scripts/panels/symbol-detail.js?v=20261230b"></script>
+<script src="scripts/panels/news.js?v=20261230b"></script>
+<script src="scripts/panels/ask.js?v=20261230b"></script>
+<script src="scripts/panels/heatmap.js?v=20261230b"></script>
+<script src="scripts/panels/charts-core.js?v=20261230b"></script>
+<script src="scripts/panels/charts-rail.js?v=20261230b"></script>
+<script src="scripts/panels/charts-panes.js?v=20261230b"></script>
+<script src="scripts/panels/charts-controls.js?v=20261230b"></script>
+<script src="scripts/panels/economy.js?v=20261230b"></script>
+<script src="scripts/panels/economy-feeds.js?v=20261230b"></script>
+<script src="scripts/panels/economy-big-chart.js?v=20261230b"></script>
+<script src="scripts/panels/strategies-feed.js?v=20261230b"></script>
+<script src="scripts/panels/strategies.js?v=20261230b"></script>
+<script src="scripts/panels/strategies-evidence.js?v=20261230b"></script>
+<script src="scripts/panels/strategies-card.js?v=20261230b"></script>
+<script src="scripts/panels/signals.js?v=20261230b"></script>
+<script src="scripts/panels/gauges.js?v=20261230b"></script>
+<script src="scripts/panels/sim-trades.js?v=20261230b"></script>
+<script src="scripts/shell/masthead.js?v=20261230b"></script>
+<script src="scripts/shell/lock.js?v=20261230b"></script>
+<script src="scripts/shell/poller.js?v=20261230b"></script>
+<script src="scripts/shell/strip.js?v=20261230b"></script>
+<script src="scripts/shell/boot.js?v=20261230b"></script>
 </body>
 </html>

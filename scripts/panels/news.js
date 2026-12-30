@@ -2,11 +2,34 @@
 /* scripts/panels/news.js — News: the list, the topic box and its AI cleanup, the refresher.
    One of the page's scripts: index.html loads them in order and they share one scope. */
 
+/* A search the owner asked for (a topic typed or cleared, "Search as typed") can take seconds, so the list says so from the
+   press until rows for it land or it fails: this line on top, the earlier rows dimmed under it. '' = no search is out.
+   A poll in the background sets nothing here. */
+let newsSearching = '';
+function paintNewsSearch(failed) {
+  const list = document.getElementById('newsList');
+  for (const n of list.querySelectorAll('.news-searching')) n.remove();
+  if (newsSearching) list.setAttribute('aria-busy', 'true'); else list.removeAttribute('aria-busy');
+  if (!newsSearching && !failed) return;
+  const line = el('p', 'stamp news-searching' + (failed ? ' is-error' : ''), failed || newsSearching);
+  line.setAttribute('role', failed ? 'alert' : 'status');
+  list.prepend(line);
+}
+function searchNews() {
+  const q = newsQueryInForce();
+  newsSearching = q ? 'Searching for “' + q + '”…' : 'Loading all the headlines…';
+  paintNewsSearch();
+  document.getElementById('newsList').scrollTop = 0;
+  /* force:true so the change is answered NOW. Without it a topic typed while
+     the market is shut would sit behind the 60-minute cache and look dead. */
+  refreshNews(true);
+}
 function renderNews(news, lamp) {
   /* the Gauges panel's news line runs today's headlines after its events: tell it the rows are new */
   if (typeof ggNewsLanded === 'function') ggNewsLanded();
   const list = document.getElementById('newsList');
   while (list.firstChild) list.removeChild(list.firstChild);
+  paintNewsSearch();
   const lampEl = document.getElementById('newsLamp');
   lampEl.className = 'lamp ' + lamp.cls; lampEl.textContent = lamp.text;
   const stampEl = document.getElementById('newsStamp');
@@ -222,7 +245,7 @@ function searchNewsAsTyped() {
   paintNewsNote();
   const list = document.getElementById('newsList');
   if (list) list.focus({ preventScroll: true });     /* the button just left the page; keep focus somewhere sensible without raising a phone keyboard */
-  refreshNews(true);
+  searchNews();
 }
 
 /* Commit on ENTER or blur, never per keystroke: each submit is a live upstream
@@ -252,9 +275,7 @@ function wireNewsTopic() {
     setNewsInterp(null);   /* a reading belongs to ONE typing; the next refresh asks for this topic's */
     paint();
     paintNewsNote();
-    /* force:true so the change is answered NOW. Without it a topic typed while
-       the market is shut would sit behind the 60-minute cache and look dead. */
-    refreshNews(true);
+    searchNews();
   };
 
   box.addEventListener('keydown', (ev) => {
@@ -324,13 +345,18 @@ async function refreshNews(force) {
     newsStamp = { generatedAt: news.generatedAt, asOf: news.asOf };
     feedLanded.news = Date.now();
     newsLive = true;
+    newsSearching = '';
     renderAfterFetch(() => renderNews(DESK.data.news, liveLampFor(news.generatedAt, news.asOf)));
     return;
   } catch { /* keep last good */ }
+  /* the search the owner is waiting for, not one for a topic retyped since */
+  const failed = !!newsSearching && cleanNewsTopic(readNewsTopic()) === cleanNewsTopic(topic);
+  if (failed) newsSearching = '';
   if (newsLive) {
     renderAfterFetch(relampNews);   /* the rows stay; the lamp must not keep saying LIVE over them */
   } else {
     renderNews(DESK.data.news, { cls: 'lamp--stale', text: 'Stale' });
     armLiveRetry(newsRetry, refreshNews, () => newsLive);
   }
+  if (failed) paintNewsSearch('The search did not go through. The desk tries again by itself; until then these are the earlier headlines.');
 }

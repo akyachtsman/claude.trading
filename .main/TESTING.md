@@ -21,7 +21,8 @@ Read by `ui-tester` and the Playwright kit at runtime.
 - One scenario per row, numbered from S5, beyond the generic S1–S4 and NAV / CTRL / ENTRY / DISMISS.
 - Where a scenario lives (`.github/scripts/ui-tests/tests/`): the generic ones in `app.spec.js`; every other in the
   spec file of its panel (`accounts`, `ask`, `charts`, `charts-rail`, `charts-symbols`, `economy`, `economy-yields`,
-  `gauges`, `heatmap`, `markets`, `news`, `shell`, `signals`, `sim-trades`, `strategies`, `watchlists`). A new scenario goes in
+  `gauges`, `heatmap`, `markets`, `news`, `shell`, `signals`, `sim-trades`, `strategies`, `watchlists`), or in `busy`
+  (the pressed and the busy look, which every panel shares). A new scenario goes in
   its panel's file and takes the next free number. Fixtures and the helpers two files share are in `lib/desk.js`; a
   helper one file uses stays in that file. Every spec file imports `test` from `lib/desk.js`, never from
   `@playwright/test`. `tools/unit/ui-specs.test.mjs` holds this (ids unique, the import, 150 KB a file).
@@ -147,6 +148,11 @@ Every sandbox's facts, the browser ladder and the wrapper config: the shared `.m
 | S97 | The news is asked for with the tickers held, the sweeps with the PIN; a refused PIN locks the tab and is not sent again |
 | S98 | A hand-loaded chart follows the day; a 5-minute move is never the day's change; round-the-clock maps lamped by age |
 | S99 | An expired simulated option closes at its value on the expiry day; a split adjusts the shares and the entry price |
+| S100 | Watchlists: every button that waits is busy from the press while its request is held, sends once, comes back with the error beside it |
+| S101 | The same for the simulated trades: open, sell a part, close, remove |
+| S102 | The same for Ask, its two settings windows, the lock and passphrase forms, and Refresh now |
+| S103 | A chart lookup, a news search and the heatmap's first opening say they are loading on the press; a failure says so |
+| S104 | Every kind of control sinks in while it is held, on light and dark panels, and nothing beside it moves |
 
 ## AI answer check
 `tools/ai-answers/` asks the app's own committed AI code (desk-ask, desk-news) a fixed set of questions with the real models,
