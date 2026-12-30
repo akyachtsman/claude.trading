@@ -82,7 +82,7 @@ function simLineState(t) {
   const seen = mem(key) || stored('cross') || null, seenT = mem(key + SIM_SEEN_T) || stored('tgt') || null;
   const seenF = mem(key + SIM_SEEN_F) || stored('floor') || null;
   const partDay = simFirstPartDay(t);   /* the floor of the rest counts from the first part sale (rules v28) */
-  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series, seriesDay: oq.seriesDay }, und: { series: uq.series, seriesDay: uq.seriesDay }, seen, seenT, seenF, partDay, closed: true });
+  if (t.closedAt) return simLineStatus(line, { openedDay, today: simNyDay(new Date(t.closedAt)), opt: { price: Number(t.exit), series: oq.series, seriesDay: oq.seriesDay }, und: { series: uq.series, seriesDay: uq.seriesDay }, seen, seenT, seenF, partDay, closed: true, settled: !!t.settled });
   const st = simLineStatus(line, { openedDay, today: simNyDay(new Date()), opt: oq, und: uq, seen, seenT, seenF, partDay });
   if (!simSplitsKnown(t)) return st;   /* a split not read yet looks like a fall through the line: said, never kept */
   /* the first crossing of a line is kept: a later poll that finds the price back above it must not unsay "sell" */
@@ -296,7 +296,7 @@ async function simQuote(sym, force, noBars) {
   /* a real position is read on its price alone (`noBars`): its cost comes from IBKR, no period needs its closes */
   const ps = simParseSym(sym), option = !!ps && ps.kind === 'option';   /* a contract has no splits of its own */
   /* A stock's are read again once the bell has rung, and until an answer names its splits: a split takes effect with it, and the bars bring the splits. */
-  const barsFor = simPriceDay(), haveDaily = noBars || (!force && old && old.series && old.seriesDay === day && (option || old.barsFor === barsFor));
+  const barsFor = simPriceDay(), haveDaily = noBars || (!force && old && old.series && old.seriesDay === day && (option || (old.barsFor === barsFor && !simJumped(old))));
   const mins = etClock(new Date()).minutes, justRung = mins >= 570 && mins < 580;   /* the feed keeps an answer 5 minutes: not one from before the bell */
   try {
     const [info, daily] = await Promise.all([deskQuote(sym, 'info', false, { force }), haveDaily ? null : deskQuote(sym, 'daily', false, { force: force || justRung || !!(old && old.barsFor && old.barsFor !== barsFor) }).catch(() => null)]);

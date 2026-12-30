@@ -295,7 +295,7 @@ function simLineStatus(line, x) {
     if (ser && ser.t && ser.c) for (let i = 0; i < ser.t.length; i++) {
       const d = String(ser.t[i]).slice(0, 10);
       if (d < from || d > x.today) continue;
-      if (x.closed && d === x.today) continue;   /* the closing day's bar holds prices from after the exit */
+      if (x.closed && !x.settled && d === x.today) continue;   /* the closing day's bar holds prices from after the exit; an expiry (`settled`) is the end of that day */
       const o = num(ser.o && ser.o[i]), l = num(ser.l && ser.l[i]), c = num(ser.c[i]);
       /* the opening day counts by its close alone, and only by a FINAL close: while that session is still today, or in
          bars read on that day (`seriesDay`: the page reads them once a day), the "close" is a price from before the
@@ -313,7 +313,7 @@ function simLineStatus(line, x) {
     if (ser && ser.t && ser.c) for (let i = 0; i < ser.t.length; i++) {
       const d = String(ser.t[i]).slice(0, 10);
       if (d < x.openedDay || d > x.today) continue;
-      if (x.closed && d === x.today) continue;
+      if (x.closed && !x.settled && d === x.today) continue;
       const o = num(ser.o && ser.o[i]), h = num(ser.h && ser.h[i]), c = num(ser.c[i]);
       if (d === x.openedDay) { if (x.today > d && !(q.seriesDay && q.seriesDay <= d) && c >= level) return { on: d, at: c, gap: false }; continue; }
       if (o >= level) return { on: d, at: o, gap: true };

@@ -735,3 +735,12 @@ test('a call that expired worthless reads as past its line, not as unchecked', (
   const st = d.simLineStatus(line, { openedDay: '2026-11-02', today: '2026-11-13', opt: { price: 0 }, und: {}, closed: true });
   assert.equal(st.state, 'line'); assert.equal(st.hit.which, 'option'); assert.equal(st.hit.at, 0);
 });
+
+test('an expiry is the end of its day: the lines are read on that day\'s own bar, which a sale by hand leaves out', () => {
+  const d = load(), line = d.simLineFor(5, 600, '2026-11-02');   /* the stock line is 570 */
+  const und = { series: { t: ['2026-11-12', '2026-11-13'], o: [601, 600], h: [602, 601], l: [599, 560], c: [600, 590] }, seriesDay: '2026-11-16' };
+  const at = (o) => d.simLineStatus(line, { openedDay: '2026-11-02', today: '2026-11-13', opt: { price: 90 }, und, closed: true, ...o });
+  const st = at({ settled: true });
+  assert.equal(st.state, 'line'); assert.deepEqual([st.hit.which, st.hit.on, st.hit.at], ['stock', '2026-11-13', 570]);
+  assert.equal(at({}).state, 'holds');
+});
