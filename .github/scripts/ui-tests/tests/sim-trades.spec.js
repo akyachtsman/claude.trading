@@ -966,6 +966,23 @@ test('S99: an expired simulated option closes at its value on the expiry day, an
   await expect(live.locator('#simExitQty')).toHaveValue('400');
   expect(doors, 'nothing is sent in the old shares').toEqual([]);
   await live.keyboard.press('Escape');
+  // a poll that reads the split while the window is open: the old shares on screen are not sold either
+  await live.evaluate(() => { const q = simQuotes.get('ZZQA'); q.keep = q.splits; q.splits = []; renderSim(); });
+  await row(1).click();
+  await expect(live.locator('#simExitQty')).toHaveValue('100');
+  await live.evaluate(() => { const q = simQuotes.get('ZZQA'); q.splits = q.keep; renderSim(); });
+  await live.locator('#simCloseBtn').click();
+  await expect(live.locator('#simDetailErr')).toContainText('ZZQA has split');
+  await expect(live.locator('#simExitQty')).toHaveValue('400');
+  expect(doors, 'nothing is sent in the old shares').toEqual([]);
+  await live.keyboard.press('Escape');
+  // the fallback source names no splits: that answer does not make yesterday's list today's
+  expect(await live.evaluate(async () => {
+    const real = window.deskQuote, was = simQuotes.get('ZZQA');
+    window.deskQuote = (s, kind) => Promise.resolve(kind === 'info' ? { ok: true, info: { price: 55, change: 1 } } : { ok: true, series: { t: ['2026-11-13'], c: [54] } });
+    try { simQuotes.set('ZZQA', { ...was, splits: [], barsFor: '2026-11-13' }); await simQuote('ZZQA', false); return simSplitsKnown(simStored.find(t => t.id === '1')); }
+    finally { window.deskQuote = real; simQuotes.set('ZZQA', was); }
+  })).toBe(false);
   // closed: both expired options, at 12.50 and at nothing
   await live.locator('#simTabs [data-tab="closed"]').click();
   await expect(live.locator('#simList .sim-row')).toHaveCount(2);

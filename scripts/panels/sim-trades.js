@@ -300,7 +300,7 @@ async function simQuote(sym, force, noBars) {
     const series = got ? daily.series : (old && old.series) || null;
     const seriesDay = got ? day : (old && old.seriesDay) || null;
     /* an answer that names no splits (the fallback source) does not unsay the ones read before */
-    const splits = got && Array.isArray(daily.splits) ? daily.splits : (old && old.splits) || null, readIn = got ? barsFor : (old && old.barsFor) || null;
+    const splits = got && Array.isArray(daily.splits) ? daily.splits : (old && old.splits) || null, readIn = got && Array.isArray(daily.splits) ? barsFor : (old && old.barsFor) || null;
     if (!Number.isFinite(price)) throw new Error((info && info.error) || 'no price');
     const q = { price, prev, bid: i.bid, ask: i.ask, series, splits, seriesDay, barsFor: readIn, at: Date.now(), err: '' };
     simQuotes.set(sym, q);
@@ -675,20 +675,19 @@ function openSimDetail(id, opener) {
       if (qin && !(Number.isInteger(k) && k >= 1 && k <= t.qty)) { simDetailErr('Sell a whole number from 1 to ' + t.qty + '.'); qin.focus(); return; }
       cb.disabled = true;
       /* the sale is stored in the units the trade was opened in, so its splits must be known first */
-      if (!simSplitsKnown(t) && cb.dataset.unsplit !== '1') {
-        await simQuote(p.under, true);
-        simViewBuild();
-        const nt = simTrades.find(x => x.id === t.id);
-        if (nt && (nt.fac || 1) !== (t.fac || 1)) {
-          closeModal(back); renderSim(); openSimDetail(t.id, opener);
-          simDetailErr(p.under + ' has split: the shares and the prices are now the new ones. Check them and sell again.');
-          return;
-        }
-        if (!simSplitsKnown(t)) {
-          cb.disabled = false; cb.dataset.unsplit = '1';
-          simDetailErr('Could not check whether ' + p.under + ' has split since this trade was opened. If it has not, press again to sell.');
-          return;
-        }
+      const asked = cb.dataset.unsplit === '1';
+      if (!simSplitsKnown(t) && !asked) { await simQuote(p.under, true); simViewBuild(); }
+      /* the window shows the trade as it was when it opened: a poll since, or the read above, may have changed it */
+      const nt = simTrades.find(x => x.id === t.id);
+      if (nt && ((nt.fac || 1) !== (t.fac || 1) || nt.closedAt)) {
+        closeModal(back); renderSim(); openSimDetail(t.id, opener);
+        simDetailErr(nt.closedAt ? 'This trade has been closed since the window was opened.' : p.under + ' has split: the shares and the prices are now the new ones. Check them and sell again.');
+        return;
+      }
+      if (!simSplitsKnown(t) && !asked) {
+        cb.disabled = false; cb.dataset.unsplit = '1';
+        simDetailErr('Could not check whether ' + p.under + ' has split since this trade was opened. If it has not, press again to sell.');
+        return;
       }
       const part = k < t.qty, out = part ? await simClosePart(t.id, k, v, simExitSnap(t)) : await simCloseTrade(t.id, v, simExitSnap(t));
       cb.disabled = false;
