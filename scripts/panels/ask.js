@@ -629,10 +629,15 @@ async function askTierWrite(pin, id) {
 function renderAsk() {
   const body = document.getElementById('askBody');
   const lampEl = document.getElementById('askLamp');
+  /* The panel keeps its height until it is filled again (an unlocked one: until the conversation is back). Emptied, it moved
+     everything under it, and Safari does not hold the view: the accounts' Retry, which draws this panel again, was pushed off
+     the screen. */
+  body.style.minHeight = body.offsetHeight + 'px';
   while (body.firstChild) body.removeChild(body.firstChild);
   askTierReset();   /* an unlocked render re-reads below; a demo, open or locked one leaves nothing behind */
 
   if (DESK.mode === 'demo') {
+    body.style.minHeight = '';
     lampEl.className = 'lamp lamp--demo'; lampEl.textContent = 'Demo';
     body.appendChild(el('p', 'lock-explain',
       'Ask Claude about anything on this page — positions, moves, headlines. In live mode anyone can ask, and the desk PIN adds saved history, your positions and scheduled questions; demo data has nothing private to discuss.'));
@@ -661,7 +666,7 @@ function renderAsk() {
      replay settles: a question submitted mid-hydration would append above the
      replayed history and land the transcript out of chronological order. */
   /* An open visitor has no saved conversation to replay (a PIN RPC), so nothing is held back. */
-  if (authed) askReplay(ui, write, pinNow);
+  if (authed) askReplay(ui, write, pinNow); else body.style.minHeight = '';
 
   askWireClear(ui, pinNow);
 
@@ -916,6 +921,7 @@ function askReplay(ui, write, pinNow) {
     thread.scrollTop = thread.scrollHeight;
   }).catch(() => {}).finally(() => {
     ui.loading = false;
+    document.getElementById('askBody').style.minHeight = '';
     input.disabled = false;
     if (btn.getAttribute('aria-busy') !== 'true') btn.disabled = false;   /* a scheduled question run meanwhile gives it back itself */
   });

@@ -38,6 +38,8 @@ The rule is the shared one (design.md → "Every press answers at once"); this i
   the screen (a long dialog or list scrolls), unless the owner has scrolled away from `near`, the control that was pressed. A refused move or split of a list is said in that list's band (`wlFail`),
   because the panel's header can be off the screen. **Refresh now** has no single reason to give: each panel's
   own lamp turns Stale beside its data, and the button comes back.
+- **Nothing jumps:** Safari does not hold the view when something above it changes height, so a panel that empties itself to be drawn again
+  keeps its height meanwhile (`renderAsk`: `min-height` until the conversation is back). S102 runs with `overflow-anchor: none` to see it anywhere.
 - **Two things out at once:** an answer never closes, frees or fails what a newer press started (`wlEditGen`, `sysPromptGen`, `newsSearchSeq`,
   `wbLoadGen`; S105).
 - **A success that is followed by a reload or a second read keeps the button busy** (both Unlock buttons, Lock) until the new page or panel is there.

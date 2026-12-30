@@ -248,6 +248,7 @@ test('S102: the Ask, lock, passphrase and Refresh buttons say what they are doin
   });
   await live(page);
   await page.evaluate(() => { renderMasthead(); renderAsk(); });
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });   // as on an iPad: the browser does not hold the view when something above changes
 
   await waits(page, { what: 'Ask', sel: '#askBody form button[type="submit"]', names: 'desk-ask', label: 'Asking…', error: '#askBody .lock-error',
     before: async () => { await page.locator('#askBody form input[type="text"]').fill('How is it going?'); },
