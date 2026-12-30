@@ -673,8 +673,12 @@ const TESTS = [
     const old = await read(path([1, 38], [2, 7], [-6, 3], [0.5, 1], [-0.5, 1], [0.5, 1], [-0.5, 1], [0.5, 1], [-0.5, 1], [0.5, 1], [-0.5, 1], [0.5, 1], [-0.5, 1], [0.5, 1]));
     assert(/too long ago to count as "RSI back below 70"/.test(old.history[2]), old.history[2]);
     const flat = await read(Array.from({ length: 45 }, (_, i) => 100 + (i % 2)));
-    assert(/has not closed above 70 in the last 45 sessions, so there is no "RSI back below 70"/.test(flat.history[2]), flat.history[2]);
+    assert(/has not closed above 70 in the last 31 sessions, so there is no "RSI back below 70"/.test(flat.history[2]), flat.history[2]);
     assert(/is above 70 now; it has not come back/.test((await read(path([1, 45]))).history[2]), 'still above');
+    // a new listing: the Long stochastic has readings for its newest sessions only, and nothing is claimed for the ones before (Codex, PR #477)
+    const listed = (n) => read(path([0.5, n - 21], [1, 20]));
+    assert(/^Long stochastic: the newest session is the first with a reading, so nothing can be said/.test((await listed(120)).history[1]), 'one reading: ' + (await listed(120)).history[1]);
+    assert(/^Long stochastic: no cross in the last 5 sessions, as far back as it can be told; the fast line has been above/.test((await listed(124)).history[1]), 'five readings: ' + (await listed(124)).history[1]);
     // a cross in a session that is still trading is not final; after the close it is
     const turn = path([1, 38], [2, 7], [-9, 1]);
     assert(/DOWN .* on Tue, Dec 29, 2026 \(the newest session, which can still change until the close\)/.test((await read(turn)).history[0]), 'mid-session');
@@ -879,8 +883,10 @@ const MUTANTS = [
   ['the intraday bar is dropped, so a daily series one day behind stays behind', 'if (grafted) s = grafted;', ''],
   // ── chart history and the answer's rules (2026-12-30) ──
   ['the last cross is told the wrong way round', "`${name}: the last cross was ${last > 0 ?", "`${name}: the last cross was ${last < 0 ?"],
-  ['the FIRST cross is told as the last', 'if (seen && now !== last) at = i;', 'if (seen && now !== last && at < 0) at = i;'],
-  ['a line with no reading is said not to have crossed', 'if (!seen) return `${name}: no reading, so nothing can be said about a cross.`;', ''],
+  ['the FIRST cross is told as the last', 'else if (now !== last) at = i;', 'else if (now !== last && at < 0) at = i;'],
+  ['a line with no reading is said not to have crossed', 'if (first < 0) return `${name}: no reading, so nothing can be said about a cross.`;', ''],
+  ['sessions with no reading are counted as "no cross"', 'no cross in ${over(first)}', 'no cross in ${span}'],
+  ['one reading is told as a run of them', 'if (first === n - 1) return', 'if (false) return'],
   ['any RSI under 70 counts as "back below 70"', "if (last < 0) return `RSI(14) has not closed", "if (last < -1) return `RSI(14) has not closed"],
   ['an old fall from 70 still counts', '(ago < RSI_SIGNAL_SESSIONS ?', '(ago < 999 ?'],
   ['an RSI still above 70 is said to have come back', "if (last === n - 1) return `RSI(14) is ${beyond}", "if (last === n) return `RSI(14) is ${beyond}"],

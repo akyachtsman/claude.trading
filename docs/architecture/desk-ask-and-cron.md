@@ -102,7 +102,7 @@
 | An article's price believed over the desk's quote (once) | No rule said which wins | PRICES: for a finished session the quote is right |
 
 - Order on either prompt: chart names, call rule, chart history, answer rules, expiry, and for a visitor the open note last.
-- Guard: `tools/ask-gate-check.mjs` (3 checks, 18 mutants). What the models then write: the `fixes` plan of the AI answer check.
+- Guard: `tools/ask-gate-check.mjs` (3 checks, 20 mutants). What the models then write: the `fixes` plan of the AI answer check.
 
 ## The words of a reply — owner, 2026-10-14
 

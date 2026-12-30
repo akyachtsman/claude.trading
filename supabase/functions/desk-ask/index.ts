@@ -763,30 +763,33 @@ async function handle(req: Request): Promise<Response> {
   /* What the charts did before now, in sentences: a flag or a bare list was misread (see `coverage`), and a
      history the model is not given is one it makes up. Compared on the rounded values it is shown. */
   function chartHistory(s: Series, lines: { k: Line; d: Line; wk: Line; wd: Line; rsi: Line }, stillOpen: boolean): string[] {
-    const n = s.c.length, from = Math.max(0, n - HISTORY_SESSIONS), span = `the last ${n - from} sessions`;
+    const n = s.c.length, from = Math.max(0, n - HISTORY_SESSIONS), over = (i: number) => `the last ${n - i} sessions`, span = over(from);
     const when = (i: number) => {
       const ago = n - 1 - i, day = PT_DATE.format(new Date(s.t[i].slice(0, 10) + 'T20:00:00Z'));
       return `${day} (${ago === 0 ? 'the newest session' + (stillOpen ? ', which can still change until the close' : '') : ago === 1 ? '1 session before the newest' : ago + ' sessions before the newest'})`;
     };
     const cross = (name: string, k: Line, d: Line) => {
       const side = (i: number) => { const a = round(k[i]), b = round(d[i]); return a == null || b == null ? 0 : Math.sign(a - b); };
-      let last = 0, at = -1, seen = false;
+      let last = 0, at = -1, first = -1;   // first: where the pair's readings begin, which a new listing reaches late
       for (let i = from; i < n; i++) {
         const now = side(i);
         if (!now) continue;   // level with each other, or no reading: the side before it stands
-        if (seen && now !== last) at = i;
-        last = now; seen = true;
+        if (first < 0) first = i;
+        else if (now !== last) at = i;
+        last = now;
       }
-      if (!seen) return `${name}: no reading, so nothing can be said about a cross.`;
+      if (first < 0) return `${name}: no reading, so nothing can be said about a cross.`;
+      if (first === n - 1) return `${name}: the newest session is the first with a reading, so nothing can be said about a cross.`;
       return at < 0
-        ? `${name}: no cross in ${span}; the fast line has been ${last > 0 ? 'above' : 'below'} the slow line throughout.`
+        ? `${name}: no cross in ${over(first)}, as far back as it can be told; the fast line has been ${last > 0 ? 'above' : 'below'} the slow line throughout.`
         : `${name}: the last cross was ${last > 0 ? 'UP (fast line above slow line)' : 'DOWN (fast line below slow line)'} on ${when(at)}.`;
     };
     const rsi = lines.rsi.map(round);
     const zone = (level: number, out: (v: number) => boolean, beyond: string, back: string) => {
+      const start = Math.max(from, RSI_LEN);   // no RSI before that
       let last = -1;
-      for (let i = from; i < n; i++) if (rsi[i] != null && out(rsi[i] as number)) last = i;
-      if (last < 0) return `RSI(14) has not closed ${beyond} ${level} in ${span}, so there is no "RSI back ${back} ${level}".`;
+      for (let i = start; i < n; i++) if (rsi[i] != null && out(rsi[i] as number)) last = i;
+      if (last < 0) return `RSI(14) has not closed ${beyond} ${level} in ${over(start)}, so there is no "RSI back ${back} ${level}".`;
       if (last === n - 1) return `RSI(14) is ${beyond} ${level} now; it has not come back ${back} it.`;
       const ago = n - 1 - (last + 1);
       return `RSI(14) was last ${beyond} ${level} on ${when(last)} and came back ${back} it on ${when(last + 1)}: `
