@@ -291,15 +291,17 @@ async function simQuote(sym, force, noBars) {
   /* a real position is read on its price alone (`noBars`): its cost comes from IBKR, no period needs its closes */
   /* They are read again once the bell has rung: a split takes effect with it, and the bars bring the splits. */
   const barsFor = simPriceDay(), haveDaily = noBars || (!force && old && old.series && old.seriesDay === day && (old.barsFor || barsFor) === barsFor);
+  const mins = etClock(new Date()).minutes, justRung = mins >= 570 && mins < 580;   /* the feed keeps an answer 5 minutes: not one from before the bell */
   try {
-    const [info, daily] = await Promise.all([deskQuote(sym, 'info', false, { force }), haveDaily ? null : deskQuote(sym, 'daily', false, { force: force || !!(old && old.barsFor && old.barsFor !== barsFor) }).catch(() => null)]);
+    const [info, daily] = await Promise.all([deskQuote(sym, 'info', false, { force }), haveDaily ? null : deskQuote(sym, 'daily', false, { force: force || justRung || !!(old && old.barsFor && old.barsFor !== barsFor) }).catch(() => null)]);
     const i = info && info.ok ? info.info : null;
     const price = i && Number.isFinite(i.price) ? i.price : NaN;
     const prev = i && Number.isFinite(i.price) && Number.isFinite(i.change) ? i.price - i.change : NaN;
-    const got = !!(daily && daily.ok);
+    /* the fallback source names no splits, and its closes are in today's shares: beside splits read earlier it is no
+       answer (old bars go with old splits), and the next poll asks again */
+    const got = !!(daily && daily.ok) && (Array.isArray(daily.splits) || !(old && old.splits));
     const series = got ? daily.series : (old && old.series) || null;
     const seriesDay = got ? day : (old && old.seriesDay) || null;
-    /* an answer that names no splits (the fallback source) does not unsay the ones read before */
     const splits = got && Array.isArray(daily.splits) ? daily.splits : (old && old.splits) || null, readIn = got && Array.isArray(daily.splits) ? barsFor : (old && old.barsFor) || null;
     if (!Number.isFinite(price)) throw new Error((info && info.error) || 'no price');
     const q = { price, prev, bid: i.bid, ask: i.ask, series, splits, seriesDay, barsFor: readIn, at: Date.now(), err: '' };
@@ -676,7 +678,11 @@ function openSimDetail(id, opener) {
       cb.disabled = true;
       /* the sale is stored in the units the trade was opened in, so its splits must be known first */
       const asked = cb.dataset.unsplit === '1';
-      if (!simSplitsKnown(t) && !asked) { await simQuote(p.under, true); simViewBuild(); }
+      if (!simSplitsKnown(t) && !asked) {
+        await simQuote(p.under, true);
+        simViewBuild();
+        if (back.hidden || !cb.isConnected) return;   /* the window was closed during the read: the sale is called off */
+      }
       /* the window shows the trade as it was when it opened: a poll since, or the read above, may have changed it */
       const nt = simTrades.find(x => x.id === t.id);
       if (nt && ((nt.fac || 1) !== (t.fac || 1) || nt.closedAt)) {

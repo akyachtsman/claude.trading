@@ -946,6 +946,21 @@ test('S99: an expired simulated option closes at its value on the expiry day, an
   await expect(live.locator('#simDetailBackdrop')).toBeHidden();
   expect(doors.filter(d => d.fn !== 'desk_sim_list'), 'one sale, and nothing written for the split or the expiries').toEqual([
     { fn: 'desk_sim_close_part', body: { pin: 'stub-pin', p_id: 1, p_qty: 25, p_exit: 240, p_exit_snap: null } }]);
+  // closing the window while the splits are being read calls the sale off
+  doors.length = 0;
+  await row(5).click();
+  await live.evaluate(async () => {
+    const real = window.simQuote; let go;
+    window.simQuote = () => new Promise(r => { go = r; });
+    document.getElementById('simCloseBtn').click();
+    document.getElementById('simDetailClose').click();
+    go(); await new Promise(r => queueMicrotask(r)); await Promise.resolve();
+    window.simQuote = real;
+  });
+  await expect(live.locator('#simDetailBackdrop')).toBeHidden();
+  await row(5).click();
+  expect(doors, 'no sale from a window that was closed').toEqual([]);
+  await live.keyboard.press('Escape');
   // splits that cannot be read are not "no split": the first press says so and sends nothing, the second sells
   doors.length = 0;
   await row(5).click();
@@ -980,9 +995,9 @@ test('S99: an expired simulated option closes at its value on the expiry day, an
   expect(await live.evaluate(async () => {
     const real = window.deskQuote, was = simQuotes.get('ZZQA');
     window.deskQuote = (s, kind) => Promise.resolve(kind === 'info' ? { ok: true, info: { price: 55, change: 1 } } : { ok: true, series: { t: ['2026-11-13'], c: [54] } });
-    try { simQuotes.set('ZZQA', { ...was, splits: [], barsFor: '2026-11-13' }); await simQuote('ZZQA', false); return simSplitsKnown(simStored.find(t => t.id === '1')); }
+    try { simQuotes.set('ZZQA', { ...was, splits: [], barsFor: '2026-11-13' }); await simQuote('ZZQA', false); return [simSplitsKnown(simStored.find(t => t.id === '1')), simQuotes.get('ZZQA').series === was.series]; }
     finally { window.deskQuote = real; simQuotes.set('ZZQA', was); }
-  })).toBe(false);
+  }), 'nor do its bars stand beside it').toEqual([false, true]);
   // closed: both expired options, at 12.50 and at nothing
   await live.locator('#simTabs [data-tab="closed"]').click();
   await expect(live.locator('#simList .sim-row')).toHaveCount(2);

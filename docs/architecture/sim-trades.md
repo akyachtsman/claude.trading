@@ -53,7 +53,8 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
     source). One counts from its opening bell (`simPriceDay`), so the bars are read again after the bell. Shares are multiplied, prices divided
     (`fac`), the option line and the readings' price with them. A closed trade keeps the shares it was closed with, and the feed is brought back
     into them (`after`, `simQuoteIn`). An option follows a split into a whole number of new shares (new strike, symbol and contract count); any
-    other leaves the contract as it was, with no price until it expires.
+    other leaves the contract as it was, with no price until it expires. A trade opened before the bell on the split's own day is taken as
+    priced in the old shares: one typed at the new price that morning reads wrong.
 
 ## Load-bearing rules
 
