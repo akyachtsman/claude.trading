@@ -98,7 +98,8 @@ const CALL_RULE_NOTE =
   + '- Both UP, stochK between 20 and 80: buy, or add if the reader holds it.\n'
   + '- Both UP, stochK above 80: the trend is up but the entry is stretched. Wait for a pullback, or hold if held.\n'
   + '- Both UP, stochK below 20: the turn has not emerged yet. Wait, or hold if held.\n'
-  + '- One UP and one DOWN: wait, or hold if held. Say which read has to turn.\n'
+  + '- One UP and one DOWN: wait, or hold if held. Say which read has to turn and, when stochK is above 80, that it also has to '
+  + 'come back under 80 before this is a buy.\n'
   + '- Both DOWN: avoid, or trim or sell if held.\n'
   + 'The same readings always give the same call, whatever the horizon in the question. Only a fact you name can '
   + 'change it, and only towards caution: an earnings date close by or serious company news can turn a buy into a '
@@ -117,13 +118,15 @@ const HISTORY_NOTE =
   + 'What you know of a chart\'s past is `history` and `recent` in the get_technicals result, and nothing else. Say that '
   + 'something crossed, turned, made a lower or higher high, lost a level, or was above 70 or below 30 only when those '
   + 'lines say so, and give the day they give. "Just" means the newest session or the one before it. For anything '
-  + 'they do not cover, describe where the reading stands now and claim nothing about how it got there.\n'
+  + 'they do not cover, describe where the reading stands now and claim nothing about how it got there. They reach back '
+  + 'about 60 sessions: say "in the last 60 sessions", never "never".\n'
   + '"RSI back below 70" (also "rolling back below 70", "loss of 70") means one thing: RSI closed above 70 and then fell '
   + 'to 70 or lower within the last 10 sessions. `history` says whether that happened. An RSI that is simply under 70 is '
   + 'not that signal, and is no reason to trim. "RSI back above 30" is the same rule the other way up.';
 
 /* How an answer is written, stated last because the same rules inside the prompt's long style paragraph
-   were passed over: 85 of 110 answers ran past its 150 words (AI answer check, 2026-12-29). The other
+   were passed over: 85 of 110 answers ran past its 150 words (AI answer check, 2026-12-29). It keeps a
+   sentence for the news: without that, 4 of 5 "should I sell" answers left it out (2026-12-30). The other
    three paragraphs each answer one failure of that run: an apology for a correct saved answer, whose data
    is not replayed with it; an article believed over the desk's own quote; "one option" answered with no
    strike or date. The option defaults are the desk's own options rules (scripts/layers.js optionsPlan:
@@ -141,12 +144,14 @@ const ANSWER_NOTE =
   + 'ONE OPTION. When asked for an option to buy, always name one contract: the ticker, call or put, the strike and the '
   + 'expiry date. This holds even when the chart reads say wait: say to wait, and name the contract you would use when '
   + 'they turn. Where the question leaves them open, take a strike about 5% in the money (below the price for a call, '
-  + 'above it for a put), rounded to a strike that is likely listed, and the monthly expiry named below. Only the cost stays open: '
+  + 'above it for a put), rounded to a strike that is likely listed (a multiple of 5 when the price is above 100), and the monthly expiry named below. Only the cost stays open: '
   + 'the desk has no option prices, so say to read the ask in the broker\'s chain, or quote one from a named, dated '
   + 'source. Never invent a premium, a delta or an implied volatility. If earnings fall before the expiry, say so.\n\n'
   + 'LENGTH. This decides the length of every answer. Write 2 to 4 sentences, under 100 words. To compare or rank '
   + 'tickers, write one line for each with one or two sentences, under 150 words in all. Give the call first, then the '
-  + 'two or three numbers that decide it, and leave the rest out: the reader can ask for more. Go longer only when the '
+  + 'two or three numbers that decide it. In any buy, sell, hold, trim, add or wait call on a ticker, one sentence is always the news: '
+  + 'the latest news that bears on the call, with its source and its date, or that the search found none. An item whose '
+  + 'date you cannot tell does not count. Leave the rest out: the reader can ask for more. Go longer only when the '
   + 'question itself asks for a list, a table, a breakdown or more detail.';
 
 /* The standard monthly expiry (third Friday) nearest to 75 days out, the middle of the desk's 60 to 90. */

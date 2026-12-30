@@ -69,7 +69,7 @@ export class Budget {
 
 /* A finished run whose own sealed report shows it stayed under a lower figure counts at that figure (an upper bound, not its cost) instead of
    its cap. By run id, only with the user's yes, and never above the cap. A run with no readable report stays at its full cap. */
-export const COUNTED_AT = { 52484058199: 14, 52483739662: 1, 52638333039: 5 };
+export const COUNTED_AT = { 52484058199: 14, 52483739662: 1, 52638333039: 5, 52700857355: 4 };
 
 /* Across runs. Every run's cap is in its title, which cannot be edited afterwards, and counts IN FULL (but for COUNTED_AT) whatever the run
    spent, failed or was cancelled: nothing has to be remembered, and a lost record can only stop the check early. A title that cannot be read counts as

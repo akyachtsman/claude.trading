@@ -28,8 +28,8 @@ const PART = 60_000;               // characters of sealed text in one check run
 export const PLANS = {
   check: { ask: [], topics: 0, watch: 0 },
   small: { ask: [[OPUS, ['quote', 'long-stochastic', 'why-moved']], [SONNET, ['quote']], [HAIKU, ['quote', 'fetch-page']]], topics: 1, watch: 1 },
-  // what the last change touched (2026-12-30): chart history, the RSI rule, saved answers, one option, web calls, length, the quote; the cheap models twice
-  fixes: { ask: [HAIKU, SONNET, OPUS, HAIKU, SONNET].map((m) => [m, ['option-chain', 'follow-up', 'sure', 'held-sell', 'technicals', 'why-moved', 'rank', 'fetch-page']]), topics: 0, watch: 0 },
+  // what the last change touched (2026-12-30): the news line in a call, and the calls and contracts reworded with it. The cheap models only: a cap of 2 has no room for Opus's worst case
+  fixes: { ask: [HAIKU, SONNET, HAIKU, SONNET].map((m) => [m, ['held-sell', 'buy-now', 'option-chain', 'rank']]), topics: 0, watch: 0 },
   full: { ask: [[OPUS], [HAIKU], [SONNET], [OPUS], [HAIKU]], topics: 3, watch: 5 },
 };
 

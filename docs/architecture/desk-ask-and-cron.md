@@ -101,8 +101,9 @@
 | 117 of 152 answers over the prompt's 150 words | The limit sits inside a long style paragraph | LENGTH, near the very end: 2 to 4 sentences, under 100 words; a ranking under 150 |
 | An article's price believed over the desk's quote (once) | No rule said which wins | PRICES: for a finished session the quote is right |
 
+- Tried on the real models before any deploy (2026-12-30, 40 answers): no blank web call, no apology, a contract every time, the RSI rule right in 5 of 5, 35 of 40 under 150 words. The short length had squeezed the news out of 4 of 5 sell answers, so LENGTH now keeps one sentence for it in every call. With it: a wait or hold also says when `stochK` must come back under 80, a strike above $100 is a multiple of 5, and "never" is "in the last 60 sessions".
 - Order on either prompt: chart names, call rule, chart history, answer rules, expiry, and for a visitor the open note last.
-- Guard: `tools/ask-gate-check.mjs` (3 checks, 23 mutants). What the models then write: the `fixes` plan of the AI answer check.
+- Guard: `tools/ask-gate-check.mjs` (3 checks, 24 mutants). What the models then write: the `fixes` plan of the AI answer check.
 
 ## The words of a reply — owner, 2026-10-14
 
