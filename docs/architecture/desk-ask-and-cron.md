@@ -71,7 +71,7 @@
 
 > "yes, fix" (to "Shall I fix the top three?", from the AI answer check of the same day).
 
-**STATE: in the repo, NOT deployed.** The live `desk-ask` is still v33 until the owner approves a deploy (`verify_jwt` OFF); rollback = v33's source.
+**STATE: LIVE since 2026-12-29** (owner: "Yes, deploy it"; Supabase version 36, `verify_jwt` OFF), with the cut-off refusal (PR #461) and the Long / Short / Daily names (PR #463). From `32e0414`, read back byte-identical (80,513 bytes, md5 `7c382cf9102f89572eefd67355ebe469`); calls that spend no model quota answered as before (preflight 200, empty question 400, no PIN 400, GET 405). Before it, the `fixes` plan of the AI answer check held on all three models. Rollback = redeploy `supabase/functions/desk-ask/index.ts` as of `1a323a6` (md5 `b131bf540b9cf26fe8b97b70f31cef6a`, the source that was live), `verify_jwt` OFF.
 
 | Problem seen | Cause | Now |
 |---|---|---|
