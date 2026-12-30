@@ -8,7 +8,7 @@ The user's standing rulings, the rule alone. Panel-specific rulings live with th
 - Dedicated Supabase project only ("trading dashboard"): never put desk tables, RPCs or functions in
   another project. If no slot exists, stop and ask. Any resource decision outside this repo needs the
   user's approval first.
-- Keep as many functions as possible in Supabase, so they stay private: rules, calculations and data handling run
+- Keep as many functions as possible in Supabase, out of the page: rules, calculations and data handling run
   there; the page draws, formats and takes input. New page code that calculates goes there from the start.
 - Every deploy, migration, data reset or destructive command needs the user's explicit approval, each time.
 - Live mode is real data or nothing: no panel renders demo or made-up data outside `?demo=1`; a failed
@@ -45,4 +45,5 @@ Report one of these as SETTLED; reopen only when its trigger fires or the user a
 | Git-history position tickers | Leave; no history rewrite. | The user decides the held names must not be discoverable. |
 | `desk_018` cron timeout | Skip; no migration to raise the `pg_net` timeout. | Timed-out scheduled asks are seen and matter. |
 | Version token stamped at deploy | Skip (owner 2026-12-25: "this is how we've been doing it so let's keep it"). Pages stays on the branch deploy, no build; the one `?v=` token is set by hand with every change to a page asset. Built in #436 and taken out the same day. | The user asks for it, or a forgotten token leaves visitors on old files. |
+| Repository visibility | Stays public (owner 2026-12-30), the edge functions' source included. | The user asks for private code. |
 | LIVE lamp colour | Stays green: `--color-status-live` (`#177C4B` light, `#2ecb57` dark charts scope), its own token, never `--color-gain`. | The user asks for another colour: change the token only. |
