@@ -49,18 +49,14 @@ Read by `ui-tester` and the Playwright kit at runtime.
 - `.agent-reports/playwright-results.json` and `screenshots/` are gitignored and regenerated per run; never commit them.
 
 ## Sandboxed local runs
-Full record: `docs/testing/sandboxed-local-runs.md`.
-- Chromium (build 1243 under `/opt/pw-browsers`) runs `desktop` and `mobile-chrome` with the kit's own
-  config; WebKit (`tablet`, `iphone`) does not launch here (download hosts refused): WebKit results,
-  the iPhone fit check among them, come from CI. Wrong once the hosts are reachable or the image carries WebKit.
-- Where the ladder cannot download build 1243, use a scratch wrapper config that sets
-  `launchOptions.executablePath` to `/opt/pw-browsers/chromium`, and delete it afterwards.
-- A red local WebKit run is a question for CI, not a verdict.
-- Keep run output out of the tree: set `PLAYWRIGHT_JSON_OUTPUT_FILE` and `--output` to a scratch path.
-- `pw.local.config.mjs` stays in `.git/info/exclude`.
-- Overlay scrollbars reserve no width here, so S40's classic-scrollbar residual cannot be reproduced.
+Every sandbox's facts, the browser ladder and the wrapper config: the shared `.main/CLOUD_FACTS.md` and
+`.main/testing/SANDBOX_RUNS.md`. This project's own (measured 2026-10-25):
 - S1/S3 fail locally on the proxy's MITM CA (S1 passes with `--ignore-certificate-errors`); S2/S10/S14 on
   Supabase being unreachable.
+- Overlay scrollbars reserve no width here, so S40's classic-scrollbar residual cannot be reproduced.
+- Where WebKit does launch it is slow, and S26 (iphone), S42 and S45 (tablet) have failed on an untouched base: a red
+  local WebKit run is a question for CI, not a verdict.
+- Keep run output out of the tree: set `PLAYWRIGHT_JSON_OUTPUT_FILE` and `--output` to a scratch path.
 
 ## Scenarios (one line each)
 | # | Guards |

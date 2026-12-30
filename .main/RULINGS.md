@@ -30,8 +30,8 @@ The user's standing rulings, the rule alone. Panel-specific rulings live with th
   (2026-12-09; resume with `active := true` once a schedule is saved).
 
 ## Page
-- Never `overscroll-behavior: contain` (the shorthand) or any `-y` form on this page.
-- Gain/loss colours are P&L only (the one exception is in GLOBAL_INDEX.md → *Exceptions*).
+- Stricter than `design.md` → *iPhone and iPad*: no `overscroll-behavior` shorthand or `-y` form anywhere on
+  this page, dialogs and pop-overs included (S42 scans every rule and inline style).
 - The three charts are the **Long, Short and Daily stochastic** (owner, 2026-12-29; Pro 1, 2, 3 before). Daily is the
   15-minute day-trading chart; the 14-3-3 on daily bars is Short, wherever it is named. Say "Long stochastic" / "Short
   stochastic" in full where the bare word could read as a trade. → `docs/architecture/charts-panes-and-stochastics.md`
@@ -44,6 +44,5 @@ Report one of these as SETTLED; reopen only when its trigger fires or the user a
 |---|---|---|
 | Git-history position tickers | Leave; no history rewrite. | The user decides the held names must not be discoverable. |
 | `desk_018` cron timeout | Skip; no migration to raise the `pg_net` timeout. | Timed-out scheduled asks are seen and matter. |
-| Shared `_shared/` edge module | Skip; each edge function stays one self-contained file. `tools/unit/server-copies.test.mjs` keeps the copies in step. | A bug traced to the copies drifting apart. |
 | Version token stamped at deploy | Skip (owner 2026-12-25: "this is how we've been doing it so let's keep it"). Pages stays on the branch deploy, no build; the one `?v=` token is set by hand with every change to a page asset. Built in #436 and taken out the same day. | The user asks for it, or a forgotten token leaves visitors on old files. |
 | LIVE lamp colour | Stays green: `--color-status-live` (`#177C4B` light, `#2ecb57` dark charts scope), its own token, never `--color-gain`. | The user asks for another colour: change the token only. |
