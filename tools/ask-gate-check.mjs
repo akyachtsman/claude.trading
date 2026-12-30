@@ -78,7 +78,7 @@ function fakeDb() {
     if (/mozilla/i.test(h.get('user-agent') || '')) return new Response('{"message":"Forbidden use of secret API key in browser"}', { status: 401 });
     if (h.get('apikey') !== SERVICE_KEY || h.get('authorization') !== `Bearer ${SERVICE_KEY}`) return new Response('{"message":"Invalid API key"}', { status: 401 });
     const json = (v, status = 200) => new Response(JSON.stringify(v), { status, headers: { 'content-type': 'application/json' } });
-    if (u.pathname === '/functions/v1/quote-proxy' && db.quote) return json(db.quote);
+    if (u.pathname === '/functions/v1/quote-proxy' && db.quote) return json(typeof db.quote === 'function' ? db.quote(body) : db.quote);
     if (u.pathname === '/rest/v1/rpc/desk_open_ask_take') {
       if (db.take) return db.take(body);
       // what desk_020 does, in one step: a bad cap or day is false; otherwise count up to the cap
@@ -616,6 +616,30 @@ const TESTS = [
     assert(/measured from the PREVIOUS day/.test(e.userTextOf()), 'and so does the snapshot');
   }],
 
+  ['get_technicals says whether TODAY is in the reading, by the newest bar\'s date: a daily series that already holds today\'s bar reads as including it (2026-12-29: 12 of 30 answers said it was left out)', async (code) => {
+    const DAY = 86400000, iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+    const bars = (last, n = 40) => { const t = Array.from({ length: n }, (_, i) => iso(Date.parse(last) - (n - 1 - i) * DAY)), c = t.map((_, i) => 100 + (i % 7)); return { t, o: c, h: c.map((x) => x + 1), l: c.map((x) => x - 1), c, v: c }; };
+    const read = async (now, dailyLast, intraLast) => {
+      const e = boot(code, { now: Date.parse(now), model: (n) => (n === 1 ? callsTool('get_technicals', 'MU') : MODEL_OK()) });
+      e.db.quote = (b) => ({ ok: true, symbol: 'MU', series: b.kind === 'daily' ? bars(dailyLast) : { t: [intraLast + ' 10:00'], o: [101], h: [102], l: [100], c: [101], v: [1] } });
+      await e.pin();
+      const out = JSON.parse(e.models[1].messages.at(-1).content[0].content);
+      assert(out.ok, JSON.stringify(out));
+      assert(!/reflectsLiveSession|completed session/.test(JSON.stringify(out)), 'the old flag and its wording are gone from the result');
+      return [out.asOf, out.includesToday, out.coverage];
+    };
+    const IN = "Today's session (Tue, Dec 29, 2026) IS in these numbers.";
+    eq(await read('2026-12-29T18:00:00Z', '2026-12-29', '2026-12-29'), ['2026-12-29', true, IN], 'mid-session, the daily series already holds today');
+    eq(await read('2026-12-29T18:00:00Z', '2026-12-28', '2026-12-29'), ['2026-12-29', true, IN], 'mid-session, today comes from the intraday bars');
+    eq(await read('2026-12-29T23:38:00Z', '2026-12-29', '2026-12-29'), ['2026-12-29', true, IN], 'after the close');
+    eq(await read('2026-12-30T05:58:00Z', '2026-12-29', '2026-12-29'), ['2026-12-29', true, IN], 'late evening Pacific, already the next day in UTC and New York');
+    const [asOf, today, why] = await read('2026-12-30T13:00:00Z', '2026-12-29', '2026-12-29');
+    eq([asOf, today], ['2026-12-29', false], 'before the next open');
+    assert(why.startsWith('These numbers run through Tue, Dec 29, 2026. Today (Wed, Dec 30, 2026) is not in them'), 'names both days: ' + why);
+    const e = boot(code); await e.pin();
+    assert(/Never say the reading leaves out today[^.]*when includesToday is true/.test(JSON.stringify(e.models[0].tools)), 'the tool says how to read it');
+  }],
+
   ['one rule turns the two chart reads into a call, after either prompt and before the open note', async (code) => {
     const e = boot(code); await e.pin(); await e.open();
     for (const [i, who] of [[0, 'the owner'], [1, 'a visitor']]) {
@@ -786,6 +810,10 @@ const MUTANTS = [
   ['the saved conversation is READ for an open question', 'if (userId) try {\n    const since', 'try {\n    const since'],
   ['an open answer is WRITTEN into the owner conversation', 'if (userId) try {\n    const mres', 'try {\n    const mres'],
   ['a forged accounts block reaches the model of an open question', 'if (anonymous) delete ctx.accounts;', ''],
+  ['a reading that holds today is said to leave it out', 'const includesToday = lastDay >= PT_DAY.format(now);', 'const includesToday = false;'],
+  ['a reading without today is said to hold it', 'const includesToday = lastDay >= PT_DAY.format(now);', 'const includesToday = true;'],
+  ['"today" is the UTC day (wrong all evening)', 'const includesToday = lastDay >= PT_DAY.format(now);', 'const includesToday = lastDay >= now.toISOString().slice(0, 10);'],
+  ['the intraday bar is dropped, so a daily series one day behind stays behind', 'if (grafted) s = grafted;', ''],
   ['the open-session note dropped', 'if (anonymous) SYSTEM += OPEN_SESSION_NOTE;', ''],
   ['verify honoured for an open question (double the cost)', '!anonymous && (VERIFY_ALWAYS || askedToVerify)', 'VERIFY_ALWAYS || askedToVerify'],
   ['ASK_VERIFY=1 forces the grounding pass on an open question (the first version of the guard; Codex, PR #305)', '!anonymous && (VERIFY_ALWAYS || askedToVerify)', 'VERIFY_ALWAYS || (askedToVerify && !anonymous)'],

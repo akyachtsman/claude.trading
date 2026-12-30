@@ -150,7 +150,7 @@ const TOOLS = [
   },
   {
     name: 'get_technicals',
-    description: 'Real computed technical-oscillator reading for one ticker: RSI(14, Wilder-smoothed), the Short stochastic %K/%D (slow 14-3-3 on daily bars), and the Long stochastic %K/%D (92-15-15 on the same bars, weekly scale), each as the chart of that name draws it. It does not cover the Daily stochastic (15-minute bars). During market hours this folds in the still-forming session, same as the charts (reflectsLiveSession: true when it does; false means the last completed session only — say so if asked for a live/current read while false). Covers both the Short and the Long stochastic in one call. Use this whenever asked about RSI, stochastic, overbought, or oversold — never estimate or guess these from memory, the dashboard snapshot, or a web search; this computes them directly from live OHLC data.',
+    description: 'Real computed technical-oscillator reading for one ticker: RSI(14, Wilder-smoothed), the Short stochastic %K/%D (slow 14-3-3 on daily bars), and the Long stochastic %K/%D (92-15-15 on the same bars, weekly scale), each as the chart of that name draws it. It does not cover the Daily stochastic (15-minute bars). The numbers run through the newest daily bar, the same one the charts draw, which during and after a trading day is that day itself: `includesToday` and `coverage` in the result say whether today is in them. Never say the reading leaves out today, or is only the last completed session, when includesToday is true; when it is false, name the day it runs through if asked for a live/current read. Covers both the Short and the Long stochastic in one call. Use this whenever asked about RSI, stochastic, overbought, or oversold — never estimate or guess these from memory, the dashboard snapshot, or a web search; this computes them directly from live OHLC data.',
     input_schema: {
       type: 'object',
       properties: { symbol: { type: 'string', description: 'Ticker, e.g. AAPL' } },
@@ -715,7 +715,6 @@ async function handle(req: Request): Promise<Response> {
       const j = await qr.json();
       if (!qr.ok || !j.ok) return { ok: false, error: j.error || `daily bars fetch failed (HTTP ${qr.status})` };
       let s = j.series as Series;
-      let live = false;
       try {
         // Best-effort, so no budget left just means no graft (the completed-session series stands).
         const graftBudget = toolBudget();
@@ -735,7 +734,7 @@ async function handle(req: Request): Promise<Response> {
         const ij = await ir.json();
         if (ir.ok && ij.ok && ij.series?.t?.length) {
           const grafted = graftToday(s, ij.series);
-          if (grafted) { s = grafted; live = true; }
+          if (grafted) s = grafted;
         }
       } catch { /* keep the completed-session daily series */ }
       const n = s.c.length;
@@ -764,13 +763,23 @@ async function handle(req: Request): Promise<Response> {
       // No movement at all is neutral (50), never overbought; only gains with no losses is 100.
       const rsi14 = avgLoss === 0 ? (avgGain === 0 ? 50 : 100) : 100 - 100 / (1 + avgGain / avgLoss);
 
+      // Whether today is in the reading is the newest bar's DATE against today's, never whether the graft ran:
+      // the daily series usually carries today's bar already, so the graft has nothing to add, and the flag this
+      // replaced then told the model "last completed session only" (AI answer check, 2026-12-29).
+      const lastDay = s.t[n - 1].slice(0, 10), now = new Date();
+      const dayName = PT_DATE.format(new Date(lastDay + 'T20:00:00Z'));
+      const includesToday = lastDay >= PT_DAY.format(now);
+
       const round = (v: number | null) => v != null ? Number(v.toFixed(2)) : null;
       return {
-        ok: true, symbol, asOf: s.t[n - 1], reflectsLiveSession: live,
+        ok: true, symbol, asOf: lastDay, includesToday,
+        coverage: includesToday
+          ? `Today's session (${dayName}) IS in these numbers.`
+          : `These numbers run through ${dayName}. Today (${PT_DATE.format(now)}) is not in them: it has not traded yet, the market is closed, or its bar has not arrived.`,
         stochK: round(stochK), stochD: round(stochD),
         stochWK: round(stochWK), stochWD: round(stochWD),
         rsi14: Number(rsi14.toFixed(2)),
-        note: 'stochK/stochD: the Short stochastic, slow 14-3-3 on daily bars. stochWK/stochWD: the Long stochastic, the SAME daily bars run through a 92-15-15 config, weekly scale (null if the ticker has under ~120 bars of history). rsi14: standard 14-period RSI (Wilder), not otherwise charted on the dashboard. reflectsLiveSession: true if today\'s still-forming session was folded in (matching what the charts show live), false if this is the last completed session only. Conventional zones: stochastic <20 oversold / >80 overbought (weekly-scale strip draws its band at 30, not 20); RSI <30 oversold / >70 overbought.',
+        note: 'stochK/stochD: the Short stochastic, slow 14-3-3 on daily bars. stochWK/stochWD: the Long stochastic, the SAME daily bars run through a 92-15-15 config, weekly scale (null if the ticker has under ~120 bars of history). rsi14: standard 14-period RSI (Wilder), not otherwise charted on the dashboard. coverage: whether today is in every number here. Conventional zones: stochastic <20 oversold / >80 overbought (weekly-scale strip draws its band at 30, not 20); RSI <30 oversold / >70 overbought.',
       };
     } catch (e) {
       return { ok: false, error: 'technicals fetch error: ' + (e instanceof Error ? e.message : String(e)) };
