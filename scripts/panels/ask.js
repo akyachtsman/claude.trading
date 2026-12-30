@@ -947,6 +947,7 @@ function askSender(ui, write, authed, pinNow) {
   const { thread, input, btn, stopBtn, clearBtn, err, setVerify } = ui;
   const { appendSources, appendModelProof, appendWhen, askedModelTag } = write;
   async function runAsk(q, { scheduled = false } = {}) {
+    if (askBusy && btn.getAttribute('aria-busy') !== 'true') deskErr(err, 'Your last question is still being answered. Ask this one when it is done.', btn);   /* the panel was drawn again meanwhile: its button does not say "Asking…" */
     if (!q || askBusy) return;
     askBusy = true;
     err.hidden = true;

@@ -522,6 +522,10 @@ test('S105: an answer that lands after its window was opened again, or beside an
   await hold(page, 'desk-ask');
   await page.evaluate(() => { askRun('How is it going?'); renderAsk(); });
   await expect(ask, 'the new panel is ready').toBeEnabled();
+  await page.locator('#askBody form input[type="text"]').fill('And now?');
+  await ask.click();
+  await expect(page.locator('#askBody .lock-error'), 'a press that cannot be taken yet says why').toContainText('still being answered');
+  expect(await asked(page), 'and sends nothing').toBe(1);
   await release(page);
 
   // a background refresh that was out before the search fails: the search is still on its way
