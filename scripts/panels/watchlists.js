@@ -554,6 +554,7 @@ function wlFail(title, msg) {
   const p = el('p', 'wl-band-err', msg);
   p.setAttribute('role', 'alert');
   box.prepend(p);
+  p.scrollIntoView({ block: 'nearest' });   /* a long list: its top can be off the screen when a tile further down is moved */
 }
 
 async function wlCommitMove(from, to, sym) {

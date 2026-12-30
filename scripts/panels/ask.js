@@ -278,11 +278,7 @@ function openAskSched(pin, opener) {
     noteEl.textContent = msg || '';
     noteEl.classList.toggle('ask-sched-note--warn', !!warn);
   };
-  const fail = (msg) => {
-    if (!errEl) return;
-    errEl.textContent = msg || '';
-    errEl.hidden = !msg;
-  };
+  const fail = (msg) => deskErr(errEl, msg);
   const touch = () => { dirty = true; closeArmed = false; note('Unsaved changes', true); };
 
   const draw = () => {
@@ -935,8 +931,7 @@ function askWireClear(ui, pinNow) {
       while (thread.firstChild) thread.removeChild(thread.firstChild); clearBtn.hidden = true;
     } else {
       /* Say so: nothing was deleted, and a silent no-op reads as a dead button. */
-      err.textContent = 'Could not clear the saved conversation — nothing was deleted. Try again.';
-      err.hidden = false;
+      deskErr(err, 'Could not clear the saved conversation — nothing was deleted. Try again.', clearBtn);
     }
   });
 }
@@ -1001,8 +996,7 @@ function askSender(ui, write, authed, pinNow) {
       thread.appendChild(note);
       clearBtn.hidden = false;
     } else {
-      err.textContent = ((res && res.error) || 'Something went wrong — try again.') + askedModelTag(res);
-      err.hidden = false;
+      deskErr(err, ((res && res.error) || 'Something went wrong — try again.') + askedModelTag(res), btn);
     }
     thread.scrollTop = thread.scrollHeight;
     return res;
@@ -1049,7 +1043,7 @@ async function openSysPromptModal(pin, opener) {
   if (!out.ok) {
     textEl.value = '';
     stamp.textContent = '—';
-    err.textContent = 'Could not load the system prompt, so Save is off. Close this and reopen it to try again.'; err.hidden = false;
+    deskErr(err, 'Could not load the system prompt, so Save is off. Close this and reopen it to try again.');
     updateSysPromptCounter();
     return;
   }
@@ -1071,7 +1065,7 @@ function wireSysPromptModal() {
 
   submitBtn.addEventListener('click', async () => {
     const content = textEl.value.trim();
-    if (!content) { err.textContent = 'System prompt can’t be empty.'; err.hidden = false; return; }
+    if (!content) { deskErr(err, 'System prompt can’t be empty.'); return; }
     if (!confirm('This changes how Ask-the-desk behaves for every future question. Save?')) return;
     const pin = sessionStorage.getItem('desk_pin');
     const free = deskBusy(submitBtn, 'Saving…'), gen = sysPromptGen;
@@ -1079,7 +1073,7 @@ function wireSysPromptModal() {
     const out = await deskSetSystemPrompt(pin, content);
     free();
     submitBtn.disabled = textEl.disabled;   /* opened again while the save was out: Save stays off until that read is in */
-    if (!out.ok) { err.textContent = 'Could not save — try again.'; err.hidden = false; return; }
+    if (!out.ok) { deskErr(err, 'Could not save — try again.'); return; }
     if (gen !== sysPromptGen) return;   /* closed, or opened again, while the save was out: that window is left alone */
     if (out.updatedAt) stamp.textContent = 'Saved ' + fmtClock(out.updatedAt);
     closeSysPromptModal();

@@ -121,8 +121,7 @@ function renderLockedPanels(why) {
       renderWatchlist();
     } else {
       free();
-      err.textContent = (res && res.error) || 'PIN not recognized — try again.';
-      err.hidden = false;
+      deskErr(err, (res && res.error) || 'PIN not recognized — try again.', btn);
     }
   });
 

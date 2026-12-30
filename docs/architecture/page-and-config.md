@@ -34,7 +34,8 @@ The rule is the shared one (design.md → "Every press answers at once"); this i
   chart the symbol being fetched are `aria-busy` but not `disabled` (`wbMarkPending`: they still take a double-click, arrows, Delete), and the
   Load button is busy only while its box names that symbol (`wbPaintPending`), so another ticker can be sent at once; a news search is a line
   on top of the list (`searchNews`, `paintNewsSearch`).
-- **Errors:** beside the control, `role="alert"`, `--color-danger`. A refused move or split of a list is said in that list's band (`wlFail`),
+- **Errors:** beside the control, `role="alert"`, `--color-danger`, by `deskErr(line, words, near)`, which also brings the line onto
+  the screen (a long dialog or list scrolls), unless the owner has scrolled away from `near`, the control that was pressed. A refused move or split of a list is said in that list's band (`wlFail`),
   because the panel's header can be off the screen. **Refresh now** has no single reason to give: each panel's
   own lamp turns Stale beside its data, and the button comes back.
 - **Two things out at once:** an answer never closes, frees or fails what a newer press started (`wlEditGen`, `sysPromptGen`, `newsSearchSeq`,

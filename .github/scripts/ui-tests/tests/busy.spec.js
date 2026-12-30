@@ -40,6 +40,7 @@ async function waits(page, { what, sel, names, label, glyph, error, before, afte
   for (const fail of [true, false]) {
     if (before) await before(fail);
     await expect(btn, `${what}: ready to press`).toBeEnabled();
+    await btn.scrollIntoViewIfNeeded();
     const was = await btn.evaluate((b) => ({ text: b.textContent, name: b.getAttribute('aria-label') }));
     await hold(page, names, fail);
     const at = await pressNow(btn);
@@ -54,7 +55,7 @@ async function waits(page, { what, sel, names, label, glyph, error, before, afte
     expect(await asked(page), `${what}: a second press sends nothing`).toBe(1);
     await release(page);
     if (fail) {
-      await expect(page.locator(error), `${what}: the error shows`).toBeVisible();
+      await expect(page.locator(error), `${what}: the error shows, on the screen as it stands`).toBeInViewport({ ratio: 0.9 });
       await expect(page.locator(error), `${what}: and is announced`).toHaveAttribute('role', 'alert');
       await expect(btn, `${what}: given back`).toBeEnabled();
       expect(await btn.evaluate((b) => ({ text: b.textContent, name: b.getAttribute('aria-label') })), `${what}: with its own label`).toEqual(was);
@@ -125,6 +126,7 @@ test('S100: every Watchlists button that waits for the desk says so on the press
     const order = await first(), tile = page.locator('#wlStrip .mkt-group[aria-label="Radar"] .wl-tile').first();
     await hold(page, GET, fail);
     await tile.focus();
+    await tile.evaluate((n) => n.scrollIntoView({ block: 'start' }));   // the top of its list is off the screen
     await page.keyboard.press('Alt+ArrowRight');
     await expect(tile, 'a moved tile is marked while it is saved').toHaveAttribute('aria-busy', 'true');
     await expect(page.locator('#wlNote')).toHaveText('Saving…');
@@ -132,7 +134,7 @@ test('S100: every Watchlists button that waits for the desk says so on the press
     expect(await asked(page), 'moved again meanwhile: nothing more is sent').toBe(1);
     await release(page);
     if (fail) {
-      await expect(page.locator('#wlStrip .mkt-group[aria-label="Radar"] .wl-band-err')).toBeVisible();
+      await expect(page.locator('#wlStrip .mkt-group[aria-label="Radar"] .wl-band-err')).toBeInViewport({ ratio: 0.9 });
       await expect(tile).not.toHaveAttribute('aria-busy', 'true');
       expect(await first()).toBe(order);
     } else await expect.poll(first, { message: 'the move is saved' }).not.toBe(order);
@@ -333,11 +335,11 @@ test('S102: the Ask, lock, passphrase and Refresh buttons say what they are doin
   });
   await door.click();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('bye')).catch(() => null), { message: 'still busy as the page leaves', timeout: 15000 }).toBe('Checking… true');
-  await expect(page.locator('#askBody')).toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#wlStrip .wl-tile').first(), 'the page has started again').toBeVisible({ timeout: 15000 });
   await live(page);
   expect(await page.evaluate(() => { wireDeskLock(); renderDeskLockBtn(); resolveMode = () => 'live'; const b = document.getElementById('deskLockBtn'); b.click(); return [b.textContent, b.disabled, b.getAttribute('aria-busy')]; }),
     'Lock says so on the press').toEqual(['Locking…', true, 'true']);
-  await expect(page.locator('#askBody'), 'and the page comes back').toBeVisible({ timeout: 15000 });
+  await expect(page.locator('#wlStrip .wl-tile').first(), 'and the page comes back').toBeVisible({ timeout: 15000 });
 });
 
 // S103 — A chart symbol that has to be looked up, a news topic, and the heatmap's first opening.
@@ -525,7 +527,7 @@ test('S104: every kind of control sinks in while it is held, on the light panels
   const kinds = await page.evaluate(() => {
     /* one of every kind that can be pressed: by class where it has one, else by the group it sits in */
     const seen = new Set(), out = [];
-    for (const n of document.querySelectorAll('button, summary, a[href], [role="button"], .wl-tile, .gg-tile, .data-table th')) {
+    for (const n of document.querySelectorAll('button, summary, a[href], [role="button"], .wl-tile, .gg-tile, .data-table th[aria-sort]')) {
       if (n.disabled || !n.getClientRects().length || n.closest('[inert]') || getComputedStyle(n).cursor === 'default') continue;
       const g = n.parentElement, key = n.tagName + '.' + ([...n.classList].filter((c) => !/^is-/.test(c)).join('.') || (g.id || g.className));
       if (seen.has(key)) continue;

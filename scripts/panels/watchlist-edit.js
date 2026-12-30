@@ -159,12 +159,7 @@ let wlQuickList = null;   /* {idx, title} — which band's + was pressed */
 
 /* The error line every dialog carries: text in, hidden when empty. Focus goes
    back to the opener on close (Codex review, PR #196) — see openModal. */
-function modalErr(id, msg) {
-  const p = document.getElementById(id);
-  if (!p) return;
-  p.textContent = msg || '';
-  p.hidden = !msg;
-}
+function modalErr(id, msg) { deskErr(document.getElementById(id), msg); }
 function wlQuickErr(msg) { modalErr('wlQuickErr', msg); }
 
 function openWlQuickAdd(idx, title, invoker) {

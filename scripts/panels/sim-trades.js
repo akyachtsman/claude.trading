@@ -734,7 +734,7 @@ function openSimDetail(id, opener) {
   body.appendChild(err);
   openModal(back, { restoreFocusTo: opener });
 }
-function simDetailErr(msg) { const e = document.getElementById('simDetailErr'); if (e) { e.textContent = msg; e.hidden = !msg; } }
+function simDetailErr(msg) { modalErr('simDetailErr', msg); }
 
 /* ── the open-a-trade dialog ── */
 const simForm = { kind: 'stock', side: 'buy', seq: 0, under: '', underPx: NaN };   /* under/underPx: the option's stock and its price, for the line */
@@ -834,7 +834,7 @@ function openSimTrade(sym, opener, note) {
 async function submitSimTrade(ev) {
   ev.preventDefault();
   const err = document.getElementById('simTradeErr'), btn = document.getElementById('simTradeSubmit');
-  const say = (m, f) => { err.textContent = m; err.hidden = false; if (f) document.getElementById(f).focus(); };
+  const say = (m, f) => { deskErr(err, m); if (f) document.getElementById(f).focus(); };
   const sym = simFormSym();
   if (!sym) return say(simForm.kind === 'stock' ? 'Type a ticker.' : 'Fill in the underlying, expiry, strike and call or put.', simForm.kind === 'stock' ? 'simSym' : 'simUnder');
   const p = simParseSym(sym);

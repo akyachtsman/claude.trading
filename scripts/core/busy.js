@@ -32,5 +32,16 @@ function deskBusy(btn, label, held = []) {
       && (!document.activeElement || document.activeElement === document.body)) focused.focus({ preventScroll: true });
   };
 }
+/* The error beside the control: words in the line `p`, hidden when there are none, and brought onto the screen, because the
+   line often sits under the last button of a dialog that scrolls. `near`, for work that can take a while on the page itself:
+   the control that was pressed; when the owner has scrolled away from it meanwhile, the page is left where it is. */
+function deskErr(p, msg, near) {
+  if (!p) return;
+  p.textContent = msg || '';
+  p.hidden = !msg;
+  if (!msg) return;
+  const r = near && near.getBoundingClientRect();
+  if (!r || (r.bottom > 0 && r.top < innerHeight)) p.scrollIntoView({ block: 'nearest' });
+}
 /* Safari on an iPhone draws `:active` (the pressed look) only on a page that listens for touches. */
 document.addEventListener('touchstart', () => {}, { passive: true });

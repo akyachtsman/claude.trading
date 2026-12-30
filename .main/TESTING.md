@@ -153,6 +153,7 @@ Every sandbox's facts, the browser ladder and the wrapper config: the shared `.m
 | S102 | The same for Ask, its two settings windows, the lock and passphrase forms, and Refresh now |
 | S103 | A chart lookup, a news search and the heatmap's first opening say they are loading on the press; a failure says so |
 | S104 | Every kind of control sinks in while it is held, on light and dark panels, and nothing beside it moves |
+| S105 | An answer never closes, frees or fails what a newer press started |
 
 ## AI answer check
 `tools/ai-answers/` asks the app's own committed AI code (desk-ask, desk-news) a fixed set of questions with the real models,
