@@ -10,9 +10,9 @@
 -- desk_users, not a role: it reaches data only through the PIN RPCs, so the RPC rows below cover it.
 -- Check 3 (a named lock) = no table/column privilege for those roles AND the only door a SECURITY
 -- DEFINER function that compares the hash and never returns it.
--- The pg_net rows are the recorded deferral in CLAUDE.md (Secret columns): Supabase grants PUBLIC on
+-- The pg_net rows are the accepted residual in claude.directives' .main/SUPABASE_AUDIT.md: Supabase grants PUBLIC on
 -- them and this project cannot revoke it, so the guard is that `net` is NOT an exposed API schema.
--- Check 4 (tighten-later notes) is a reading of CLAUDE.md, not SQL.
+-- Check 4 (tighten-later notes) is a reading of .main/SECURITY.md, not SQL.
 with secret_cols(sch, tbl, col) as (values
   ('public', 'desk_users', 'salt'),
   ('public', 'desk_users', 'pin_hash'),

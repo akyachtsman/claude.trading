@@ -8,7 +8,7 @@
 - **Data:** public market data from anon-callable Supabase edge functions (session-aware cached);
   private data behind PIN-checked Supabase RPCs. Backend: the dedicated Supabase project
   "trading dashboard" (`kwugzhyfjevzwgplhtsd`). Empty `DESK_DB.url` in `scripts/config.js` ⇒ the
-  whole site runs in demo. State: LIVE.
+  whole site runs in demo. State: LIVE. Uses pg_net: yes (the `pg_cron` jobs call the edge functions through it).
 - **Map of the code:** [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Required Commands
@@ -19,11 +19,10 @@
 | Ask model list parity (by hand for a PR that touches only `supabase/` or `tools/`) | `node tools/ask-model-parity.mjs` |
 
 ## Level-2 list (owner ruling, 2026-11-16)
-This project's own list (`.main/TOKEN_OPTIMIZATION.md` section 3 of the shared rules):
-- PIN, security and Supabase privilege changes
-- Trade sizing
-- Option math
-- Scoring
+Only what the shared list (`.main/TOKEN_OPTIMIZATION.md` section 3) does not name:
+- `sizing`: trade sizing
+- `options`: option math
+- `scoring`: scoring
 
 ## Accepted security residuals
 Full list and the rules around each: [SECURITY.md](SECURITY.md).
@@ -37,8 +36,6 @@ Full list and the rules around each: [SECURITY.md](SECURITY.md).
   `desk-layers` replies ~2 MB.
 - The News topic box can spend a Haiku call per typing, up to `NEWS_TOPIC_AI_DAILY_CAP` a Pacific day.
 - CNBC sees each viewer's IP, user-agent and origin (the live yields are fetched by the browser).
-- pg_net's PUBLIC grant on `net.http_request_queue` (platform default, unreachable today).
-- `supabase_admin`'s own default privileges in `public` (it owns nothing there).
 
 ## Open items
 - The account limits (ruling S, rules v29, 2026-12-25) are words on the Strategies Chart: index up to 30%, three stocks
@@ -79,7 +76,6 @@ Full list and the rules around each: [SECURITY.md](SECURITY.md).
   connector's detector, so a live run goes through a claude.ai chat (SECURITY.md → *Applying a migration*).
 
 ## Communication
-An explanation of how something works leads with a simple table, one row per component,
-plain-language columns (what / where it comes from / when it updates / how it reaches the user), no
-jargon in the cells, then at most two sentences. Measure sizes from the user's screenshots
-when a local render cannot show the real thing.
+- The table that explains how something works has one row per component and these columns: what / where it
+  comes from / when it updates / how it reaches the user.
+- Measure sizes from the user's screenshots when a local render cannot show the real thing.

@@ -25,6 +25,9 @@ This is a code project: the shared index's "Code work" table applies in full.
 - **Palette** (`design.md`, house palette): this project keeps its own colours and fonts — the light
   "Daylight desk ledger" palette, IBM Plex Sans and Mono, and the dark charts scope on `.area-charts`;
   `tokens.css` declares every house token name in this palette (owner, 2026-10-29). → [DESIGN.md](DESIGN.md)
+- **Edge functions** (`CODE_REUSE.md` section 1, one definition): each edge function stays one self-contained
+  file, with no shared `_shared/` module; `tools/unit/server-copies.test.mjs` keeps the copied helpers in step
+  (settled by the owner). Revisit when a bug is traced to copies drifting apart. → [CODING.md](CODING.md)
 - **Scheduled jobs** (`global.md` → *Automations*, no database scheduler): `desk-ibkr-sync` and
   `desk-cron-ask` stay on `pg_cron`, so the cron secret never gets a copy in GitHub (owner, 2026-11-04).
   Revisit when a job fails because of `pg_cron` itself, or the user asks. → [CI.md](CI.md)

@@ -1,6 +1,6 @@
 # CI — claude.trading
 
-Full record: `docs/ci-local-deviations.md`. Upstream: the callers in `.github/workflows/` call
+Upstream: the callers in `.github/workflows/` call
 claude.directives' `shared-*.yml` at `@v1`.
 
 ## Local deviations from the upstream templates

@@ -24,7 +24,7 @@ Plain HTML + CSS + vanilla JS served from GitHub Pages, with no build step. Live
 | `specs/` | Spec-driven-development records; `specs/README.md` indexes them with status |
 | `strategies/` | Trading-strategy notes the charts panel is built to serve |
 | `tools/` | Re-runnable evidence scripts (`node tools/<name>.mjs`) |
-| `docs/` | Full records behind the `.main/` outlines: `security-constraints.md`, `ci-local-deviations.md`, `coding-standards.md`, `testing/` (the scenario table, sandboxed runs) |
+| `docs/` | `architecture/` (above) and `testing/scenarios.md`, the full scenario table |
 | `.github/` | CI workflows, the contrast check and the Playwright UI kit (`scripts/ui-tests`) |
 | `.agent-reports/` | Per-run agent and CI evidence (see its README) |
 | `learnings.jsonl` | Append-only log of durable lessons and owner preferences |

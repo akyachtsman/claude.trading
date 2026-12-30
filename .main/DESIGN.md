@@ -1,9 +1,6 @@
 # Design — claude.trading
 
-- Palette: this project keeps its own (GLOBAL_INDEX.md → *Exceptions*): "Daylight desk ledger" — warm
-  paper, warm ink, brass accent, green/red for P&L only; IBM Plex Sans and Mono, so design.md's palette import
-  (1b) applies: `tokens.css` keeps its values and declares every house token name in this palette, never
-  the house blue. The status pairs are STATUS, never P&L. Green/red are P&L only.
+- Own colours and fonts: [GLOBAL_INDEX.md](GLOBAL_INDEX.md) → *Exceptions*.
 - The move onto the house style is `/design-intake` step 1c, *Move an existing project*, in three PRs:
   1. Make room, no visible change — DONE (2026-10-29).
   2. Move the panels one PR at a time, in the order the user picks from `DESIGN-GAPS.md` — not authorized yet.
@@ -25,7 +22,6 @@
 - `styles/layout.css` — page layout and panel rules.
 - `DESIGN-GAPS.md` — where each panel still breaks the house standard, one line per panel and group.
 - Reference page: `index.html` on demo data (`specs/multi-account-trading-dashboard/design.md`, "Daylight desk ledger").
-- The dark Stochastic charts panel has its own token scope on `.area-charts`.
 - The browser tab icon (`icons/`): a green arrow rising across a red one falling, for long and short, on the one
   black (owner, 2026-12-28; its green and red are not P&L). `icon.svg` is the master; a change to it re-renders `icon-32.png` and
   `apple-touch-icon.png` (full square: iOS rounds it) and raises the `?v=` number on the three links, or browsers keep the old one.
