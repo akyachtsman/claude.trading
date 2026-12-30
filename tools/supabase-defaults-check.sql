@@ -11,8 +11,8 @@
 --   reaches nothing while supabase_admin owns no table, view or foreign table in public. A false row
 --   is a finding to raise with the owner, never one to fix in a migration (postgres cannot revoke
 --   that object's grants either).
--- Check 2 (pg_net): the PUBLIC grant on net.http_request_queue cannot be revoked here and is
---   recorded in CLAUDE.md (Secret columns, kept deferral). Its three rules are checked as far as
+-- Check 2 (pg_net): the PUBLIC grant on net.http_request_queue cannot be revoked here: an
+--   accepted residual of claude.directives' .main/SUPABASE_AUDIT.md. Its three rules are checked as far as
 --   SQL can see: pg_graphql not installed, and no function in public reads net.*. The third rule —
 --   net, extensions, cron and vault are not exposed API schemas — lives in the API settings, not
 --   the database: probe it with the anon key (Accept-Profile: net, ... must answer PGRST106).

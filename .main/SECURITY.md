@@ -1,6 +1,5 @@
 # Security — claude.trading
 
-Outline. The full record (audit results, measurements, history): `docs/security-constraints.md`.
 The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
 
 ## Boundary
@@ -69,19 +68,9 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
   (titles and free text withheld), ≤300 symbols, the block emitted last, wrapped as untrusted data.
   Headlines and ticker chips are third-party text, delimited only.
 
-## Supabase Defaults (data.md)
-- On every security audit run `tools/supabase-defaults-check.sql` (read-only, every row `ok`) beside
-  `tools/secret-columns-audit.sql`.
-- Check 1: fixed by `desk_025` (TRUNCATE, REFERENCES, TRIGGER, MAINTAIN revoked from the browser roles on
-  every `public` table and in `postgres`'s defaults). `supabase_admin`'s own defaults are not reachable;
-  row `1c` confirms it owns nothing in `public`.
-- Check 2 (pg_net): the PUBLIC grant is the kept deferral below; `net`, `extensions`, `cron`, `vault` answer
-  `PGRST106`; `pg_graphql` is not installed; no `public` function reads `net.*`.
-- Check 3 (leaked-password protection): N/A while `auth.users` is empty; its row turns false the day one appears.
-
-## Secret columns (data.md)
-- Re-run `tools/secret-columns-audit.sql` (read-only, every row `ok`) on every security audit and after any
-  migration that adds a secret column; add the column to its inventory.
+## Audits (`.main/SUPABASE_AUDIT.md` of the shared rules)
+- Run `tools/secret-columns-audit.sql` and `tools/supabase-defaults-check.sql` (read-only, every row `ok`). A new
+  secret column joins the first one's inventory.
 - Inventory: `desk_users.salt` / `pin_hash`, Vault's `cron_secret` / `anon_key`, `cron.job.command`,
   `net.http_request_queue.headers`. No account number is stored; no Storage bucket; API keys and the IBKR
   token are function secrets.
@@ -89,30 +78,22 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
   the only door; no browser-role USAGE on Vault or `cron`; the cron jobs read Vault at run time.
 - The CI test PIN (`is_test`) is shut out of the user-only doors (`desk_024`: prompt, schedule, legacy
   roster; `desk_login` is unchanged so CI still unlocks); `blockRosterWrites` refuses `desk_set_system_prompt` / `desk_set_ask_schedule` in every sweep.
-- Kept deferral — pg_net grants PUBLIC on `net.http_request_queue` / `net._http_response` (platform
-  default; `postgres` cannot revoke). NEVER add `net` (or `extensions`, `cron`, `vault`) to the API's
-  exposed schemas, enable `pg_graphql` without re-running the audit, or write a `public` function that
-  reads `net.*`. Revisit when Supabase changes the default or the user asks.
 
-## Applying a migration through the Supabase connector (data.md → *MCP Configuration*)
-- SQL in a comment, in a `GRANT` or in a string that is not `EXECUTE`d does not set off the detector.
-- A migration that does not set it off: apply it through the connector from the thread; do not offer the SQL Editor.
-- This project keeps the scratch-Postgres proof: finish it, with the file's `-- revert:` line, before asking.
+## Applying a migration
+- The steps: `data.md` → *MCP Configuration* and *Reversible-by-Design Backend Changes*.
 - The rolled-back `tools/*-verify.sql` probes whose denials begin with `delete` or `truncate` are run live only
   through a claude.ai chat with the Supabase connector, never from a thread.
 
 ## Working-credential reach
-- Run at session start, before touching any database:
-  `select current_user, session_user, (select rolsuper from pg_roles where rolname = session_user), (select rolbypassrls from pg_roles where rolname = session_user), (select application_name from pg_stat_activity where pid = pg_backend_pid());`
-  — expected `postgres | postgres | false | true | mgmt-api` — plus `mcp__Supabase__list_projects`
-  (expected: four projects).
+- The check and its expected answer: `data.md` → *MCP Configuration*. `list_projects` shows four projects; only
+  "trading dashboard" is this repo's. Never name the other three here: this repository is public.
 - `service_role` holds SELECT, INSERT and TRUNCATE on every `desk_*` table by project default: a new
   table's privileges are revoked and MEASURED, never assumed (`tools/ask-model-tier-verify.sql`).
 
 ## Third-party embeds (retired and removed; the contract if one returns)
 - No vendor JS, zero iframes. The loader (`loadWidgets()`), its markup and `config/widgets.json` were removed
   2026-12-25, so no config edit can bring an embed back; git history has them (last in `scripts/app.js`).
-- A re-added embed must be a direct cross-origin iframe (never `srcdoc`), sandboxed
+- A re-added embed must be a direct cross-origin iframe (never `srcdoc`, which inherits this page's origin and could read the PIN), sandboxed
   (`allow-scripts allow-same-origin allow-popups …`, same-origin meaning the vendor's), with
   `allow="accelerometer; gyroscope; magnetometer"` only, loaded on the first user interaction. Never widen
   the S1 allowlist for a widget origin; the S3 accelerometer exact-string allowlist stays dormant and is
@@ -124,4 +105,7 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
 - The org is on the Pro plan (no inactivity pause). Check in order: the project's status in the Supabase
   dashboard; `function_edge_logs` (5xx or `WORKER_RESOURCE_LIMIT` per function); upstream Yahoo/Nasdaq.
 - Early warnings: S14 failing in `qa-live.yml`; gaps in `cron.job_run_details`.
-- The IBKR Flex token expires about 2027-12-24 (renewed 2026-12-24 for 1 year; Client Portal → update `IBKR_FLEX_TOKEN`, then `IBKR_TOKEN_EXPIRES` in `scripts/config.js`, which drives the Accounts stamp's 14-day warning).
+- The IBKR Flex token expires about 2027-12-24 (renewed 2026-12-24 for 1 year, the longest IBKR allows). Renew in Client Portal → update
+  `IBKR_FLEX_TOKEN`, then `IBKR_TOKEN_EXPIRES` in `scripts/config.js` (set by hand; it drives the Accounts stamp's 14-day
+  warning) and the dates in `.main/`. An expired token: Accounts reads STALE and the `desk-ibkr-sync` log says `Flex SendRequest
+  1012: Token has expired`, while `cron.job_run_details` still says succeeded (it records only the request).
