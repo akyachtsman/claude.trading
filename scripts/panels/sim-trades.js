@@ -52,11 +52,16 @@ const simStockQuoteOf = t => simQuoteIn(simQuotes.get(simParsed(t).under), t.aft
 function simViewBuild() {
   if (DESK.mode !== 'demo') simTrades = simStored.map(r => simTradeNow(r, simQuotes.get(simParsed(r).under)));
 }
+/* A price a third under or a half over the last close may be a split the feed has not listed yet. */
+function simJumped(q) {
+  const last = simCloseOn(q.series, simPriceDay(), true), by = q.price / last;
+  return Number.isFinite(by) && (by < 0.67 || by > 1.5);
+}
 /* Whether a trade's splits were read in the session its price belongs to. Until they are, its shares may be out of date:
    nothing about it is kept or saved on the strength of a price. */
 function simSplitsKnown(t) {
   const q = simQuotes.get(simParsed(t).under);
-  return DESK.mode === 'demo' || !!(q && Array.isArray(q.splits) && q.barsFor === simPriceDay());
+  return DESK.mode === 'demo' || !!(q && Array.isArray(q.splits) && q.barsFor === simPriceDay() && !simJumped(q));
 }
 /* A trade's snapshot holds two things: the Strategies Chart readings of its stock when it was opened (absent for a
    ticker the chart does not score, a fund among them) and, for a bought call, its line and clock (owner ruling P). */
@@ -317,11 +322,12 @@ async function simQuote(sym, force, noBars) {
 }
 async function simRefreshQuotes(force) {
   const priced = t => !(simParsed(t).kind === 'option' && (simExpired(t) || (t.after && t.after !== 1)));
+  const unread = s => { const q = simQuotes.get(s), ps = simParseSym(s); return !q || (!!ps && ps.kind === 'stock' && !Array.isArray(q.splits)); };
   const syms = new Set(simTrades.filter(t => !t.closedAt && priced(t)).map(t => t.sym));
   /* a closed trade still needs its daily bars for the week, month and year that began before it closed */
-  for (const t of simTrades) if (t.closedAt && priced(t) && !t.settled && !simQuotes.has(t.sym)) syms.add(t.sym);
+  for (const t of simTrades) if (t.closedAt && priced(t) && !t.settled && unread(t.sym)) syms.add(t.sym);
   /* an option is watched on its STOCK too: a call's line (ruling P), its splits, and its close on the expiry day */
-  for (const t of simTrades) if (simParsed(t).kind === 'option') { const u = simParsed(t).under; if (!t.closedAt || !simQuotes.has(u)) syms.add(u); }
+  for (const t of simTrades) if (simParsed(t).kind === 'option') { const u = simParsed(t).under; if (!t.closedAt || unread(u)) syms.add(u); }
   /* the real positions (owner 2026-12-25) are priced on the same poll, in live only: the demo's stay as its snapshot */
   const real = DESK.mode === 'demo' ? [] : simRealRows(simAccounts()).map(r => r.sym).filter(s => !syms.has(s));
   await Promise.all([...[...syms].map(s => simQuote(s, force)), ...[...new Set(real)].map(s => simQuote(s, force, true))]);
