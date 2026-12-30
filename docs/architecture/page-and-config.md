@@ -35,5 +35,8 @@ The rule is the shared one (design.md → "Every press answers at once"); this i
   Load button is busy only while its box names that symbol (`wbPaintPending`), so another ticker can be sent at once; a news search is a line
   on top of the list (`searchNews`, `paintNewsSearch`).
 - **Errors:** beside the control, `role="alert"`, `--color-danger`. A refused move or split of a list is said in that list's band (`wlFail`),
-  because the panel's header can be off the screen.
+  because the panel's header can be off the screen. **Refresh now** has no single reason to give: each panel's
+  own lamp turns Stale beside its data, and the button comes back.
+- **Two things out at once:** an answer never closes, frees or fails what a newer press started (`wlEditGen`, `sysPromptGen`, `newsSearchSeq`,
+  `wbLoadGen`; S105).
 - **A success that is followed by a reload or a second read keeps the button busy** (both Unlock buttons, Lock) until the new page or panel is there.

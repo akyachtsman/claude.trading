@@ -918,7 +918,7 @@ function askReplay(ui, write, pinNow) {
     clearBtn.hidden = !(rows && rows.length);
     thread.scrollTop = thread.scrollHeight;
   }).catch(() => {}).finally(() => {
-    input.disabled = false; btn.disabled = false;
+    input.disabled = false; btn.disabled = askBusy;   /* a scheduled question run meanwhile gives the button back itself */
   });
 }
 
@@ -975,7 +975,7 @@ function askSender(ui, write, authed, pinNow) {
         ? { ok: false, stopped: true }
         : { ok: false, error: 'Could not reach the ask service — try again in a moment.' });
     const arrivedAt = new Date().toISOString();   // when the reply landed, read before anything is drawn
-    free(); input.disabled = false;
+    free(); input.disabled = false; btn.disabled = false;   /* free() alone would put back an "off" from the history's load */
     stopBtn.hidden = true;
     askAbort = null;
     askBusy = false;

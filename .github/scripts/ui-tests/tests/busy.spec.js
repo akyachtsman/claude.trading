@@ -23,6 +23,7 @@ async function holdable(page, answers = {}) {
       const a = n.answers[name];
       if (a && (!a.forBody || String(init.body).includes(a.forBody))) return new Response(JSON.stringify(a), { headers: { 'content-type': 'application/json' } });
       if (/\/(rpc|functions\/v1)\//.test(String(url)) && !/desk_(get|set)_watchlists_pin|desk-watchlist/.test(name)) return new Response('{"ok":false}', { headers: { 'content-type': 'application/json' } });
+      if (/^https?:/.test(String(url)) && !String(url).startsWith(location.origin) && !/watchlist/.test(name)) return new Response('{}', { status: 503 });   // the public price feeds
       return under(url, init);
     };
   }, answers);
@@ -199,6 +200,25 @@ test('S101: every simulated-trade button that waits for the desk says so on the 
     },
     after: async () => { await expect(page.locator('#simTradeBackdrop')).toBeHidden(); } });
 
+  // the split check could not be made: the button comes back with the reason, and pressing again sells
+  const sell = page.locator('#simCloseBtn');
+  await row.click();
+  await page.locator('#simExitPx').fill('55');
+  await page.evaluate(() => { simSplitsKnown = () => false; });
+  await hold(page, 'quote-proxy', true);
+  expect((await pressNow(sell)).busy).toBe('true');
+  await expect.poll(() => asked(page)).toBeGreaterThan(0);
+  await expect(sell).toBeDisabled();
+  await release(page);
+  await expect(page.locator('#simDetailErr')).toContainText('Could not check');
+  await expect(sell, 'given back').toBeEnabled();
+  await hold(page, 'desk_sim_close');
+  await sell.click();
+  await expect.poll(() => asked(page), { message: 'pressed again, it sells' }).toBe(1);
+  await release(page);
+  await expect(detail).toBeHidden();
+  await page.evaluate(() => { simSplitsKnown = () => true; });
+
   const open = async (first) => { if (first) { await row.click(); await expect(detail).toBeVisible(); await page.locator('#simExitPx').fill('55'); } };
   const closed = async () => { await expect(detail).toBeHidden(); };
   await waits(page, { what: 'Sell 4 of 10', sel: '#simCloseBtn', names: 'desk_sim_close_part', label: 'Selling…', error: '#simDetailErr',
@@ -247,6 +267,18 @@ test('S102: the Ask, lock, passphrase and Refresh buttons say what they are doin
     },
     after: async () => { await expect(page.locator('#pinChangeOk')).toContainText('Passphrase changed'); await page.keyboard.press('Escape'); } });
 
+  // worked by the keyboard, a refused save hands the focus back to the button it was pressed from
+  await page.evaluate(() => { openSysPromptModal('stub-pin', null); });
+  await expect(page.locator('#sysPromptText')).toHaveValue('Be brief.');
+  await hold(page, 'desk_set_system_prompt', true);
+  await page.locator('#sysPromptSubmit').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#sysPromptSubmit')).toBeDisabled();
+  await release(page);
+  await expect(page.locator('#sysPromptErr')).toBeVisible();
+  await expect(page.locator('#sysPromptSubmit')).toBeFocused();
+  await page.keyboard.press('Escape');
+
   // Refresh now: the masthead is rebuilt while it runs, and the new button says the same
   await hold(page, 'desk-market');
   const refresh = page.locator('#refreshNowBtn');
@@ -275,8 +307,12 @@ test('S102: the Ask, lock, passphrase and Refresh buttons say what they are doin
   await expect(unlock, 'still busy: nothing is on screen yet').toHaveText('Checking…');
   await release(page);
   await expect(page.locator('#accountGrid button', { hasText: 'Retry' }), 'the form gives way to the accounts (here: unavailable)').toBeVisible();
-  await waits(page, { what: 'Retry the accounts', sel: '#accountGrid button', names: 'desk_get_dashboard', label: 'Loading…', error: '#accountGrid .lock-explain',
-    after: async () => { await expect(page.locator('#accountGrid button')).toHaveText('Retry'); } });
+  await waits(page, { what: 'Retry the accounts', sel: '#accountGrid button', names: 'desk_get_dashboard', label: 'Loading…', error: '#accountGrid .lock-explain:not([data-old])',
+    before: async (first) => {
+      await page.locator('#accountGrid .lock-explain').evaluate((n) => { n.dataset.old = '1'; });   // the error looked for is the one this press brings
+      if (!first) await page.evaluate(() => { window.__net.answers.desk_get_dashboard = { ok: true, equity: [], accounts: [{ account_key: 'zz', label: 'Invented account', nav: 1000, day_pnl: 0, total_unrl: 0, cash: 1000, positions: [], as_of: '2026-12-30' }] }; });
+    },
+    after: async () => { await expect(page.locator('#accountGrid')).toContainText('Invented account'); } });
   expect(errs, 'no page errors').toEqual([]);
 
   // the lock screen: busy until the page has reloaded, given back with the reason when it is refused
@@ -289,6 +325,19 @@ test('S102: the Ask, lock, passphrase and Refresh buttons say what they are doin
   await expect(page.locator('#deskLockMsg')).toContainText('not recognized');
   await expect(door).toBeEnabled();
   await expect(door).toHaveText('Unlock');
+
+  // unlocked, and then locked: both end in a reload, and both stay busy until it has happened
+  await page.evaluate(() => {
+    window.__net.answers.desk_login = { ok: true };
+    addEventListener('pagehide', () => { const b = document.getElementById('deskUnlockSubmit'); sessionStorage.setItem('bye', b.textContent + ' ' + b.disabled); });
+  });
+  await door.click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('bye')).catch(() => null), { message: 'still busy as the page leaves', timeout: 15000 }).toBe('Checking… true');
+  await expect(page.locator('#askBody')).toBeVisible({ timeout: 15000 });
+  await live(page);
+  expect(await page.evaluate(() => { wireDeskLock(); renderDeskLockBtn(); resolveMode = () => 'live'; const b = document.getElementById('deskLockBtn'); b.click(); return [b.textContent, b.disabled, b.getAttribute('aria-busy')]; }),
+    'Lock says so on the press').toEqual(['Locking…', true, 'true']);
+  await expect(page.locator('#askBody'), 'and the page comes back').toBeVisible({ timeout: 15000 });
 });
 
 // S103 — A chart symbol that has to be looked up, a news topic, and the heatmap's first opening.
@@ -364,6 +413,106 @@ test('S103: a chart lookup, a news search and the heatmap say they are loading o
   await expect(page.locator('#heatSource')).toHaveText('Loading the heatmap…');
   await release(page);
   await expect(page.locator('#heatSource')).toContainText('unreachable');
+  // a cut that failed says it is loading when it is pressed again, not that it failed
+  const cut = page.locator('#mapFilterNav button', { hasText: 'Russell' });
+  await page.evaluate(() => { mapView.key = 'r2k'; heatBase = { hm: { sectors: [], asOf: '2026-12-30' }, lamp: { cls: 'lamp--stale', text: 'Stale' } }; heatR2k = null; heatR2kErr = true; applyMapView();
+    for (const b of document.querySelectorAll('#mapFilterNav [data-extra]')) b.disabled = false; });
+  await expect(page.locator('#heatSource')).toContainText('unavailable');
+  await hold(page, 'desk-heatmap', true);
+  await cut.click();
+  await expect(page.locator('#heatSource')).toHaveText(/^Loading small caps…/);
+  await release(page);
+  await expect(page.locator('#heatSource')).toContainText('unavailable');
+  expect(errs, 'no page errors').toEqual([]);
+});
+
+// S105 — Two things under way at once: an answer never closes, frees or fails what it was not asked for.
+test('S105: an answer that lands after its window was opened again, or beside another request, leaves the newer one alone', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(90_000);
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  page.on('dialog', (d) => d.accept());
+  await gotoDemo(page, '#wbSidebar .wb-side-btn', 20000);
+  await installFakeRoster(page);
+  await holdable(page, { desk_get_system_prompt: { ok: true, content: 'Be brief.' }, desk_set_system_prompt: { ok: true }, desk_chat_history: [], 'desk-ask': { ok: true, answer: 'Fine.', sources: [] } });
+  await live(page);
+  await page.evaluate(async () => { window.__roster = [{ title: 'Radar', symbols: ['NVDA', 'AMD'] }]; await loadWatchlist(true); renderAsk(); });
+
+  // the watchlist editor and the system prompt: closed and opened again while a save is out
+  for (const fail of [false, true]) {
+    const title = page.locator('#wlEditLists .wl-edit-title').first(), save = page.locator('#wlSaveBtn');
+    await page.locator('#wlEditBtn').click();
+    await expect(title).toBeVisible();
+    await hold(page, 'desk_set_watchlists_pin', fail);
+    await save.click();
+    await expect.poll(() => asked(page)).toBe(1);
+    await page.keyboard.press('Escape');
+    await page.locator('#wlEditBtn').click();
+    await expect(title).toBeVisible();
+    await expect(save, 'the save is still out').toBeDisabled();
+    await title.fill('Typed since');
+    await release(page);
+    await expect(save, 'the save has ended').toBeEnabled();
+    await expect(page.locator('#wlEditBackdrop'), 'the window opened since stays open').toBeVisible();
+    await expect(title, 'with what was typed in it').toHaveValue('Typed since');
+    if (fail) await expect(page.locator('#wlNote[role="alert"]'), 'the reason goes to the panel').toContainText('Could not reach the desk');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#wlEditBackdrop')).toBeHidden();
+  }
+  const text = page.locator('#sysPromptText'), submit = page.locator('#sysPromptSubmit');
+  const openPrompt = () => page.evaluate(() => { openSysPromptModal('stub-pin', null); });
+  await openPrompt();
+  await expect(text).toHaveValue('Be brief.');
+  await hold(page, 'desk_set_system_prompt');
+  await submit.click();
+  await expect.poll(() => asked(page)).toBe(1);
+  await page.keyboard.press('Escape');
+  await openPrompt();
+  await expect(text).toHaveValue('Be brief.');
+  await text.fill('Typed since');
+  await expect(submit).toBeDisabled();
+  await release(page);
+  await expect(submit).toBeEnabled();
+  await expect(page.locator('#sysPromptBackdrop')).toBeVisible();
+  await expect(text).toHaveValue('Typed since');
+  await page.keyboard.press('Escape');
+
+  // a scheduled question run while the history still loads: Ask is busy until its answer, and free after it
+  const ask = page.locator('#askBody form button[type="submit"]');
+  await hold(page, 'desk_chat_history desk-ask');
+  await page.evaluate(() => { renderAsk(); askRun('How is it going?', { scheduled: true }); });
+  await expect.poll(() => asked(page)).toBe(2);
+  await page.evaluate(() => { window.__net.waiting.shift()(); });   // the history lands first
+  await expect(page.locator('#askBody form input[type="text"]')).toBeEnabled();
+  await page.waitForTimeout(50);
+  expect(await ask.evaluate((b) => [b.disabled, b.textContent]), 'the history does not free it').toEqual([true, 'Asking…']);
+  await release(page);
+  await expect(page.locator('#askBody .ask-a').last()).toHaveText('Fine.');
+  await expect(ask, 'the answer does').toBeEnabled();
+  await expect(ask).toHaveText('Ask');
+
+  // a background refresh that was out before the search fails: the search is still on its way
+  await page.evaluate(() => { newsLive = true; });
+  await hold(page, 'desk-news', true);
+  await page.evaluate(() => { refreshNews(); searchNews(); });
+  const line = page.locator('#newsList .news-searching');
+  await expect.poll(() => asked(page)).toBe(2);
+  await page.evaluate(() => { window.__net.waiting.shift()(); });
+  await page.waitForTimeout(100);
+  await expect(line, 'the older request says nothing').toHaveText('Loading all the headlines…');
+  await release(page);
+  await expect(line, 'the search itself does').toContainText('did not go through');
+
+  // the chart redrawn under a lookup puts its own symbol back in the box: Load is free for it
+  await page.locator('#wbSymInput').fill('ZZQA');
+  await hold(page, 'quote-proxy', true);
+  await page.locator('#wbSymForm button[type="submit"]').click();
+  await expect.poll(() => asked(page)).toBe(1);
+  await page.evaluate(() => { document.activeElement.blur(); renderCharts(wbState.data, { cls: 'lamp--eod', text: 'EOD' }); });
+  await expect(page.locator('#wbSymInput')).not.toHaveValue('ZZQA');
+  await expect(page.locator('#wbSymForm button[type="submit"]')).toBeEnabled();
+  await release(page);
   expect(errs, 'no page errors').toEqual([]);
 });
 
@@ -387,6 +536,11 @@ test('S104: every kind of control sinks in while it is held, on the light panels
     return out;
   });
   expect(kinds.length, `the sweep found the page's controls (${kinds.join(' ')})`).toBeGreaterThan(30);
+  /* a press let go elsewhere must not become the browser's own drag, and no poll may redraw what is being held */
+  await page.evaluate(() => {
+    document.addEventListener('dragstart', (e) => e.preventDefault(), true);
+    for (let id = setTimeout(() => {}, 0); id > 0; id--) { clearTimeout(id); clearInterval(id); }
+  });
   const bad = [], skipped = [];
   for (let i = 0; i < kinds.length; i++) {
     const n = page.locator(`[data-kind="${i}"]`);

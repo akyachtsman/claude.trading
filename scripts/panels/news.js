@@ -5,7 +5,7 @@
 /* A search the owner asked for (a topic typed or cleared, "Search as typed") can take seconds, so the list says so from the
    press until rows for it land or it fails: this line on top, the earlier rows dimmed under it. '' = no search is out.
    A poll in the background sets nothing here. */
-let newsSearching = '';
+let newsSearching = '', newsSearchSeq = 0;
 function paintNewsSearch(failed) {
   const list = document.getElementById('newsList');
   for (const n of list.querySelectorAll('.news-searching')) n.remove();
@@ -18,6 +18,7 @@ function paintNewsSearch(failed) {
 function searchNews() {
   const q = newsQueryInForce();
   newsSearching = q ? 'Searching for “' + q + '”…' : 'Loading all the headlines…';
+  newsSearchSeq++;
   paintNewsSearch();
   document.getElementById('newsList').scrollTop = 0;
   /* force:true so the change is answered NOW. Without it a topic typed while
@@ -301,7 +302,7 @@ let newsHeldAsked = '';   /* the tickers the last request carried */
 /* The accounts landed (or changed) after the news was asked for: ask again with their tickers, only if they differ. */
 function newsHeldChanged() { if (DESK.mode !== 'demo' && newsHeldTickers().join() !== newsHeldAsked) refreshNews(); }
 async function refreshNews(force) {
-  const topic = readNewsTopic();
+  const topic = readNewsTopic(), search = newsSearchSeq;
   try {
     /* the reading of the typed topic first (once per typing, see above), then the search for the phrase it gave */
     const reading = ensureNewsInterp(cleanNewsTopic(topic));
@@ -349,8 +350,8 @@ async function refreshNews(force) {
     renderAfterFetch(() => renderNews(DESK.data.news, liveLampFor(news.generatedAt, news.asOf)));
     return;
   } catch { /* keep last good */ }
-  /* the search the owner is waiting for, not one for a topic retyped since */
-  const failed = !!newsSearching && cleanNewsTopic(readNewsTopic()) === cleanNewsTopic(topic);
+  /* the search the owner is waiting for: not a poll that was out before it, nor one for a topic retyped since */
+  const failed = !!newsSearching && search === newsSearchSeq && cleanNewsTopic(readNewsTopic()) === cleanNewsTopic(topic);
   if (failed) newsSearching = '';
   if (newsLive) {
     renderAfterFetch(relampNews);   /* the rows stay; the lamp must not keep saying LIVE over them */
