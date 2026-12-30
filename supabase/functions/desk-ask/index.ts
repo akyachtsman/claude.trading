@@ -769,20 +769,24 @@ async function handle(req: Request): Promise<Response> {
       return `${day} (${ago === 0 ? 'the newest session' + (stillOpen ? ', which can still change until the close' : '') : ago === 1 ? '1 session before the newest' : ago + ' sessions before the newest'})`;
     };
     const cross = (name: string, k: Line, d: Line) => {
-      const side = (i: number) => { const a = round(k[i]), b = round(d[i]); return a == null || b == null ? 0 : Math.sign(a - b); };
-      let last = 0, at = -1, first = -1;   // first: where the pair's readings begin, which a new listing reaches late
+      // 1 fast line above, -1 below, 0 level, null when either line has no reading (a new listing reaches one late)
+      const side = (i: number) => { const a = round(k[i]), b = round(d[i]); return a == null || b == null ? null : Math.sign(a - b); };
+      let last = 0, at = -1, first = -1, level = false;
       for (let i = from; i < n; i++) {
         const now = side(i);
-        if (!now) continue;   // level with each other, or no reading: the side before it stands
+        if (now === null) continue;
         if (first < 0) first = i;
-        else if (now !== last) at = i;
+        if (now === 0) { level = true; continue; }   // touching is not crossing: the side before it stands
+        if (last && now !== last) at = i;
         last = now;
       }
       if (first < 0) return `${name}: no reading, so nothing can be said about a cross.`;
       if (first === n - 1) return `${name}: the newest session is the first with a reading, so nothing can be said about a cross.`;
-      return at < 0
-        ? `${name}: no cross in ${over(first)}, as far back as it can be told; the fast line has been ${last > 0 ? 'above' : 'below'} the slow line throughout.`
-        : `${name}: the last cross was ${last > 0 ? 'UP (fast line above slow line)' : 'DOWN (fast line below slow line)'} on ${when(at)}.`;
+      if (!last) return `${name}: no cross in ${over(first)}, as far back as it can be told; the two lines have been level throughout.`;
+      return (at < 0
+        ? `${name}: no cross in ${over(first)}, as far back as it can be told; the fast line has been ${last > 0 ? 'above' : 'below'} the slow line${level ? ' or level with it' : ''} throughout.`
+        : `${name}: the last cross was ${last > 0 ? 'UP (fast line above slow line)' : 'DOWN (fast line below slow line)'} on ${when(at)}.`)
+        + (side(n - 1) === 0 ? ' In the newest session the two are level.' : '');
     };
     const rsi = lines.rsi.map(round);
     const zone = (level: number, out: (v: number) => boolean, beyond: string, back: string) => {

@@ -679,6 +679,13 @@ const TESTS = [
     const listed = (n) => read(path([0.5, n - 21], [1, 20]));
     assert(/^Long stochastic: the newest session is the first with a reading, so nothing can be said/.test((await listed(120)).history[1]), 'one reading: ' + (await listed(120)).history[1]);
     assert(/^Long stochastic: no cross in the last 5 sessions, as far back as it can be told; the fast line has been above/.test((await listed(124)).history[1]), 'five readings: ' + (await listed(124)).history[1]);
+    // lines that are level have a reading and no side (Codex, PR #477): a steady climb keeps both stochastics level
+    const steady = (await read(path([1, 199]))).history;
+    assert(/^Short stochastic: no cross in the last 60 sessions, .* the two lines have been level throughout/.test(steady[0]) && /^Long stochastic: no cross .* level throughout/.test(steady[1]), 'level, not "no reading": ' + steady.slice(0, 2).join(' '));
+    const faster = (await read(path([1, 150], [2, 7]))).history[0];
+    assert(/no cross in the last 60 sessions.*the fast line has been above the slow line or level with it throughout\.$/.test(faster), 'level, then above: ' + faster);
+    const held = (await read(path([1, 100], [2, 40]))).history[0];
+    assert(/above the slow line or level with it throughout\. In the newest session the two are level\.$/.test(held), 'level again at the end: ' + held);
     // a cross in a session that is still trading is not final; after the close it is
     const turn = path([1, 38], [2, 7], [-9, 1]);
     assert(/DOWN .* on Tue, Dec 29, 2026 \(the newest session, which can still change until the close\)/.test((await read(turn)).history[0]), 'mid-session');
@@ -883,9 +890,12 @@ const MUTANTS = [
   ['the intraday bar is dropped, so a daily series one day behind stays behind', 'if (grafted) s = grafted;', ''],
   // ── chart history and the answer's rules (2026-12-30) ──
   ['the last cross is told the wrong way round', "`${name}: the last cross was ${last > 0 ?", "`${name}: the last cross was ${last < 0 ?"],
-  ['the FIRST cross is told as the last', 'else if (now !== last) at = i;', 'else if (now !== last && at < 0) at = i;'],
+  ['the FIRST cross is told as the last', 'if (last && now !== last) at = i;', 'if (last && now !== last && at < 0) at = i;'],
   ['a line with no reading is said not to have crossed', 'if (first < 0) return `${name}: no reading, so nothing can be said about a cross.`;', ''],
-  ['sessions with no reading are counted as "no cross"', 'no cross in ${over(first)}', 'no cross in ${span}'],
+  ['sessions with no reading are counted as "no cross"', 'no cross in ${over(first)}, as far back as it can be told; the fast', 'no cross in ${span}, as far back as it can be told; the fast'],
+  ['level lines read as no reading', 'if (first < 0) first = i;\n        if (now === 0)', 'if (now && first < 0) first = i;\n        if (now === 0)'],
+  ['a touch counts as a cross', 'if (now === 0) { level = true; continue; }', 'if (now === 0) level = true;'],
+  ['lines that were level are said to have been apart throughout', "${level ? ' or level with it' : ''}", ''],
   ['one reading is told as a run of them', 'if (first === n - 1) return', 'if (false) return'],
   ['any RSI under 70 counts as "back below 70"', "if (last < 0) return `RSI(14) has not closed", "if (last < -1) return `RSI(14) has not closed"],
   ['an old fall from 70 still counts', '(ago < RSI_SIGNAL_SESSIONS ?', '(ago < 999 ?'],
