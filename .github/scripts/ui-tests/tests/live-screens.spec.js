@@ -242,11 +242,12 @@ test('S109: the broker import shows on the accounts, the charts column and the l
   desk.accounts = [account('2026-11-18', [{ sym: 'ZZPOS', qty: 400, mkt: 40000, dayPct: 1, unrl: 100 }, { sym: 'ZZTWO', qty: 10, mkt: 900, dayPct: 0, unrl: -5 }, { sym: 'ZZADD', qty: 7, mkt: 700, dayPct: 0, unrl: 0 }])];
   await acct.locator('th', { hasText: 'Symbol' }).focus();
   await page.addStyleTag({ content: '.acct-positions table { min-width: 3000px; }' });   // as on a narrow phone
-  const box = acct.locator('.acct-positions');
-  expect(await box.evaluate((n) => { n.scrollLeft = 30; return [n.scrollLeft, n.scrollWidth > n.clientWidth]; })).toEqual([30, true]);
+  // found and read in ONE step of the page: a locator finds it in one trip and reads it in the next, and a redraw between the two leaves it reading the table that was thrown away
+  const swiped = (to) => page.evaluate((x) => { const n = document.querySelector('#accountGrid .acct-positions'); if (x) n.scrollLeft = x; return [n.scrollLeft, n.scrollWidth > n.clientWidth]; }, to);
+  expect(await swiped(30)).toEqual([30, true]);
   await minute(page);
   await expect(acct.locator('tbody tr')).toHaveCount(3);
-  expect(await box.evaluate((n) => n.scrollLeft), 'the table stays swiped to where it was').toBe(30);
+  expect(await swiped(), 'the table stays swiped to where it was').toEqual([30, true]);
   await expect(acct.locator('tbody tr').first(), 'still sorted the way it was').toContainText('ZZTWO');
   await expect(acct.locator('.acct-positions'), 'still open').toBeVisible();
   await expect(acct.locator('th', { hasText: 'Symbol' }), 'the focus stays').toBeFocused();
