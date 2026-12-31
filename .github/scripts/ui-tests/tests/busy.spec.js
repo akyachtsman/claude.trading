@@ -34,7 +34,7 @@ async function holdable(page, answers = {}) {
         await new Promise((r) => n.waiting.push(r));
         if (n.fail) throw new TypeError('Failed to fetch');
       }
-      const a = n.answers[name];
+      const a = n.answers[name] || (name === 'desk_get_watchlists_pin' && !window.__rosterWrites && { ok: true, version: 'v0', lists: [] });   // the desk accepts this page's PIN: a refusal locks it
       if (a && (!a.forBody || String(init.body).includes(a.forBody))) return new Response(JSON.stringify(a), { headers: { 'content-type': 'application/json' } });
       if (/\/(rpc|functions\/v1)\//.test(String(url)) && !/desk_(get|set)_watchlists_pin|desk-watchlist/.test(name)) return new Response('{"ok":false}', { headers: { 'content-type': 'application/json' } });
       if (/^https?:/.test(String(url)) && !String(url).startsWith(location.origin) && !/watchlist/.test(name)) return new Response('{}', { status: 503 });   // the public price feeds
@@ -857,6 +857,7 @@ test('S106: with no answer until the time limit every button comes back and says
   // Refresh now: given back when the last of its calls has had its time, and the line goes when the answers come
   const refresh = page.locator('#refreshNowBtn'), owed = page.locator('#refreshNowErr');
   await page.evaluate(() => { hmOpen = false; renderHeatToggle(); window.__net.answers['desk-market'] = { ok: true, tiles: [], generatedAt: new Date().toISOString(), asOf: '2026-12-30' }; });
+  await page.evaluate(() => refreshEcon(true));   // the demo's economy goes now, not under the press: Safari does not hold the page when a panel above shrinks
   await stall('desk-market');
   await refresh.click();
   await expect(refresh).toHaveText('Refreshing…');

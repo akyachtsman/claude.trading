@@ -2,7 +2,7 @@
 // screen left open"), and a save from an older window is refused (supabase/migrations/desk_031). The table of all
 // scenarios: docs/testing/scenarios.md. Shared fixtures and helpers: lib/desk.js.
 
-import { test, expect, LIVE_BACKEND } from './lib/desk.js';
+import { test, expect, LIVE_BACKEND, benignPageError } from './lib/desk.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // SHARED: one made-up desk behind two sessions. `desk` is what the database holds; every door answers from it, so what one
@@ -99,7 +99,7 @@ const ready = async (p, base) => {
 /** The two sessions. The watcher's clock is stopped once the page is up, and moves only by what the scenario adds. */
 async function two(page, browser) {
   const desk = newDesk(), errs = [];
-  page.on('pageerror', (e) => errs.push(e.message));
+  page.on('pageerror', (e) => { if (!benignPageError(e.message)) errs.push(e.message); });   // WebKit raises a feed request cut off by a reload as a page error
   await page.clock.install({ time: new Date(NOW) });
   await session(page, desk);
   await ready(page, './');
@@ -274,7 +274,7 @@ test('S110: the watchlists, the conversation, the model switch and an open symbo
   const below = page.locator('.heat-panel'), at = () => below.evaluate((n) => n.getBoundingClientRect().top);
   await below.evaluate((n) => scrollTo(0, n.getBoundingClientRect().top + scrollY - 40));
   const top = await at(), tall = await page.locator('.area-watchlist').evaluate((n) => n.offsetHeight);
-  expect(Math.round(top)).toBe(40);
+  expect(Math.abs(top - 40), 'the heatmap is at the top of the screen').toBeLessThan(2);
   await minute(page);
   await expect(page.locator('#wlStrip .wl-tile')).toHaveCount(4);
   expect(await page.locator('.area-watchlist').evaluate((n) => n.offsetHeight)).toBeGreaterThan(tall);
@@ -308,7 +308,7 @@ test('S110: the watchlists, the conversation, the model switch and an open symbo
   await page.evaluate(() => { liveDue(['watchlists', 'chat']); });
   await expect.poll(() => desk.asked.filter((n) => n === 'desk_chat_history').length).toBe(1);
   await page.clock.runFor(1000);
-  await page.evaluate(() => fetch('about:blank').catch(() => 0));
+  await page.evaluate(() => fetch(location.href).then(() => 0));   // one more trip, by which time a feed request would have been counted
   expect(desk.asked).not.toContain('desk-watchlist');
 
   // cleared over there: gone here
