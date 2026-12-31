@@ -266,6 +266,7 @@ async function wbLoadSymbol(sym, noStore) {
   const gen = ++wbLoadGen;
   const note = document.getElementById('wbInfo');
   const say = msg => { if (note) note.textContent = msg; };
+  const fail = msg => deskErr(note, msg, document.getElementById('wbSymForm'));   /* the line is under the Load box: it can be just off the screen */
   /* THIS LOADER PINS NOTHING (owner ruling 2026-08-26: "I didn't want a field to
      push into the list"). The SYMBOL column is 100 permanent slots the owner
      edits in place, so charting a symbol — a slot commit, a roster click —
@@ -285,14 +286,15 @@ async function wbLoadSymbol(sym, noStore) {
   let out;
   try {
     out = await deskQuote(sym, 'daily');
-  } catch {
+  } catch (e) {
     /* The same guard, on the exception path. A rejected await jumps straight
        here, skipping the check below, so a superseded load that fails to reach
        the network would still have painted its connectivity error over a newer
        request's status (Codex P2, round 3). */
     if (gen !== wbLoadGen) return WB_SUPERSEDED;
     wbSetPending('');
-    say('Quote service unreachable — try again');
+    fail(deskWhy(e, 'Quote service unreachable', 'No answer came for ' + sym) + ' — try again');
+    deskLate(e, null, '', v => { if (gen === wbLoadGen) wbLand(sym, v, noStore, fail); });   /* nothing else asked for since: it is charted after all */
     return false;
   }
   /* Superseded while this was in flight — return WITHOUT charting, pinning or
@@ -302,8 +304,11 @@ async function wbLoadSymbol(sym, noStore) {
      about, it is a request they replaced. */
   if (gen !== wbLoadGen) return WB_SUPERSEDED;
   wbSetPending('');
+  return wbLand(sym, out, noStore, fail);
+}
+function wbLand(sym, out, noStore, fail) {
   if (!out.ok || !out.series || out.series.c.length < 30) {
-    say(out.error || 'No data found for ' + sym);
+    fail(out.error || 'No data found for ' + sym);
     return false;
   }
   wbState.data.symbols[sym] = out.series;

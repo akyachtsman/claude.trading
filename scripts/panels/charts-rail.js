@@ -487,7 +487,7 @@ function wbRosterEditTitle() {
   const lists = (wlState.payload && wlState.payload.lists) || [];
   return t !== WB_ROSTER_CHARTS && lists.some(l => l.title === t) ? t : null;
 }
-async function wbRosterWrite(change, noopMsg) {
+async function wbRosterWrite(change, noopMsg, key, done) {   /* `key`, `done(symbols)`: see wlMutate */
   const title = wbRosterEditTitle();
   if (!title) return false;
   if (wlWriting()) { wbRosterNote(WL_SAVING); return false; }
@@ -503,9 +503,9 @@ async function wbRosterWrite(change, noopMsg) {
       const l = wlPick(ls, idx, title);
       if (!l) { found = false; return false; }
       return change(l);
-    });
+    }, 'rail ' + title + ' ' + key, ls => ls.some(l => l.title === title && done(l.symbols)));
   } finally { wbRosterSaving--; }
-  if (res.ok) { wbRepaintRail(); return true; }
+  if (res.ok) { if (res.done) wbRosterNote(WL_DONE); else wbRepaintRail(); return true; }
   const msg = res.err || (!found ? 'That list moved or was renamed — reload and try again.' : noopMsg);
   if (msg) wbRosterNote(msg); else wbRepaintRail();
   return false;
@@ -516,7 +516,7 @@ function wbRosterAdd(sym) {
     if (l.symbols[0] === sym && l.symbols.indexOf(sym, 1) < 0) return false;
     l.symbols = [sym].concat(l.symbols.filter(s => s !== sym));
     return true;
-  }, '');
+  }, '', 'add ' + sym, syms => syms[0] === sym);
 }
 function wbRosterRemove(sym) {
   if (wbSlotDrag.on || wbSlotPress) return;   /* never mid-gesture, the SYMBOL column's rule */
@@ -528,7 +528,7 @@ function wbRosterRemove(sym) {
     if (i < 0) return false;
     l.symbols.splice(i, 1);
     return true;
-  }, sym + ' was already gone from ' + title + '.');
+  }, sym + ' was already gone from ' + title + '.', 'remove ' + sym, syms => !syms.includes(sym));
 }
 /* The box under the picker: ONE node for the page's life, like the SYMBOL column's (the rail is rebuilt on every chart repaint and poll). Enter charts the
    ticker and pushes it in at the top of the list; Escape empties it; text that is not a ticker is refused out loud and left in the box. */

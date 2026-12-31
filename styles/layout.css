@@ -48,6 +48,7 @@
   .tagline { margin: 2px 0 0; font: 400 var(--font-xs)/1.4 var(--font-sans); color: var(--color-text-secondary); text-transform: uppercase; letter-spacing: .12em; }
   .masthead-state { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
   .masthead-label { font: 600 var(--font-2xs)/1.4 var(--font-sans); color: var(--color-text-secondary); text-transform: uppercase; letter-spacing: .06em; }
+  .masthead-state .lock-error { margin: 0; }   /* Refresh now: no answer came */
 
   /* Labelled band + half-size tile — the shared chrome behind the Watchlists
      panel. It began as the market strip's own look (owner rulings 2026-07-16

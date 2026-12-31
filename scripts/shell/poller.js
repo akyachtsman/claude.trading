@@ -280,10 +280,16 @@ function startFeedPolling() {
    rebuilds it in the pending state; the finally below rebuilds it once BOTH
    requests are done, which is what restores the enabled label.
    Re-arms the regular poll afterward. */
-let refreshNowPending = false;
+let refreshNowPending = false, refreshNowLate = [];
+/* the line beside the button: something a refresh asked for has gone past its limit (masthead.js draws it; it goes when the answers come) */
+const refreshNowOwed = () => !refreshNowPending && refreshNowLate.some(c => deskOwed.has(c));
 async function refreshNowClicked() {
   if (refreshNowPending || DESK.mode === 'demo' || !DESK_DB.url) return;
   refreshNowPending = true;
+  const from = Date.now();
+  refreshNowLate = [];
+  const line = document.getElementById('refreshNowErr');
+  if (line) line.remove();
   deskBusy(document.getElementById('refreshNowBtn'), 'Refreshing…');
   clearTimeout(feedPollTimer); clearTimeout(marketPollTimer);
   try {
@@ -292,7 +298,33 @@ async function refreshNowClicked() {
     for (const p of [econBars.p, econBarsWk.p]) if (p) await p.catch(() => {});
   } finally {
     refreshNowPending = false;
+    refreshNowLate = [...deskOwed].filter(c => c.at >= from && !/^rpc:|^desk-ask/.test(c.key));   /* not a question or a save that ran out meanwhile */
     renderMasthead();
     scheduleFeedPoll(); scheduleMarketPoll();
   }
 }
+
+/* An answer that comes after its limit still reaches the screen: the panel that asked reads again, and the server has it
+   ready by then (scripts/data.js, deskWithin). The acts with something of their own to put right do it themselves. */
+Object.assign(DESK_LATE, {
+  '*': () => { const line = document.getElementById('refreshNowErr'); if (line && !refreshNowOwed()) line.remove(); },
+  'desk-market': () => refreshMarket().then(renderMasthead),
+  'desk-news': () => refreshNews(),
+  'desk-heatmap': () => loadHeatmap(),
+  'desk-heatmap:r2k': () => refreshR2kMap(),
+  'desk-heatmap:etf': () => refreshEtfMap(),
+  'desk-maps': () => refreshExtraMaps(),
+  'desk-charts': () => loadCharts(),
+  'desk-watchlist': () => loadWatchlist(),
+  'desk-econ': () => refreshEcon(),
+  'desk-layers': () => lyLivePoll(),
+  'desk-options': () => lyOptPoll(),
+  'quote-proxy': (out, { symbol }) => { if (wlDetail.sym === symbol) return loadWlDetail(); return MKT_INDEX.some(ix => ix.proxy === symbol) ? fetchMktSeries() : null; },
+  'rpc:desk_set_watchlists_pin': () => loadWatchlist(true),
+  'rpc:desk_sim_list': () => simRepaint(),
+  'rpc:desk_get_dashboard': () => (DESK.authed && !(DESK.data.accounts || []).length ? loadPrivate(deskTabPin(), true) : null),
+  'rpc:desk_get_ask_model': () => { const pin = askTierSessionPin(); return askTierPaint && pin ? askTierRead(pin) : null; },
+  'rpc:desk_set_ask_model': () => DESK_LATE['rpc:desk_get_ask_model'](),
+  /* the conversation could not be drawn: draw it, unless something has been typed or asked since */
+  'rpc:desk_chat_history': () => { if (DESK.authed && !askInUse() && !document.querySelector('#askBody .ask-q')) renderAsk(); },
+});
