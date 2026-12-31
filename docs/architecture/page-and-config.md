@@ -59,4 +59,26 @@ The rule is the shared one (design.md → "Every press answers at once"); this i
     split counts as the same act only until the panel has shown it. Editor: `wlEditSend`, which knows a conflict with his own first save. Trades: `simRepeat` (Close,
     Remove). Ask: `askLost`, read from the saved conversation; with none there yet it may still be running (`ASK_RUN`), so that press only looks and the next one asks again. Passphrase: `pinChangeSent`. A new write needs the same.
   - **Refresh now** then has a line of its own beside it (`refreshNowOwed`), which goes when the answers come.
+  - **A press id:** Open trade and a part sale send an id of their own (`simPressId`): the same act pressed again after a lost answer carries the same id, and
+    the database answers "done" without doing it again (`desk_031`). The schedule and the system prompt send what they read; a refusal that shows this window's own lost save is taken as done.
   - **No limit:** Lock, and an accepted Unlock, end in a reload of the page: there is no request of ours to time.
+
+## A screen left open (2026-12-31)
+
+The rule is the shared one (design.md → "A screen left open"); this is how the page does it, in ONE place: `scripts/core/live.js`.
+
+- **Joining:** a panel or window that shows stored data calls `liveJoin({ data, area, read, now, show, open, held })` once, at the end of its
+  file; the head of `live.js` says what each is. Joined: `trades` (`sim-trades.js`: the list and the open trade window), `accounts` (`shell/boot.js`: Accounts, the
+  charts' POSITIONS column, the real side of Trades, the News panel's held names), `watchlists` (`watchlists.js`: the strip and the ROSTER column), `prices`
+  (`symbol-detail.js`, only while its window is open), `chat` and `model` (`ask.js`). The price feeds keep `shell/poller.js`.
+- **When:** every minute, and at once when the tab, the page or the connection comes back. `liveDue(['trades'])` reads one kind at once.
+  A failed read is tried again after 5, 15, 30, then 60 seconds, and says nothing.
+- **Access first:** each round asks `liveFirst` (`shell/boot.js`) before any screen: `desk_get_watchlists_pin`, the one PIN door that takes any desk PIN.
+  Refused, the desk locks and nothing else is asked, so a changed PIN costs one counted miss a tab. No answer = no round.
+- **What holds an update back:** a press held or waiting in that area, something typed there and not sent, a drag, any dialog that is not a plain
+  view (`openModal(back, { view: true })`), a trade window with an unanswered sale. It is drawn as soon as that is over.
+- **What drops an answer:** `now()` differs after the read (the person's own request got there first), a press or a key in the area meanwhile. It is read again.
+- **Nothing jumps:** `liveKeepFocus` puts the focus back on the control of the same name; `liveStill` holds the page where the browser does not (Safari).
+  A repaint keeps open tables, sort orders and scroll (`accountsAsLeft`, `askHistoryShow`).
+- **An older window never undoes a newer save:** the schedule, the system prompt and a part sale send what the window read; the database compares under a lock and
+  refuses with `changed` (`desk_031`). The watchlists do it with their version (`desk_014`).

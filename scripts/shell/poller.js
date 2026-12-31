@@ -321,10 +321,10 @@ Object.assign(DESK_LATE, {
   'desk-options': () => lyOptPoll(),
   'quote-proxy': (out, { symbol }) => { if (wlDetail.sym === symbol) return loadWlDetail(); return MKT_INDEX.some(ix => ix.proxy === symbol) ? fetchMktSeries() : null; },
   'rpc:desk_set_watchlists_pin': () => loadWatchlist(true),
-  'rpc:desk_sim_list': () => simRepaint(),
+  'rpc:desk_sim_list': () => liveDue(['trades']),
   'rpc:desk_get_dashboard': () => (DESK.authed && !(DESK.data.accounts || []).length ? loadPrivate(deskTabPin(), true) : null),
-  'rpc:desk_get_ask_model': () => { const pin = askTierSessionPin(); return askTierPaint && pin ? askTierRead(pin) : null; },
-  'rpc:desk_set_ask_model': () => DESK_LATE['rpc:desk_get_ask_model'](),
+  'rpc:desk_get_ask_model': () => liveDue(['model']),
+  'rpc:desk_set_ask_model': () => liveDue(['model']),
   /* the conversation could not be drawn: draw it, unless something has been typed or asked since */
   'rpc:desk_chat_history': () => { if (DESK.authed && !askInUse() && !document.querySelector('#askBody .ask-q')) renderAsk(); },
 });

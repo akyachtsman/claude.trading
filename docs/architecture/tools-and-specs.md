@@ -9,7 +9,7 @@ Moved verbatim from `CLAUDE.md` on 2026-12-13 (the one-layout move, claude.direc
   this file disagree, this file is authoritative.
 - `tools/` — re-runnable measurement scripts (`heatmap-quote-check.mjs`,
   `sr-level-backtest.mjs`, `sr-swing-variants.mjs`) and the edge-function gate checks
-  (**`pin-lockout-check.py`** + **`pin-lockout-verify.sql`**: `desk_026`'s lockout on a scratch replay of the migrations — 80 probe steps, a 30-way burst, 19 mutants — run by CI's `news-checks` job; **`pin-change-check.py`** + **`pin-change-verify.sql`**: `desk_027`'s passphrase change on the same replay — 37 probe steps, 17 mutants — run beside it; `fixtures/desk_026_revert.sql` holds the eleven previous PIN function bodies;
+  (**`pin-lockout-check.py`** + **`pin-lockout-verify.sql`**: `desk_026`'s lockout on a scratch replay of the migrations — 80 probe steps, a 30-way burst, 19 mutants — run by CI's `news-checks` job; **`pin-change-check.py`** + **`pin-change-verify.sql`**: `desk_027`'s passphrase change on the same replay — 37 probe steps, 17 mutants — run beside it; **`older-saves-check.py`**: `desk_031` and `desk_032` on the same replay, with two sessions that really overlap — 16 mutants — in the same job; `fixtures/desk_026_revert.sql` holds the eleven previous PIN function bodies;
   `ask-gate-check.mjs [--mutants]`: desk-ask's three doors and the open cap, against the
   committed source with the pinned esbuild — `npm ci --prefix tools` once; it also holds the model-tier checks),
   **`ask-model-parity.mjs`** (the model list is ONE list in the `desk_021` CHECK, `desk-ask`'s `TIER_IDS` and `scripts/data.js`'s `ASK_MODELS`; `--selftest`),

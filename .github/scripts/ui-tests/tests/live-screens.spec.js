@@ -1,0 +1,404 @@
+// Scenarios for screens left open: each updates itself after a save made elsewhere (scripts/core/live.js; design.md, "A
+// screen left open"), and a save from an older window is refused (supabase/migrations/desk_031). The table of all
+// scenarios: docs/testing/scenarios.md. Shared fixtures and helpers: lib/desk.js.
+
+import { test, expect, LIVE_BACKEND } from './lib/desk.js';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SHARED: one made-up desk behind two sessions. `desk` is what the database holds; every door answers from it, so what one
+// session saves is what the other reads. `desk.fail` names the doors that give no answer, `desk.slow` holds one open until
+// `desk.go()`. Nothing reaches a server. WATCHER = the test's own page, with a clock the scenario moves; ACTOR = a second
+// browser, as another device is.
+// ─────────────────────────────────────────────────────────────────────────────
+const NOW = '2026-11-18T15:30:00Z';   // a Wednesday, 10:30 in New York
+const trade = (id, sym, more = {}) => ({ id, opened_at: '2026-11-16T15:00:00+00:00', sym, side: 'buy', qty: 20, mult: 1, entry: 50, note: '', snap: null, closed_at: null, exit: null, exit_snap: null, part_of: null, ...more });
+const account = (day, positions) => ({ account_key: 'a', label: 'Made-up', nav: 100000, day_pnl: 0, total_unrl: 0, cash: 1000, as_of: day, created_at: day + 'T22:40:00Z', positions });
+function newDesk() {
+  return {
+    pin: 'stub-pin', fail: [], slow: '', waiting: [], asked: [], press: {},
+    go() { this.slow = ''; for (const f of this.waiting.splice(0)) f(); },
+    trades: [trade(1, 'ZZQA')], next: 50,
+    accounts: [account('2026-11-17', [{ sym: 'ZZPOS', qty: 100, mkt: 5000, dayPct: 1, unrl: 100 }, { sym: 'ZZTWO', qty: 10, mkt: 900, dayPct: 0, unrl: -5 }])],
+    lists: [{ title: 'Radar', symbols: ['ZZWA', 'ZZWB'] }], v: 1,
+    chat: [{ question: 'What moved?', answer: 'Little.', created_at: '2026-11-17T15:00:00Z', model: null, sources: [] }], model: 'claude-haiku-5-5',
+    prompt: 'Be brief.', rows: [{ id: 5, prompt: 'Morning summary', cadence: 'daily', everyHours: 4, atHour: 8, atMin: 0, marketOnly: false, enabled: true, lastRunAt: null, lastStatus: null }],
+    price: 60,
+  };
+}
+const setOf = (rows) => JSON.stringify(rows.map(({ id, prompt, cadence, everyHours, atHour, atMin, marketOnly, enabled }) => ({ id, prompt, cadence, everyHours, atHour, atMin, marketOnly, enabled })));
+const DOORS = {
+  desk_login: () => ({ ok: true }),
+  desk_get_watchlists_pin: (d) => ({ ok: true, version: 'v' + d.v, lists: d.lists }),
+  desk_get_dashboard: (d) => ({ ok: true, accounts: d.accounts, equity: [] }),
+  desk_sim_list: (d) => ({ ok: true, trades: d.trades }),
+  desk_sim_open_once(d, b) {
+    if (!d.press[b.p_press]) { const id = d.next++; d.press[b.p_press] = id; d.trades = [...d.trades, trade(id, b.p_sym, { qty: b.p_qty, entry: b.p_entry, side: b.p_side })]; return { ok: true, id }; }
+    return { ok: true, id: d.press[b.p_press], repeat: true };
+  },
+  desk_sim_part_once(d, b) {
+    if (d.press[b.p_press]) return { ok: true, id: d.press[b.p_press], repeat: true };
+    const t = d.trades.find((x) => x.id === b.p_id);
+    if (!t || t.closed_at || t.qty !== b.p_seen_qty) return { ok: false, error: 'changed', qty: t && !t.closed_at ? t.qty : 0 };
+    const id = d.next++;
+    d.press[b.p_press] = id;
+    d.trades = [...d.trades.map((x) => (x === t ? { ...t, qty: t.qty - b.p_qty } : x)), { ...t, id, qty: b.p_qty, closed_at: NOW, exit: b.p_exit, part_of: t.id }];
+    return { ok: true, id };
+  },
+  desk_sim_close(d, b) { d.trades = d.trades.map((x) => (x.id === b.p_id ? { ...x, closed_at: NOW, exit: b.p_exit } : x)); return { ok: true }; },
+  desk_sim_remove(d, b) { d.trades = d.trades.filter((x) => x.id !== b.p_id); return { ok: true }; },
+  desk_chat_history: (d) => d.chat,
+  desk_get_ask_model: (d) => ({ ok: true, model: d.model }),
+  desk_set_ask_model(d, b) { d.model = b.new_model; return { ok: true, model: d.model }; },
+  desk_get_system_prompt: (d) => ({ ok: true, content: d.prompt, updatedAt: NOW }),
+  desk_save_system_prompt(d, b) { if (b.seen_content !== d.prompt) return { ok: false, error: 'changed', content: d.prompt }; d.prompt = b.new_content; return { ok: true, updatedAt: NOW }; },
+  desk_get_ask_schedule: (d) => ({ ok: true, rows: d.rows }),
+  desk_save_ask_schedule(d, b) {
+    if (JSON.stringify(b.seen_rows) !== setOf(d.rows)) return { ok: false, error: 'changed', rows: JSON.parse(setOf(d.rows)) };
+    d.rows = b.new_rows.map((r) => ({ lastRunAt: null, lastStatus: null, ...r, id: r.id || d.next++ }));
+    return { ok: true, rows: JSON.parse(setOf(d.rows)) };
+  },
+  'desk-watchlist': (d, b) => ({ ok: true, range: b.range, generatedAt: NOW, missing: [], lists: d.lists.map((l) => ({ ...l, rows: l.symbols.map((sym) => ({ sym, last: 100, pct: 1, spark: [1, 2] })) })) }),
+  'quote-proxy'(d, b) {
+    if (b.kind === 'info') return { ok: true, asOf: NOW, info: { price: d.price, change: 1, changePct: 1 } };
+    const t = Array.from({ length: 30 }, (_, i) => new Date(Date.parse('2026-10-19T00:00:00Z') + i * 864e5).toISOString().slice(0, 10));
+    const c = t.map(() => d.price);
+    return { ok: true, asOf: NOW, splits: [], series: { t, o: c, h: c, l: c, c, v: c, x: t.map(() => 0) } };
+  },
+};
+async function session(p, desk) {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+  await p.route(`${LIVE_BACKEND}/**`, async (r) => {
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+    const name = r.request().url().split('?')[0].split('/').pop(), body = JSON.parse(r.request().postData() || '{}');
+    desk.asked.push(name);
+    if (desk.fail.includes(name)) return r.abort();
+    let out = DOORS[name] ? (!name.startsWith('desk_') || body.pin === desk.pin ? DOORS[name](desk, body) : { ok: false }) : null;
+    if (desk.slow === name) { desk.slow = ''; await new Promise((go) => desk.waiting.push(go)); }
+    if (desk.lose === name) { desk.lose = ''; return; }   // done, and its answer never comes
+    return r.fulfill({ status: out ? 200 : 503, contentType: 'application/json', headers: cors, body: JSON.stringify(out || {}) }).catch(() => {});
+  });
+  await p.route(/cnbc\.com/, (r) => r.abort());
+  await p.addInitScript(() => {
+    try {
+      localStorage.setItem('sim_kind_v1', 'sim');
+      if (sessionStorage.getItem('unlocked_once')) return;   // the page's own lock, and its reload, stand
+      for (const [k, v] of [['unlocked_once', '1'], ['desk_pin', 'stub-pin'], ['desk_pin_at', String(Date.now())]]) sessionStorage.setItem(k, v);
+    } catch {}
+  });
+}
+const ready = async (p, base) => {
+  await p.goto(base);
+  await p.waitForFunction(() => typeof DESK !== 'undefined' && DESK.authed && DESK.privateAsOf && simLoaded && wlState.payload && askTier.phase === 'stored', null, { timeout: 25000 });
+};
+/** The two sessions. The watcher's clock stands still but for what the scenario adds. */
+async function two(page, browser) {
+  const desk = newDesk(), errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  await page.clock.install({ time: new Date(NOW) });
+  await session(page, desk);
+  await ready(page, './');
+  const context = await browser.newContext({ viewport: page.viewportSize() }), actor = await context.newPage();
+  await actor.clock.setFixedTime(new Date(NOW));
+  await session(actor, desk);
+  actor.on('dialog', (d) => d.accept());
+  await ready(actor, page.url());
+  return { desk, errs, actor, context };
+}
+/** Nobody touches the watcher: a minute goes by. */
+const minute = (page) => page.clock.runFor(61_000);
+const rows = (page) => page.locator('#simList .sim-row');
+const sell = async (p, qty) => { await p.locator('#simExitQty').fill(String(qty)); await p.locator('#simExitPx').fill('60'); await p.locator('#simCloseBtn').click(); };
+
+// S108 — Trades and the window of one trade follow what another device does, and one sale is recorded once.
+test('S108: a trade opened, part sold or closed on another device shows without a press, and the same sale is never taken twice', async ({ page, browser, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(90_000);
+  const { desk, errs, actor, context } = await two(page, browser);
+  await expect(rows(page)).toHaveCount(1);
+
+  // opened over there
+  await actor.locator('#simAddBtn').click();
+  await actor.locator('#simSym').fill('ZZNEW');
+  await actor.locator('#simQty').fill('30');
+  await actor.locator('#simEntry').fill('40');
+  await actor.locator('#simTradeSubmit').click();
+  await expect(rows(actor)).toHaveCount(2);
+  await rows(page).first().focus();
+  await minute(page);
+  await expect(rows(page), 'the watcher shows it').toHaveCount(2);
+  await expect(page.locator('#simList')).toContainText('ZZNEW');
+  await expect(page.locator('#simList .sim-row[data-id="1"]'), 'and the focus is where it was').toBeFocused();
+
+  // the window of one trade: part sold over there, then closed
+  await page.locator('.sim-row[data-id="1"]').click();
+  await expect(page.locator('#simDetailTitle')).toContainText('BUY 20 shares');
+  const box = await page.locator('#simDetailPanel').boundingBox();
+  await actor.locator('.sim-row[data-id="1"]').click();
+  await sell(actor, 5);
+  await expect(actor.locator('#simDetailBackdrop')).toBeHidden();
+  await minute(page);
+  await expect(page.locator('#simDetailTitle'), 'the open window holds what is held').toContainText('BUY 15 shares');
+  await expect(page.locator('#simDetailBody')).toContainText('Sold in parts');
+  await expect(page.locator('#simExitQty')).toHaveValue('15');
+  expect((await page.locator('#simDetailPanel').boundingBox()).width, 'at the same width').toBe(box.width);
+
+  // a window that still shows fifteen: something typed holds it back, and the sale from it is refused and not taken
+  await page.locator('#simExitQty').fill('5');
+  await actor.locator('.sim-row[data-id="1"]').click();
+  await sell(actor, 5);
+  await expect(actor.locator('#simDetailBackdrop')).toBeHidden();
+  await minute(page);
+  await expect(page.locator('#simDetailTitle'), 'nothing moves under what is being typed').toContainText('BUY 15 shares');
+  await page.locator('#simExitPx').fill('60');
+  await page.locator('#simCloseBtn').click();
+  await expect(page.locator('#simDetailErr')).toContainText('Nothing was sold: this trade has changed');
+  await expect(page.locator('#simDetailTitle'), 'and the window shows what is held now').toContainText('BUY 10 shares');
+  expect(desk.trades.filter((t) => t.part_of === 1).length, 'two sales, not three').toBe(2);
+
+  // the person's own second press, after an answer that was lost: done, and done once
+  await page.evaluate(() => { DESK_WAIT['rpc:desk_sim_part_once'] = 500; });
+  desk.lose = 'desk_sim_part_once';
+  await sell(page, 4);
+  await page.clock.runFor(600);
+  await expect(page.locator('#simDetailErr')).toContainText('pressing again does no harm');
+  await minute(page);
+  await expect(page.locator('#simDetailTitle'), 'the window keeps what was sent').toContainText('BUY 10 shares');
+  await page.locator('#simCloseBtn').click();
+  await expect(page.locator('#simDetailBackdrop'), 'the second press is answered as done').toBeHidden();
+  expect(desk.trades.filter((t) => t.part_of === 1).map((t) => t.qty)).toEqual([5, 5, 4]);
+
+  // closed and removed over there, with the window open here
+  await page.locator('.sim-row[data-id="1"]').click();
+  desk.trades = desk.trades.map((t) => (t.id === 1 ? { ...t, closed_at: NOW, exit: 61 } : t));
+  await minute(page);
+  await expect(page.locator('#simDetailErr')).toHaveText('This trade has been closed since the window was opened.');
+  await expect(page.locator('#simCloseBtn')).toHaveCount(0);
+  desk.trades = desk.trades.filter((t) => t.id !== 1);
+  await minute(page);
+  await expect(page.locator('#simDetailErr')).toContainText('has been removed');
+  await page.keyboard.press('Escape');
+  await expect(rows(page)).toHaveCount(1);
+  expect(errs).toEqual([]);
+  await context.close();
+});
+
+// S109 — The broker's import runs with nobody at the page: the accounts, the charts' positions and the limits follow it.
+test('S109: the broker import shows on the accounts, the charts column and the limits without a press, and leaves the panel as it was left', async ({ page, browser, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const { desk, errs, context } = await two(page, browser);
+  const acct = page.locator('#accountGrid .account');
+  await acct.locator('.acct-pos-toggle').click();
+  await acct.locator('th', { hasText: 'Symbol' }).click();
+  await acct.locator('th', { hasText: 'Symbol' }).click();
+  await expect(acct.locator('tbody tr').first()).toContainText('ZZTWO');
+  await acct.locator('th', { hasText: 'Symbol' }).focus();
+  await page.evaluate(() => { document.querySelector('[data-kind="real"]').click(); });
+  desk.accounts = [account('2026-11-18', [{ sym: 'ZZPOS', qty: 400, mkt: 40000, dayPct: 1, unrl: 100 }, { sym: 'ZZTWO', qty: 10, mkt: 900, dayPct: 0, unrl: -5 }, { sym: 'ZZADD', qty: 7, mkt: 700, dayPct: 0, unrl: 0 }])];
+  await acct.locator('th', { hasText: 'Symbol' }).focus();
+  // the person reads the panel under it, which must not move when the accounts above grow. In a browser that does not
+  // hold the page itself, as Safari does not: `liveStill` has to
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+  await page.evaluate(() => { const was = CSS.supports.bind(CSS); CSS.supports = (...a) => (a[0] === 'overflow-anchor' ? false : was(...a)); });
+  const below = page.locator('#accountGrid').locator('xpath=ancestor::section[1]/following::section[contains(@class,"panel")][1]');
+  await below.evaluate((n) => scrollTo(0, n.getBoundingClientRect().top + scrollY - 40));
+  const top = await below.evaluate((n) => n.getBoundingClientRect().top);
+  await minute(page);
+  await expect(acct.locator('tbody tr')).toHaveCount(3);
+  expect(Math.abs(await below.evaluate((n) => n.getBoundingClientRect().top) - top), 'what is being read does not jump').toBeLessThan(2);
+  await expect(acct.locator('tbody tr').first(), 'still sorted the way it was').toContainText('ZZTWO');
+  await expect(acct.locator('.acct-positions'), 'still open').toBeVisible();
+  await expect(acct.locator('th', { hasText: 'Symbol' }), 'the focus stays').toBeFocused();
+  await expect(page.locator('#simList'), 'the real side of Trades lists it').toContainText('ZZADD');
+  await expect(page.locator('#simList .sim-row, #simList [data-alert]').filter({ hasText: 'ZZPOS' }).first(), 'and its size is read against the limits').toContainText('OVER');
+  if (await page.locator('.wb-pos-btn').count()) await expect(page.locator('.wb-pos-btn', { hasText: 'ZZADD' })).toHaveCount(1);
+  expect(errs).toEqual([]);
+  await context.close();
+});
+
+// S110 — The rest: the lists, the conversation and its model, and an open symbol window.
+test('S110: the watchlists, the conversation, the model switch and an open symbol window follow another device without a press', async ({ page, browser, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(60_000);
+  const { desk, errs, actor, context } = await two(page, browser);
+  desk.lists = [{ title: 'Radar', symbols: ['ZZWA', 'ZZWB', 'ZZWC'] }, { title: 'Second', symbols: ['ZZWD'] }]; desk.v++;
+  desk.chat = [...desk.chat, { question: 'Summarise the day', answer: 'Quiet.', created_at: NOW, model: null, sources: [], origin: 'scheduled' }];
+  await actor.locator('.ask-tier-opt[data-model="claude-opus-5-5"]').click();
+  await expect.poll(() => desk.model).toBe('claude-opus-5-5');
+  await page.locator('#wlStrip .wl-tile[data-sym="ZZWB"]').focus();
+  await minute(page);
+  await expect(page.locator('#wlStrip .wl-tile')).toHaveCount(4);
+  await expect(page.locator('#wlStrip .wl-tile[data-sym="ZZWB"]'), 'the focus stays on its tile').toBeFocused();
+  await expect(page.locator('#askBody .ask-a')).toHaveText(['Little.', 'Quiet.']);
+  await expect(page.locator('.ask-tier-opt[data-model="claude-opus-5-5"]')).toHaveAttribute('aria-pressed', 'true');
+
+  // a round with nothing new asks the feed for nothing
+  desk.asked.length = 0;
+  await page.evaluate(() => { liveDue(['watchlists', 'chat']); });
+  await expect.poll(() => desk.asked.filter((n) => n === 'desk_chat_history').length).toBe(1);
+  expect(desk.asked).not.toContain('desk-watchlist');
+
+  // cleared over there: gone here
+  desk.chat = [];
+  await minute(page);
+  await expect(page.locator('#askBody .ask-q')).toHaveCount(0);
+
+  // the symbol window
+  await page.locator('#wlStrip .wl-tile[data-sym="ZZWA"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#wlDetailQuote')).toContainText('60');
+  desk.price = 77;
+  await minute(page);
+  await expect(page.locator('#wlDetailQuote')).toContainText('77');
+  await expect(page.locator('#wlDetailCloseBtn')).toBeFocused();
+  expect(errs).toEqual([]);
+  await context.close();
+});
+
+// S111 — A window opened before somebody else's save must not undo it; the person's own lost save is no somebody else.
+test('S111: the scheduled questions and the assistant\'s instructions refuse a save from an older window, and know their own lost one', async ({ page, browser, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(90_000);
+  const { desk, errs, actor, context } = await two(page, browser);
+  page.on('dialog', (d) => d.accept());
+  const Q = '#askSchedList .ask-sched-q', open = (p) => p.locator('.ask-sched-btn').click(), save = (p) => p.locator('#askSchedSave').click();
+
+  await open(page); await expect(page.locator(Q)).toHaveCount(1);
+  await open(actor); await actor.locator(Q).fill('Changed over there'); await save(actor);
+  await expect(actor.locator('#askSchedNote')).toHaveText('Saved');
+  await page.locator(Q).fill('Older window'); await save(page);
+  await expect(page.locator('#askSchedErr')).toContainText('Not saved: the schedule was changed on another device');
+  await expect(page.locator(Q), 'what was typed is still there to copy').toHaveValue('Older window');
+  expect(desk.rows.map((r) => r.prompt), 'and the newer save stands').toEqual(['Changed over there']);
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
+
+  // its own save, answer lost: pressed again, with one more change, it is saved once more and no question is doubled
+  await page.evaluate(() => { DESK_WAIT['rpc:desk_save_ask_schedule'] = DESK_WAIT['rpc:desk_save_system_prompt'] = 500; });
+  await open(page); await expect(page.locator(Q)).toHaveValue('Changed over there');
+  await page.locator('#askSchedAdd').click();
+  await page.locator(Q).nth(1).fill('Noon check');
+  desk.lose = 'desk_save_ask_schedule';
+  await save(page); await expect.poll(() => desk.rows.length).toBe(2);
+  await page.clock.runFor(600);
+  await expect(page.locator('#askSchedErr')).toContainText('No answer came');
+  await save(page);
+  await expect(page.locator('#askSchedNote'), 'pressed again: it is done').toHaveText('Saved');
+  await page.locator('#askSchedAdd').click();
+  await page.locator(Q).nth(2).fill('Evening check');
+  desk.lose = 'desk_save_ask_schedule';
+  await save(page); await expect.poll(() => desk.rows.length).toBe(3);
+  await page.clock.runFor(600);
+  await expect(page.locator('#askSchedErr')).toContainText('No answer came');
+  await page.locator(Q).nth(2).fill('Evening check, edited');
+  await save(page);
+  await expect(page.locator('#askSchedNote')).toHaveText('Saved');
+  expect(desk.rows.map((r) => r.prompt)).toEqual(['Changed over there', 'Noon check', 'Evening check, edited']);
+  await page.keyboard.press('Escape');
+  await actor.keyboard.press('Escape');
+
+  // the assistant's instructions
+  const gear = (p) => p.getByRole('button', { name: 'Edit the Ask-the-desk system prompt' }).click(), text = '#sysPromptText';
+  await gear(page); await expect(page.locator(text)).toHaveValue('Be brief.');
+  await gear(actor); await expect(actor.locator(text)).toHaveValue('Be brief.');
+  await actor.locator(text).fill('Be exact.'); await actor.locator('#sysPromptSubmit').click();
+  await expect(actor.locator('#sysPromptBackdrop')).toBeHidden();
+  await page.locator(text).fill('Be older.'); await page.locator('#sysPromptSubmit').click();
+  await expect(page.locator('#sysPromptErr')).toContainText('Not saved: these instructions were changed on another device');
+  expect(desk.prompt).toBe('Be exact.');
+  await page.locator('#sysPromptCloseBtn').click();
+  await gear(page); await expect(page.locator(text)).toHaveValue('Be exact.');
+  await page.locator(text).fill('Be kind.');
+  desk.lose = 'desk_save_system_prompt';
+  await page.locator('#sysPromptSubmit').click();
+  await expect.poll(() => desk.prompt).toBe('Be kind.');
+  await page.clock.runFor(600);
+  await expect(page.locator('#sysPromptErr')).toContainText('No answer came');
+  await page.locator('#sysPromptSubmit').click();
+  await expect(page.locator('#sysPromptBackdrop'), 'pressed again: it is done').toBeHidden();
+  expect(errs).toEqual([]);
+  await context.close();
+});
+
+// S112 — The shared way itself, on Trades: what holds an update back, what drops one, and what a lost read does.
+test('S112: an update waits for the hands on the screen, gives way to the person\'s own request, survives failures and leaves when access ends', async ({ page, browser, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(90_000);
+  const { desk, errs, context } = await two(page, browser);
+  const add = (id) => { desk.trades = [...desk.trades, trade(id, 'ZZN' + id)]; };
+
+  // a failed read changes nothing and is tried again on its own
+  add(101); desk.fail = ['desk_sim_list'];
+  await minute(page);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(page.locator('#simLamp'), 'nor does it call the panel stale').not.toHaveText('Stale');
+  desk.fail = [];
+  await page.clock.runFor(16_000);
+  await expect(rows(page), 'before the next minute').toHaveCount(2);
+
+  // a slow read, overtaken by the watcher's own request: the newer answer stands
+  desk.slow = 'desk_sim_list';
+  await page.evaluate(() => liveDue(['trades']));
+  await expect.poll(() => desk.waiting.length).toBe(1);
+  await page.evaluate(() => simSave({ sym: 'ZZOWN', side: 'buy', qty: 1, mult: 1, entry: 5, note: '', snap: null }).then(renderSim));
+  await expect(rows(page)).toHaveCount(3);
+  desk.go();
+  await page.clock.runFor(1000);
+  await expect(page.locator('#simList')).toContainText('ZZOWN');
+  await expect(rows(page)).toHaveCount(3);
+
+  // a form open over the page, then a press held: it waits, and comes at once after
+  await page.locator('#simAddBtn').click();
+  add(102);
+  await minute(page);
+  await expect(rows(page)).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await page.clock.runFor(300);
+  await expect(rows(page), 'at once when the form is shut').toHaveCount(4);
+  await page.evaluate(() => { document.getElementById('simAddBtn').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); });
+  add(103);
+  await minute(page);
+  await expect(rows(page)).toHaveCount(4);
+  await page.evaluate(() => { document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); });
+  await page.clock.runFor(300);
+  await expect(rows(page)).toHaveCount(5);
+
+  // typing a question holds the conversation, not the trades
+  await page.locator('#askBody form input').fill('half a quest');
+  desk.chat = [...desk.chat, { question: 'Later', answer: 'Yes.', created_at: NOW, sources: [] }]; add(104);
+  await minute(page);
+  await expect(rows(page)).toHaveCount(6);
+  await expect(page.locator('#askBody .ask-a')).toHaveCount(1);
+  await expect(page.locator('#askBody form input')).toHaveValue('half a quest');
+  await page.locator('#askBody form input').fill('');
+  await page.clock.runFor(300);
+  await expect(page.locator('#askBody .ask-a')).toHaveCount(2);
+
+  // the connection off and back on
+  await page.context().setOffline(true);
+  add(105);
+  await minute(page);
+  await page.context().setOffline(false);
+  await page.clock.runFor(300);
+  await expect(rows(page)).toHaveCount(7);
+
+  // a second tab of the same browser saves; the first one follows
+  const tab = await page.context().newPage();
+  await tab.clock.setFixedTime(new Date(NOW));
+  await session(tab, desk);
+  await ready(tab, page.url());
+  await tab.evaluate(() => simSave({ sym: 'ZZTAB', side: 'buy', qty: 1, mult: 1, entry: 5, note: '', snap: null }));
+  await minute(page);
+  await expect(page.locator('#simList')).toContainText('ZZTAB');
+  await tab.close();
+
+  // the PIN is changed elsewhere: this tab locks at once, whatever is open, having asked one door with the old one
+  await page.locator('#simAddBtn').click();
+  desk.pin = 'another'; desk.asked.length = 0;
+  await minute(page);
+  await expect(page.locator('#deskLockScreen')).toBeVisible();
+  await expect(page.locator('#deskLockMsg')).toContainText('no longer right');
+  await expect(page.locator('#simList .sim-row')).toHaveCount(0);
+  expect(desk.asked.filter((n) => /^desk_(get|sim|chat)/.test(n)).length, 'one miss at most').toBe(1);
+  expect(errs).toEqual([]);
+  await context.close();
+});

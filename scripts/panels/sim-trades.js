@@ -175,9 +175,19 @@ async function simLoad() {
   })();
   return simLoading;
 }
+/* A press that writes carries an id of its own (desk_031): sent again for the same act, because its answer was lost, the server
+   knows it and says it is done. Something typed differently, or an answer, makes the next press a new one. */
+const simPress = { id: '', what: '' };
+function simPressId(what) {
+  const key = JSON.stringify(what);
+  if (simPress.what !== key) Object.assign(simPress, { id: crypto.randomUUID(), what: key });
+  return simPress.id;
+}
+const simAnswered = out => { if (!out.lost) simPress.what = ''; return out; };
 async function simSave(trade) {
   if (DESK.mode === 'demo') { simTrades.push({ ...trade, id: 'd' + (++simDemoId) }); return { ok: true }; }
-  const out = await deskSimOpen(simPin(), trade);
+  const { sym, side, qty, entry, note } = trade;
+  const out = simAnswered(await deskSimOpen(simPin(), simPressId(['open', sym, side, qty, entry, note]), trade));
   if (out.ok) await simLoad();
   return out;
 }
@@ -207,8 +217,9 @@ async function simCloseTrade(id, exit, exitSnap) {
   return simWrote('close ' + id, out);
 }
 /* Sell `qty` of an open trade and keep the rest open (desk_030, owner 2026-12-25): the part is a closed row of its own,
-   `partOf` its trade. The demo does the same in the page. */
-async function simClosePart(id, qty, exit, exitSnap) {
+   `partOf` its trade. `seen` = what the window showed the trade to hold, as the table keeps it: when it holds something else
+   by now the sale is refused (`changed`). The demo does the same in the page. */
+async function simClosePart(id, qty, exit, exitSnap, seen) {
   if (DESK.mode === 'demo') {
     const t = simTrades.find(x => x.id === id);
     if (!t || t.closedAt || !(qty > 0 && qty < t.qty)) return { ok: false };
@@ -216,8 +227,8 @@ async function simClosePart(id, qty, exit, exitSnap) {
     t.qty -= qty;
     return { ok: true };
   }
-  const out = await deskSimClosePart(simPin(), id, qty / simFacOf(id), exit * simFacOf(id), simExitUnits(exitSnap, simFacOf(id)));
-  if (out.ok) await simLoad();
+  const out = simAnswered(await deskSimClosePart(simPin(), simPressId(['part', id, qty, exit]), id, seen, qty / simFacOf(id), exit * simFacOf(id), simExitUnits(exitSnap, simFacOf(id))));
+  if (out.ok || out.changed) await simLoad();
   return out;
 }
 /* The New York day of the first part sold out of a trade (null when none was): from then on the rest of a trade at
@@ -524,19 +535,25 @@ function renderSim() {
     .sort((a, b) => (simTab === 'open' ? (a.openedAt < b.openedAt ? 1 : -1) : (a.closedAt < b.closedAt ? 1 : -1)));
   simSwitchPaint(tabs, real, simLoaded || DESK.mode === 'demo' ? all.length : null);
   if (alerts) simAlertsPaint(alerts, real);
-  const keep = list.scrollTop;
-  list.textContent = '';
-  const rows = simKind === 'real' ? [] : all;
-  /* the real positions: open ones only (IBKR's import carries no closed trade) */
-  const pos = simKind === 'real' && simTab === 'open' ? real.checked : [];
-  if (pos.length) for (const c of pos) list.appendChild(simPosRow(c));
-  else if (simKind === 'real') list.appendChild(el('p', 'sim-empty', simRealEmpty(real)));
-  if (simKind !== 'real') {
-    if (!simLoaded && DESK.mode !== 'demo') list.appendChild(el('p', 'sim-empty', simErr || 'Loading the trades…'));
-    else if (!rows.length) list.appendChild(el('p', 'sim-empty', simTab === 'open' ? 'No open trades. Press + Trade, or "Simulate trade" in a stock\'s write-up on the Strategies Chart.' : 'No closed trades yet.'));
-    for (const t of rows) list.appendChild(simRow(t, nums.get(t.id)));
-  }
-  list.scrollTop = keep;
+  /* scrolled down, the row at the top of the list stays where it is, whatever comes in above it */
+  const keep = list.scrollTop, top = keep > 0 ? [...list.children].find(r => r.offsetTop + r.offsetHeight > list.offsetTop + keep) : null;
+  const topAt = top && top.dataset.id ? { id: top.dataset.id, by: top.offsetTop } : null;
+  liveKeepFocus(list, n => n.dataset.id, () => {
+    list.textContent = '';
+    const rows = simKind === 'real' ? [] : all;
+    /* the real positions: open ones only (IBKR's import carries no closed trade) */
+    const pos = simKind === 'real' && simTab === 'open' ? real.checked : [];
+    if (pos.length) for (const c of pos) list.appendChild(simPosRow(c));
+    else if (simKind === 'real') list.appendChild(el('p', 'sim-empty', simRealEmpty(real)));
+    if (simKind !== 'real') {
+      if (!simLoaded && DESK.mode !== 'demo') list.appendChild(el('p', 'sim-empty', simErr || 'Loading the trades…'));
+      else if (!rows.length) list.appendChild(el('p', 'sim-empty', simTab === 'open' ? 'No open trades. Press + Trade, or "Simulate trade" in a stock\'s write-up on the Strategies Chart.' : 'No closed trades yet.'));
+      for (const t of rows) list.appendChild(simRow(t, nums.get(t.id)));
+    }
+  });
+  const now = topAt && [...list.children].find(r => r.dataset.id === topAt.id);
+  list.scrollTop = keep + (now ? now.offsetTop - topAt.by : 0);
+  simDetailFresh();
 }
 /* Why an expired option is still open, and what will close it. */
 const simExpiredWords = p => 'Expired ' + simDayShort(p.exp) + ': closed at its value once ' + p.under + '\'s close of that day is read';
@@ -578,15 +595,45 @@ function simRow(t, n) {
   return b;
 }
 
-/* ── the detail window: numbers per period, the readings then and now, close or remove ── */
+/* ── the detail window: numbers per period, the readings then and now, close or remove ──
+   Open, it is drawn again with the list (simDetailFresh), so it shows what the trade holds and has made now. */
+let simWin = null;   /* the open window: { id, opener, html: what was drawn, closed, lost: a sale no answer came to } */
 function openSimDetail(id, opener) {
-  const t = simTrades.find(x => String(x.id) === String(id));
-  const back = document.getElementById('simDetailBackdrop'), body = document.getElementById('simDetailBody');
-  if (!t || !back || !body) return;
+  const t = simTrades.find(x => String(x.id) === String(id)), back = document.getElementById('simDetailBackdrop');
+  if (!t || !back) return;
+  simWin = { id: t.id, opener, html: '', closed: !!t.closedAt, lost: false };
+  document.getElementById('simDetailBody').textContent = '';
+  simDetailFill(t);
+  openModal(back, { view: true, restoreFocusTo: opener });
+}
+/* A sale typed in, waiting, unanswered or asked about (sell unread, remove for good) keeps the window as it stands. */
+const simWinHeld = () => simWin && !document.getElementById('simDetailBackdrop').hidden
+  && (simWin.lost || !!document.querySelector('#simDetailBody [data-armed="1"], #simDetailBody [data-unsplit="1"]'));
+function simDetailFresh() {
+  const back = document.getElementById('simDetailBackdrop');
+  if (!simWin || !back || back.hidden) return;
+  if (simWinHeld() || liveHands('#simDetailBackdrop')) { liveDue(['trades']); return; }   /* drawn once the hands are off it */
+  /* closing gives the focus back to the row it was opened from, which the list has drawn again */
+  const m = modalStack.find(x => x.back === back);
+  if (m && m.opener && !m.opener.isConnected) m.opener = document.querySelector('#simList [data-id="' + CSS.escape(simWin.id) + '"]') || document.getElementById('simAddBtn');
+  const t = simTrades.find(x => String(x.id) === String(simWin.id)), panel = document.getElementById('simDetailPanel'), body = document.getElementById('simDetailBody');
+  if (!t) {
+    if (!simLoaded) return;
+    for (const n of body.querySelectorAll('input, button')) n.disabled = true;
+    simDetailErr('This trade is no longer in the list: it has been removed.');
+    return;
+  }
+  const at = [panel.scrollTop, body.scrollTop];
+  liveKeepFocus(back, n => n.id, () => simDetailFill(t));
+  [panel.scrollTop, body.scrollTop] = at;
+  if (t.closedAt && !simWin.closed) { simWin.closed = true; simDetailErr('This trade has been closed since the window was opened.'); }
+}
+function simDetailFill(t) {
+  const back = document.getElementById('simDetailBackdrop'), shown = document.getElementById('simDetailBody'), body = el('div'), opener = simWin.opener;
+  const seen = (simStored.find(r => r.id === t.id) || t).qty;
   const p = simParsed(t), q = simQuoteOf(t), n = simNumbersOf(t, simNyDay(new Date()));
   document.getElementById('simDetailTitle').textContent = p.under + (t.side === 'sell' ? ' · SELL ' : ' · BUY ') + simQty(t.qty) + (p.kind === 'option' ? ' contract' + (t.qty === 1 ? '' : 's') : ' share' + (t.qty === 1 ? '' : 's'));
   document.getElementById('simDetailSub').textContent = p.kind === 'option' ? simContractLabel(p) + ' (' + t.sym + ')' : (((lyData && lyStock(p.under)) || {}).name || '');
-  body.textContent = '';
   const facts = el('table', 'sim-tbl');
   const fb = el('tbody');
   const fact = (a, b, cls) => { const r = el('tr'); r.append(el('td', null, a), el('td', cls || null, b)); fb.appendChild(r); };
@@ -727,8 +774,15 @@ function openSimDetail(id, opener) {
         simDetailErr('Could not check whether ' + p.under + ' has split since this trade was opened. If it has not, press again to sell.');
         return;
       }
-      const part = k < t.qty, out = part ? await simClosePart(t.id, k, v, simExitSnap(t)) : await simCloseTrade(t.id, v, simExitSnap(t));
+      const part = k < t.qty, out = part ? await simClosePart(t.id, k, v, simExitSnap(t), seen) : await simCloseTrade(t.id, v, simExitSnap(t));
       free();
+      if (out.changed) {
+        openSimDetail(t.id, opener); renderSim();
+        simDetailErr(out.changed.qty > 0 ? 'Nothing was sold: this trade has changed since the window was opened. The window shows it as it is now: check it and sell again.'
+          : 'Nothing was sold: this trade has been closed or removed since the window was opened.');
+        return;
+      }
+      simWin.lost = !!out.lost;
       if (!out.ok) { simFail(out, 'simDetailErr', part ? 'The part was not sold.' : 'The trade was not closed.'); return; }
       closeModal(back); renderSim();
     });
@@ -752,7 +806,8 @@ function openSimDetail(id, opener) {
       renderSim();
       if (back.hidden || !rm.isConnected) return;
       const line = document.getElementById('simDetailErr');
-      body.replaceChildren(line);
+      shown.replaceChildren(line);
+      simWin = null;   /* nothing left in it to keep up to date */
       deskErr(line, 'Done: it had been removed the first time.', null, true);
       return;
     }
@@ -761,9 +816,12 @@ function openSimDetail(id, opener) {
   });
   act.appendChild(rm);
   body.appendChild(act);
-  const err = el('p', 'lock-error sim-err'); err.id = 'simDetailErr'; err.setAttribute('role', 'alert'); err.hidden = true;
-  body.appendChild(err);
-  openModal(back, { restoreFocusTo: opener });
+  if (simWin.html === body.innerHTML) return;   /* nothing new: what is on the screen stays as it is */
+  simWin.html = body.innerHTML;
+  let err = document.getElementById('simDetailErr');   /* the message stays through a redraw */
+  if (!err) { err = el('p', 'lock-error sim-err'); err.id = 'simDetailErr'; err.setAttribute('role', 'alert'); err.hidden = true; shown.appendChild(err); }
+  while (shown.firstChild !== err) shown.firstChild.remove();
+  err.before(...body.childNodes);
 }
 function simDetailErr(msg) { modalErr('simDetailErr', msg); }
 /* A write that failed. With no answer the list is read at once, for him to check, and again when the answer comes late. */
@@ -772,8 +830,8 @@ function simFail(out, id, msg) {
   deskErr(p, out.error || msg);
   if (!out.lost) return;
   const again = async () => { await simLoad(); renderSim(); };
-  again();
-  deskLate(out, p, 'The answer came late: it went through, and the list shows it.', again);
+  again();   /* the window keeps what was sent (simWin.lost), so pressing again sends the same sale */
+  deskLate(out, p, 'The answer came late: it went through, and the list shows it.', () => { if (simWin) Object.assign(simWin, { lost: false, closed: true }); simPress.what = ''; return again(); });
 }
 
 /* ── the open-a-trade dialog ── */
@@ -987,3 +1045,14 @@ async function simRepaint() {
   renderSim();
   simSchedule();
 }
+/* The list, the window of one trade and what the trades are read against: one read, for every device (core/live.js). */
+liveJoin({
+  data: ['trades'], area: '#simPanel, #simDetailBackdrop', held: () => simWinHeld() || !!simLoading, now: () => simStored,
+  read: async () => { const out = await deskSimList(simPin()); return out.ok ? out : null; },
+  show: out => {
+    if (simLoaded && !simErr && JSON.stringify(out.trades) === JSON.stringify(simStored)) { simDetailFresh(); return; }
+    simStored = out.trades; simLoaded = true; simErr = '';
+    simViewBuild(); renderSim();
+    simRefreshQuotes(false).then(renderSim);   /* a trade opened elsewhere has no price here yet */
+  },
+});

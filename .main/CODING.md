@@ -25,6 +25,10 @@ its load-bearing rules.
   Lift `inert` BEFORE `opener.focus()`.
 - A handler whose act waits calls `deskBusy()` (`scripts/core/busy.js`) as its first step; never a hand-written
   "disabled + Saving…". The pressed look is one rule in `styles/legacy.css`. → `docs/architecture/page-and-config.md`
+- A panel or window that shows stored data joins `liveJoin()` (`scripts/core/live.js`): the one check that keeps an open
+  screen up to date. Never a timer or a listener of its own for it. A dialog that only shows opens with `view: true`; a
+  save made from what a window read sends that along, and the database refuses it when it is no longer so.
+  → `docs/architecture/page-and-config.md`
 - Series colours and order are CVD-validated (`--color-series-1..3`): never reorder.
 - Gain/loss colours: [GLOBAL_INDEX.md](GLOBAL_INDEX.md) → *Exceptions*. The Strategies Chart and the Gauges panel carry their own
   BUY / SELL and buy / short inks inside their scopes (`.ly-scope`, `.gg-scope`; rules file, rulings A and U): never

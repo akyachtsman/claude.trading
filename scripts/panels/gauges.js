@@ -714,7 +714,7 @@ function ggDetailRebind() {
   const line = document.querySelector('#ggAlert [data-open="' + ggOpen + '"]');   /* also the way back when the dial has no button left (a watch gone off, its line still saying why) */
   const btn = (ggOpenLine && line) || document.querySelector('#gaugesPanel .gg-open[data-open="' + ggOpen + '"]') || line;
   if (!back || back.hidden || !btn) return;
-  openModal(back, { initialFocus: back.contains(held) ? held : document.getElementById('ggDetailClose'), restoreFocusTo: btn, onDismiss: closeGaugeDetail });
+  openModal(back, { view: true, initialFocus: back.contains(held) ? held : document.getElementById('ggDetailClose'), restoreFocusTo: btn, onDismiss: closeGaugeDetail });
 }
 function closeGaugeDetail() { ggOpen = null; closeModal(document.getElementById('ggDetailBackdrop')); }
 function openGaugeDetail(k, opener) {
@@ -723,7 +723,7 @@ function openGaugeDetail(k, opener) {
   const line = !!(opener && opener.closest && opener.closest('#ggAlert')), list = line && !opener.querySelector('.gg-alert-list--say');
   if (!ggDetailFill(k, list)) return;
   ggOpen = k; ggOpenLine = line; ggOpenList = list;
-  openModal(document.getElementById('ggDetailBackdrop'), { initialFocus: document.getElementById('ggDetailClose'), restoreFocusTo: opener, onDismiss: closeGaugeDetail });
+  openModal(document.getElementById('ggDetailBackdrop'), { view: true, initialFocus: document.getElementById('ggDetailClose'), restoreFocusTo: opener, onDismiss: closeGaugeDetail });
 }
 /* One listener for the panel: the dial's own button, or a click anywhere on its tile or on the big gauge. */
 function ggWireDetail() {

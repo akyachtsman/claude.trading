@@ -206,6 +206,9 @@ jobs:
   #   sim-part-check.py               desk_030 (a simulated trade sold in
   #                                   parts, 2026-12-25) after desk_029: its
   #                                   probe and desk_028's, a burst, 20 mutants
+  #   older-saves-check.py            desk_031 / desk_032 (a save from an older
+  #                                   window refused, a press taken once) after
+  #                                   desk_030: overlapping sessions, 16 mutants
   # The page's half (S75 under 42 mutants) is the news-client-mutants job.
   news-checks:
     name: News helper checks (server + database)
@@ -291,6 +294,14 @@ jobs:
           PGPORT: '5432'
           PGUSER: postgres
         run: python3 tools/sim-part-check.py
+      # desk_031 (2026-12-31): a save made from an older reading is refused and
+      # a press is taken once, with sessions that really overlap; then desk_032.
+      - name: desk_031 older saves refused on a scratch Postgres, mutants
+        env:
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGUSER: postgres
+        run: python3 tools/older-saves-check.py
 
   # ⚠️ LOCAL ADDITION — not in the upstream template. Keep it on every refresh.
   # The no-browser checks of the edge functions and scripts/data.js, on every

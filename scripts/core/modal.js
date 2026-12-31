@@ -10,8 +10,9 @@
    outside the top dialog's ancestor chain is `inert` (screen-reader browsing,
    pointer, find-in-page), and the trap keeps Tab from walking out of the dialog.
    opts: initialFocus (element, else the first control), restoreFocusTo (the
-   opener, else whatever held focus), dismissOnBackdrop (default true) and
-   onDismiss — what Escape/backdrop DO. Pass the modal's own close function so
+   opener, else whatever held focus), dismissOnBackdrop (default true), view (true =
+   it only shows: no form and no question, so the screens behind it go on updating,
+   core/live.js) and onDismiss — what Escape/backdrop DO. Pass the modal's own close function so
    its veto still applies (`wlBusy`, the dirty scheduled-ask warning). */
 const modalStack = [];   /* open dialogs, topmost last — only the top one answers keys */
 const modalWired = new WeakSet();   /* backdrops that already carry their pointer listeners */
@@ -54,7 +55,7 @@ function openModal(back, opts = {}) {
   const prior = at >= 0 ? modalStack.splice(at, 1)[0].opener : null;   /* re-opened while open */
   const held = document.activeElement;
   modalStack.push({
-    back, panel, backdrop: opts.dismissOnBackdrop !== false,
+    back, panel, view: opts.view === true, backdrop: opts.dismissOnBackdrop !== false,
     dismiss: opts.onDismiss || (() => closeModal(back)),
     opener: opts.restoreFocusTo || prior || (held && held !== document.body && !back.contains(held) ? held : null),
   });

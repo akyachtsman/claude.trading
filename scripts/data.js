@@ -587,7 +587,7 @@ function deskPost(path, body, extra) {
 
 /* Auth: PIN-validated Supabase RPCs (SECURITY DEFINER, anon-only EXECUTE).
    Plain POSTs via deskPost — no client library needed for /rest/v1/rpc. `extra`
-   merges additional named args into the RPC body (e.g. desk_set_system_prompt's
+   merges additional named args into the RPC body (e.g. desk_save_system_prompt's
    new_content) alongside pin. */
 function deskRpc(fn, pin, extra) {
   return deskCall('/rest/v1/rpc/' + fn, { pin, ...(extra || {}) }, res => {
@@ -607,8 +607,14 @@ async function deskRpcOk(fn, pin, extra) {
   try { const out = await deskRpc(fn, pin, extra); return out && out.ok ? out : { ok: false }; }
   catch (e) { return deskFailed(e); }
 }
+/* A save the server refuses when what the window read is no longer what is stored (desk_031): `changed` is then its answer,
+   what is stored now included; false on any other failure. */
+async function deskSaved(fn, pin, extra) {
+  try { const out = await deskRpc(fn, pin, extra); return out && out.ok ? out : { ok: false, changed: out && out.error === 'changed' ? out : false }; }
+  catch (e) { return { ...deskFailed(e), changed: false }; }
+}
 /* A failed call as an answer. `lost`: nothing the server said, so the act may have been done; pressed again, the page looks
-   first (design.md → "Pressing again after the act did go through says it is done"). */
+   first (design.md → "Pressing again after the act did go through says it is done"), or the server knows the press (desk_031). */
 function deskFailed(e) { return e && e.noAnswer ? { ok: false, lost: true, noAnswer: true, late: e.late } : { ok: false, lost: true }; }
 async function deskLogin(pin) { return deskLoginRead(await deskRpc('desk_login', pin)); }
 function deskLoginRead(out) {
@@ -666,28 +672,30 @@ async function deskSimList(pin) {
   if (!out.ok) return { ok: false, error: 'Could not read the simulated trades.' };
   return { ok: true, trades: (Array.isArray(out.trades) ? out.trades : []).map(deskSimRow).filter(t => t && t.sym) };
 }
-/* a write that failed, in words. Its answer lost, it may have been done: `checks` = pressed again, the page looks first */
-function deskSimFailed(out, error, checks) {
-  return out.lost ? { ...out, error: (out.noAnswer ? 'No answer came.' : 'Could not reach the desk.') + ' It may have gone through all the same: '
-    + (checks ? 'press again and the page checks first.' : 'check the list of trades before you press again.') } : { ok: false, error };
+/* A write that failed, in words. Its answer lost, it may have been done: `again` = what pressing again does about that. */
+const SIM_CHECKS = 'press again and the page checks first.', SIM_ONCE = 'pressing again does no harm.';
+function deskSimFailed(out, error, again) {
+  return out.lost ? { ...out, error: (out.noAnswer ? 'No answer came.' : 'Could not reach the desk.') + ' It may have gone through all the same: ' + again } : { ok: false, error };
 }
-async function deskSimOpen(pin, t) {
-  const out = await deskRpcOk('desk_sim_open', pin, { p_sym: t.sym, p_side: t.side, p_qty: t.qty, p_mult: t.mult, p_entry: t.entry,
+/* `press`: the id of the press (desk_031). One the server has seen before is answered as done, and nothing is written twice. */
+async function deskSimOpen(pin, press, t) {
+  const out = await deskRpcOk('desk_sim_open_once', pin, { p_press: press, p_sym: t.sym, p_side: t.side, p_qty: t.qty, p_mult: t.mult, p_entry: t.entry,
     p_note: t.note || '', p_snap: t.snap || null });
-  return out.ok ? { ok: true, id: out.id } : deskSimFailed(out, 'The trade was not saved.');
+  return out.ok ? { ok: true, id: out.id } : deskSimFailed(out, 'The trade was not saved.', SIM_ONCE);
 }
 async function deskSimClose(pin, id, exit, exitSnap) {
   const out = await deskRpcOk('desk_sim_close', pin, { p_id: Number(id), p_exit: exit, p_exit_snap: exitSnap || null });
-  return out.ok ? { ok: true } : deskSimFailed(out, 'The trade was not closed.', true);
+  return out.ok ? { ok: true } : deskSimFailed(out, 'The trade was not closed.', SIM_CHECKS);
 }
-/* Sell `qty` of an open trade (desk_030, owner 2026-12-25): the part becomes its own closed row, the rest stays open. */
-async function deskSimClosePart(pin, id, qty, exit, exitSnap) {
-  const out = await deskRpcOk('desk_sim_close_part', pin, { p_id: Number(id), p_qty: qty, p_exit: exit, p_exit_snap: exitSnap || null });
-  return out.ok ? { ok: true, id: out.id == null ? null : String(out.id) } : deskSimFailed(out, 'The part was not sold.');
+/* Sell `qty` of an open trade (desk_030, owner 2026-12-25): the part becomes its own closed row, the rest stays open.
+   `seen` = what the trade held on this screen: refused as `changed` when that is no longer so (desk_031). */
+async function deskSimClosePart(pin, press, id, seen, qty, exit, exitSnap) {
+  const out = await deskSaved('desk_sim_part_once', pin, { p_press: press, p_id: Number(id), p_seen_qty: seen, p_qty: qty, p_exit: exit, p_exit_snap: exitSnap || null });
+  return out.ok ? { ok: true, id: out.id == null ? null : String(out.id) } : { ...deskSimFailed(out, 'The part was not sold.', SIM_ONCE), changed: out.changed };
 }
 async function deskSimRemove(pin, id) {
   const out = await deskRpcOk('desk_sim_remove', pin, { p_id: Number(id) });
-  return out.ok ? { ok: true } : deskSimFailed(out, 'The trade was not removed.', true);
+  return out.ok ? { ok: true } : deskSimFailed(out, 'The trade was not removed.', SIM_CHECKS);
 }
 /* Unlocking keeps the PIN for THIS TAB and the moment it was unlocked: the desk locks itself an hour later (owner
    2026-11-15, "time out after an hour"). A PIN stored without a time (an earlier version) counts as expired. */
@@ -719,7 +727,7 @@ async function deskChatClear(pin) {
    self-service alternative to asking Claude Code to edit and redeploy
    supabase/functions/desk-ask/index.ts. */
 function deskGetSystemPrompt(pin) { return deskRpcOk('desk_get_system_prompt', pin); }
-function deskSetSystemPrompt(pin, content) { return deskRpcOk('desk_set_system_prompt', pin, { new_content: content }); }
+function deskSetSystemPrompt(pin, seen, content) { return deskSaved('desk_save_system_prompt', pin, { seen_content: seen, new_content: content }); }
 
 /* The model that answers Ask-the-desk (desk_021; owner request 2026-10-14). ASK_MODELS is the list the
    panel offers, cheapest first. It is the SAME list, in the SAME ORDER, as the CHECK in
@@ -754,7 +762,7 @@ function deskSetAskModel(pin, model) { return deskRpcOk('desk_set_ask_model', pi
    unrelated edit; `id` is therefore load-bearing and must be sent back
    unchanged for every row that already exists. */
 function deskGetAskSchedule(pin) { return deskRpcOk('desk_get_ask_schedule', pin); }
-function deskSetAskSchedule(pin, rows) { return deskRpcOk('desk_set_ask_schedule', pin, { new_rows: rows }); }
+function deskSetAskSchedule(pin, seen, rows) { return deskSaved('desk_save_ask_schedule', pin, { seen_rows: seen, new_rows: rows }); }
 
 /* An edge function's reply as its object, whatever the status; no object at all is a failure. */
 function deskJson(name) {

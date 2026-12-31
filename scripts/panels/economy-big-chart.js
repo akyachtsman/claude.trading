@@ -19,7 +19,7 @@ const econHasBars = id => Object.hasOwn(ECON_LIVE, id) || Object.hasOwn(ECON_CRU
 function openEconBig(id, opener) {
   Object.assign(econBig, { id, tf: econTf === '1d' && !econHasBars(id) ? econRange : econTf, got: {}, busy: {}, win: null, cur: null, drag: null, sig: '' });
   econBigChrome();
-  openModal(econBigEl('Backdrop'), { initialFocus: econBigEl('CloseBtn'), restoreFocusTo: opener, onDismiss: closeEconBig });
+  openModal(econBigEl('Backdrop'), { view: true, initialFocus: econBigEl('CloseBtn'), restoreFocusTo: opener, onDismiss: closeEconBig });
   econBigSync();   /* after it opens: the chart is laid out from its real box */
 }
 function closeEconBig() {

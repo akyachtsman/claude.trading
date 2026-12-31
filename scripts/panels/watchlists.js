@@ -1123,6 +1123,9 @@ async function loadWatchlist(force) {
      the wrong window under the right label. The feed echoes what it drew, so
      drop anything that isn't the range still selected. */
   if (wlTf !== asked) return;
+  wlShow(out, asked);
+}
+function wlShow(out, asked) {
   if (out && out.range && out.range !== asked) return;
   /* Version skew (Codex review, PR #195). Pages publishes automatically but
      the edge function is deployed by hand, so between a merge and that deploy
@@ -1150,3 +1153,23 @@ async function loadWatchlist(force) {
     renderAfterFetch(() => renderWatchlist(out, liveLampFor(out.generatedAt, out.asOf, !streaming)));
   } else renderWatchlist(null, { cls: 'lamp--stale', text: 'Stale' });
 }
+/* The lists as another device left them (core/live.js): the first question of every round has just read them, and the tiles
+   are asked for again only when they are not the lists on the screen. The charts' ROSTER column is drawn with them. */
+const wlAsked = { lists: '', got: '' };   /* what the feed made of the lists it was last asked for: asked once, should it differ */
+const wlNamed = lists => JSON.stringify((lists || []).map(l => [l.title, l.symbols || []]));
+liveJoin({
+  data: ['watchlists'], area: '.area-watchlist', held: () => wlWriting() || livePressIn('#wbSidebar'), now: () => wlState.payload,
+  read: async first => {
+    const lists = wlNamed(first.lists), shown = wlNamed(wlState.payload && wlState.payload.lists), range = wlTf;
+    if (lists === shown || (wlAsked.lists === lists && wlAsked.got === shown)) return {};
+    const out = await deskWatchlist(true, range);
+    if (!out || !out.ok) return null;
+    Object.assign(wlAsked, { lists, got: wlNamed(out.lists) });
+    return { out, range };
+  },
+  show: ({ out, range }) => {
+    if (!out || range !== wlTf) return;
+    const key = n => [(n.closest('.mkt-group') || { getAttribute: () => '' }).getAttribute('aria-label'), n.dataset.sym || n.className].join(' ');
+    liveKeepFocus(document.getElementById('wlStrip'), key, () => wlShow(out, range));
+  },
+});

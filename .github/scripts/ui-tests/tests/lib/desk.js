@@ -242,8 +242,8 @@ const benignPageError = (text) => benignCors(text);
    going. So the write is answered here with a refusal and counted apart
    (`tierWrites`), whatever the credential. Reads stay real.
 
-   And for the ⚙ SYSTEM PROMPT and the ⏱ SCHEDULED ASKS (`desk_set_system_prompt`,
-   `desk_set_ask_schedule`): both are global — the prompt is what the owner's assistant
+   And for the ⚙ SYSTEM PROMPT and the ⏱ SCHEDULED ASKS (`desk_save_system_prompt`,
+   `desk_save_ask_schedule`, and the two older doors behind them): both are global — the prompt is what the owner's assistant
    is told, the schedule what `desk-cron-ask` runs AS THE OWNER — and until desk_024 is
    applied the CI test credential's PIN passes both. Answered here with a refusal (what
    the database answers that credential once desk_024 is live) and counted apart
@@ -260,7 +260,7 @@ async function blockRosterWrites(page) {
     return route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify({ ok: false }) });
   });
-  for (const rpc of ['desk_set_system_prompt', 'desk_set_ask_schedule']) {
+  for (const rpc of ['desk_save_system_prompt', 'desk_save_ask_schedule', 'desk_set_system_prompt', 'desk_set_ask_schedule']) {
     await page.route(`**/rest/v1/rpc/${rpc}*`, (route) => {
       blocked.ownerWrites++;
       return route.fulfill({ status: 200, contentType: 'application/json',

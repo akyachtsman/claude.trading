@@ -156,6 +156,11 @@ Every sandbox's facts, the browser ladder and the wrapper config: the shared `.m
 | S105 | An answer never closes, frees or fails what a newer press started |
 | S106 | With no answer until the time limit every button comes back and says so, and a late answer is still shown |
 | S107 | An act that went through with its answer lost is said to be done when pressed again, and is never done twice |
+| S108 | A trade opened, part sold, closed or removed on another device shows by itself, in its open window too; one sale is taken once |
+| S109 | The broker's import shows on Accounts, the charts' column and the limits by itself, and the panel stays as it was left |
+| S110 | Watchlists, the Ask conversation, its model and an open symbol window follow another device by themselves |
+| S111 | The scheduled questions and the assistant's instructions refuse a save from an older window, and know their own lost one |
+| S112 | An update waits for the hands on the screen, gives way to the person's own request, survives failures, and locks when access ends |
 
 ## AI answer check
 `tools/ai-answers/` asks the app's own committed AI code (desk-ask, desk-news) a fixed set of questions with the real models,

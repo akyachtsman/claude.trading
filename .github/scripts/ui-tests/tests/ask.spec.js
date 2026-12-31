@@ -117,7 +117,7 @@ test('S29: the scheduled-ask roster round-trips by id, and the row cap holds', a
     window.__store = [];
     window.__writes = [];
     window.deskGetAskSchedule = async () => ({ ok: true, rows: window.__store.map(r => ({ ...r })) });
-    window.deskSetAskSchedule = async (_pin, rows) => {
+    window.deskSetAskSchedule = async (_pin, _seen, rows) => {
       window.__writes.push(JSON.parse(JSON.stringify(rows)));
       const next = [];
       for (const r of rows.slice(0, 10)) {
@@ -943,7 +943,7 @@ test('S69: the owner switches which model answers Ask the desk — four honest s
   const refused = await page.evaluate(() => fetch('/rest/v1/rpc/desk_set_ask_model', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin: 'x', new_model: 'claude-haiku-5-5' }) }).then((r) => r.json()));
   expect([guard.tierWrites, guard.count, refused], 'a write of the model tier is intercepted and refused, and not counted as a roster write').toEqual([1, 0, { ok: false }]);
   // …and the same for the owner's global settings the test PIN could write before desk_024: the ⚙ prompt and the ⏱ schedule
-  const ownerRefused = await page.evaluate(() => Promise.all([['desk_set_system_prompt', { pin: 'x', new_content: 'PROBE' }], ['desk_set_ask_schedule', { pin: 'x', new_rows: [] }]]
+  const ownerRefused = await page.evaluate(() => Promise.all([['desk_save_system_prompt', { pin: 'x', seen_content: '', new_content: 'PROBE' }], ['desk_save_ask_schedule', { pin: 'x', seen_rows: [], new_rows: [] }]]
     .map(([rpc, body]) => fetch(`/rest/v1/rpc/${rpc}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json()))));
   expect([guard.ownerWrites, guard.tierWrites, guard.count, ownerRefused], 'a write of the system prompt or the schedule is intercepted, refused and counted apart').toEqual([2, 1, 0, [{ ok: false }, { ok: false }]]);
 

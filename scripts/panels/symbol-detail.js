@@ -79,7 +79,7 @@ function openWlDetail(sym, invoker) {
   if (title) title.textContent = sym;
   const nameEl = document.getElementById('wlDetailName');
   if (nameEl) nameEl.textContent = '';
-  openModal(back, { initialFocus: document.getElementById('wlDetailCloseBtn'), restoreFocusTo: invoker, onDismiss: closeWlDetail });
+  openModal(back, { view: true, initialFocus: document.getElementById('wlDetailCloseBtn'), restoreFocusTo: invoker, onDismiss: closeWlDetail });
   /* read the saved set once per open, not per render */
   if (!wlDetail.smas) wlDetail.smas = loadWlSmas();
   renderWlDetailTf();
@@ -142,14 +142,19 @@ async function loadWlDetail() {
   /* LIVE IS REAL DATA OR NOTHING. A failure leaves bars null and renders the
      empty state with a STALE lamp — never a demo series, which would put a
      fabricated chart under a real ticker. */
-  const wantIntraday = tf === '1d';
-  const [barsRes, infoRes] = await Promise.all([
-    deskQuote(sym, wantIntraday ? 'intraday' : 'daily').catch(() => null),
-    deskQuote(sym, 'info').catch(() => null),
-  ]);
+  const got = await wlDetailRead(sym, tf);
   if (stale()) return;
   wlDetail.loading = false;
-
+  wlDetailShow(got, tf);
+}
+function wlDetailRead(sym, tf) {
+  return Promise.all([
+    deskQuote(sym, tf === '1d' ? 'intraday' : 'daily').catch(() => null),
+    deskQuote(sym, 'info').catch(() => null),
+  ]);
+}
+function wlDetailShow([barsRes, infoRes], tf) {
+  const wantIntraday = tf === '1d';
   let series = barsRes && barsRes.ok && barsRes.series ? barsRes.series : null;
   if (series && wantIntraday) series = wlDetailLastSession(series);
   else if (series) series = wlSliceTail(series, WL_DETAIL_SPAN[tf] || 252);
@@ -473,3 +478,10 @@ function wireWatchlistDetail() {
     if (back && !back.hidden && wlDetail.bars) drawWlDetailChart(wlDetail.bars);
   });
 }
+/* Open, the window reads its symbol's price and chart again (core/live.js); half an answer never empties the other half. */
+liveJoin({
+  data: ['prices'], area: '#wlDetailBackdrop', now: () => wlDetail.seq,
+  open: () => !!wlDetail.sym && !wlDetail.loading,
+  read: async () => { const got = await wlDetailRead(wlDetail.sym, wlDetail.tf); return got.every(r => r && r.ok) ? got : null; },
+  show: got => wlDetailShow(got, wlDetail.tf),
+});
