@@ -921,7 +921,7 @@ function askReplay(ui, write, pinNow) {
     thread.scrollTop = thread.scrollHeight;
   }).catch(() => {}).finally(() => {
     ui.loading = false;
-    document.getElementById('askBody').style.minHeight = '';
+    if (btn.isConnected) document.getElementById('askBody').style.minHeight = '';   /* drawn again meanwhile: that drawing lets go of it */
     input.disabled = false;
     if (btn.getAttribute('aria-busy') !== 'true') btn.disabled = false;   /* a scheduled question run meanwhile gives it back itself */
   });

@@ -540,6 +540,17 @@ test('S105: an answer that lands after its window was opened again, or beside an
   await expect(line, 'the older request says nothing').toHaveText('Loading all the headlines…');
   await release(page);
   await expect(line, 'the search itself does').toContainText('did not go through');
+  // nor does one that brings rows: they are drawn, the search is still out, and its own failure is still told
+  await page.evaluate(() => { window.__net.answers['desk-news'] = { ok: true, topic: '', query: '', generatedAt: new Date().toISOString(), asOf: '2026-12-30', items: [{ t: '09:00', ts: new Date().toISOString(), src: 'Wire', h: 'Earlier headline', url: 'https://x.test/h', chips: [] }] }; });
+  await hold(page, 'desk-news');
+  await page.evaluate(() => { refreshNews(); searchNews(); });
+  await expect.poll(() => asked(page)).toBe(2);
+  await page.evaluate(() => { window.__net.waiting.shift()(); });
+  await expect(page.locator('#newsList .news-row').first()).toContainText('Earlier headline');
+  await expect(line).toHaveText('Loading all the headlines…');
+  await page.evaluate(() => { window.__net.fail = true; });
+  await release(page);
+  await expect(line).toContainText('did not go through');
 
   // the chart redrawn under a lookup puts its own symbol back in the box: Load is free for it
   await page.locator('#wbSymInput').fill('ZZQA');

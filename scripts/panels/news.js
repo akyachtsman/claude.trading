@@ -346,7 +346,7 @@ async function refreshNews(force) {
     newsStamp = { generatedAt: news.generatedAt, asOf: news.asOf };
     feedLanded.news = Date.now();
     newsLive = true;
-    newsSearching = '';
+    if (search === newsSearchSeq) newsSearching = '';   /* rows from a poll that was out before the search do not end it */
     renderAfterFetch(() => renderNews(DESK.data.news, liveLampFor(news.generatedAt, news.asOf)));
     return;
   } catch { /* keep last good */ }
