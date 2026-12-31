@@ -3,7 +3,7 @@
    One of the page's scripts: index.html loads them in order and they share one scope. */
 
 /* ── render orchestration ──────────────────────────────────────────────── */
-function renderPrivate() {
+function renderPrivate(late) {   /* `late`: nobody pressed for this redraw just now */
   if (DESK.mode === 'demo' || DESK.authed) {
     const lamp = DESK.mode === 'demo'
       ? { cls: 'lamp--demo', text: 'Demo' }
@@ -12,7 +12,7 @@ function renderPrivate() {
     if (acctStamp) acctStamp.classList.toggle('stamp--alert', !!lamp.alert);   /* the IBKR token is about to expire, or has */
     if (acctStamp) acctStamp.textContent = lamp.stamp || (DESK.mode === 'demo' ? fmtUpdated(null, lastLabel()).replace('Last updated', 'Accounts synced') : '');
     renderAccounts(DESK.data.accounts, lamp);
-    renderAsk();
+    if (!late || !askInUse()) renderAsk();
     wbRepaintRail();   /* the charts rail's POSITIONS column reads the same accounts */
     if (DESK.mode !== 'demo') simRepaint();   /* demo starts it from the Strategies Chart's first scoring */
     if (DESK.mode === 'demo') closeSysPromptModal(); /* demo has no live assistant to configure */
@@ -21,8 +21,9 @@ function renderPrivate() {
   }
 }
 
-async function loadPrivate(pin) {
-  const payload = await deskGetDashboard(pin).catch(() => null);
+async function loadPrivate(pin, late) {
+  let why = '';
+  const payload = await deskGetDashboard(pin).catch(e => { why = deskWhy(e, '', 'but no answer came with your accounts'); return null; });
   if (!payload) {
     /* A failed ACCOUNTS fetch is NOT a failed PIN (owner report 2026-07-30 —
        the watchlist + went missing three times before this was traced).
@@ -42,8 +43,8 @@ async function loadPrivate(pin) {
        does not help, which is the whole failure this change exists to end.
        Retry reuses the PIN already validated in this session. */
     DESK.data = { ...DESK.data, accounts: [] };   /* never hold stale/foreign balances */
-    renderAccountsUnavailable();
-    renderAsk();
+    renderAccountsUnavailable(why);
+    if (!late || !askInUse()) renderAsk();
     wbRepaintRail();   /* and the POSITIONS column says so rather than keeping the last list */
     simRepaint();      /* the simulated trades need nothing from the accounts: a failed accounts load must not hide them */
     return;
@@ -52,7 +53,7 @@ async function loadPrivate(pin) {
   DESK.data = { ...DESK.data, accounts: mapped.accounts, labels: mapped.labels };
   DESK.privateAsOf = mapped.asOf;
   DESK.privateSyncedAt = mapped.syncedAt;
-  renderPrivate();
+  renderPrivate(late);
   newsHeldChanged();   /* the News panel looks up what the desk holds, and only now is that known */
 }
 
@@ -85,8 +86,13 @@ async function boot() {
   if (pin && deskUnlockLeft() <= 0) { deskPinForget(); pin = null; }
   const why = deskLockWhy();
   if (!pin) { deskShowLockScreen(why); return; }
-  const login = await deskLogin(pin).catch(() => null);
-  if (!login) { deskShowLockScreen('Could not reach the data service to check the PIN — press Locked to try again.'); return; }
+  const login = await deskLogin(pin).catch(deskFailed);
+  if (!login.ok && !login.error) {
+    deskShowLockScreen(deskWhy(login, 'Could not reach the data service', 'No answer came') + ' to check the PIN — press Locked to try again.');
+    /* a late yes, with nothing pressed since: start after all */
+    deskLate(login, document.getElementById('deskLockMsg'), '', (v, ok, stands) => { if (ok && stands && !deskUnlockBusy && deskTabPin() === pin) location.reload(); });
+    return;
+  }
   if (login.locked) { deskShowLockScreen(login.error); return; }
   if (!login.ok) { deskPinForget(); deskShowLockScreen('The PIN this tab held is no longer right — enter it again.'); return; }
   DESK.authed = true;

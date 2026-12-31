@@ -20,9 +20,10 @@
   close, still hours ahead, a healthy feed read STALE every trading morning until 9:30 ET (the live canary S14, 2026-12-28).
   The stamp then names that last close; after today's bell today's close counts again (S91). (A
   future extended-hours quote feed would widen the LIVE window.) Every backend
-  call (RPC and edge function alike) goes through `deskPost()` — POST plus the
-  anon-key headers, returning fetch's own promise, so keep it NON-async or every
-  wrapper's settle timing shifts; `deskRpcOk()` maps the PIN RPCs whose panel only
+  call (RPC and edge function alike) goes through `deskCall()`, which sends it with
+  `deskPost()` (POST plus the anon-key headers) and holds the whole answer, body included, to its time limit
+  (`DESK_WAIT`; page-and-config.md → No answer comes);
+  `deskRpcOk()` maps the PIN RPCs whose panel only
   needs "did it work" to `{ok:false}`. **Every clock on the desk is pinned to Pacific** (`DESK_TZ`, owner
   ruling 2026-07-22):
   stamps via `fmtClock`, intraday bar times via `fmtBarT`, news row times via

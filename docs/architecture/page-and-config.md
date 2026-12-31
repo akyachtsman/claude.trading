@@ -44,3 +44,19 @@ The rule is the shared one (design.md → "Every press answers at once"); this i
 - **Two things out at once:** an answer never closes, frees or fails what a newer press started (`wlEditGen`, `sysPromptGen`, `newsSearchSeq`,
   `wbLoadGen`; S105).
 - **A success that is followed by a reload or a second read keeps the button busy** (both Unlock buttons, Lock) until the new page or panel is there.
+- **No answer comes:** every request has a time limit, in ONE place: `deskWithin` in `scripts/data.js`, round every backend call (`deskCall`) and
+  every file read (`fetchPublic`), answer body included. It is ONE limit for the whole app, 30 s (`DESK_WAIT.usual`), and
+  longer only for slow work: 400 s for a question to Ask, an AI run the server gives 350 s. Never one a button. Past it the call rejects with `noAnswer` and `late` (the promise of the answer);
+  the request is not aborted, because the server may be doing the work.
+  - **What the line says:** `deskWhy(error, otherwise, noAnswerWords)`. A read says "No answer came"; a write says that it may have gone through and what
+    pressing again does, and the roster panel or the trades are read again at once.
+  - **The answer that comes after that:** a panel's read is made again through the table `DESK_LATE` (`scripts/shell/poller.js`; at most once in two
+    minutes a call); an act with something of its own to put right uses `deskLate(out, line, done, land)` (`core/busy.js`): the editor, the schedule and the system
+    prompt fill in, a looked-up symbol is charted, an Ask answer goes under its own question, a late yes unlocks if nothing has been pressed since, and a
+    passphrase changed after all is the one this tab then holds.
+  - **Pressed again:** a write whose answer was lost (`lost`: no answer, or a dropped connection) is remembered, and the same act pressed again looks first:
+    done already, it says "Done" (`deskErr(…, done)`) and does nothing. Roster: `wlUnsure`, by the `key` and `done(lists)` each act hands `wlMutate`; a move or a
+    split counts as the same act only until the panel has shown it. Editor: `wlEditSend`, which knows a conflict with his own first save. Trades: `simRepeat` (Close,
+    Remove). Ask: `askLost`, read from the saved conversation; with none there yet it may still be running (`ASK_RUN`), so that press only looks and the next one asks again. Passphrase: `pinChangeSent`. A new write needs the same.
+  - **Refresh now** then has a line of its own beside it (`refreshNowOwed`), which goes when the answers come.
+  - **No limit:** Lock, and an accepted Unlock, end in a reload of the page: there is no request of ours to time.

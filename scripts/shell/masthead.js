@@ -38,6 +38,10 @@ function renderMasthead() {
       refreshBtn.id = 'refreshNowBtn';
       refreshBtn.addEventListener('click', refreshNowClicked);
       wrap.appendChild(refreshBtn);
+      if (refreshNowOwed()) {
+        const p = el('span', 'lock-error', 'No answer came for some panels: those marked Stale keep their earlier figures.');
+        p.id = 'refreshNowErr'; p.setAttribute('role', 'alert'); wrap.appendChild(p);
+      }
     }
     if (DESK.authed) {
       const lock = el('button', 'legacy-btn legacy-btn-secondary', 'Lock');

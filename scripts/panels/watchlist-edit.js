@@ -67,6 +67,15 @@ let wlBusy = false;
    `wlBusy` stays what it was: the dialogs' own "my write is in flight" flag. */
 let wlInFlight = 0;
 const wlWriting = () => wlBusy || wlInFlight > 0;
+const WL_UNSURE = 'No answer came. It may have been saved all the same: press again and the page checks first.';
+const WL_DONE = 'Done: it had gone through the first time.';
+/* The last roster write whose answer was lost: `key` names the act, `done(lists)` tells from the desk's own lists whether it went through. Pressed
+   again, the same act looks there first, so it is never done twice, nor refused as a list that exists or a change made elsewhere. `once` (a move, a
+   split): pressed again after the panel has SHOWN it, it is a new act, so loadWatchlist forgets it then. */
+let wlUnsure = null;
+const wlSame = lists => JSON.stringify(lists.map(l => [String(l.title || '').trim().slice(0, 60), [...new Set((l.symbols || []).map(s => String(s).trim().toUpperCase()))]]).filter(l => l[0]));
+function wlSeen(lists) { if (wlUnsure && wlUnsure.once && wlUnsure.done(lists)) wlUnsure = null; }
+const WL_LATE = 'The answer came late: it was saved, and the panel shows it.';
 const WL_SAVING = 'Another roster change is being saved — try again in a moment';
 
 /* Resolve the band the owner acted on inside the AUTHORITATIVE roster.
@@ -102,7 +111,8 @@ function wlPick(lists, idx, title) {
   return named.length === 1 ? named[0] : null;
 }
 
-async function wlMutate(mutate) {
+/* `key`: this very act (what is pressed, and on what); `done(lists)`: it is true of the lists once done (left out: they are exactly the ones sent). */
+async function wlMutate(mutate, key, done) {
   wlInFlight++;
   /* NEVER rejects. The four roster dialogs reset `wlBusy` in straight-line code
      after this await, and their close functions refuse while it is set, so one
@@ -110,11 +120,11 @@ async function wlMutate(mutate) {
      leave the dialog unclosable, the page behind it inert and every later
      write refused in silence (audit I10). The save may or may not have landed
      before the throw, so the message says to check. */
-  try { return await wlMutateRun(mutate); }
+  try { return await wlMutateRun(mutate, key, done); }
   catch { return { ok: false, err: 'Something went wrong saving that — reload the page and check the list.' }; }
   finally { wlInFlight--; }
 }
-async function wlMutateRun(mutate) {
+async function wlMutateRun(mutate, key, done) {
   /* The PIN is the tab's own (deskGetWatchlists / deskSetWatchlists read it when handed null; desk_029, 2026-11-16).
      Still a read-modify-write against the AUTHORITATIVE roster, never a patch of the rendered payload: that omits
      unresolved symbols and can be an hour stale. */
@@ -125,10 +135,14 @@ async function wlMutateRun(mutate) {
     if (!got || !got.ok) return { ok: false, err: 'Could not load your watchlists — unlock again.' };
     lists = (got.lists || []).map(l => ({ title: l.title, symbols: (l.symbols || []).slice() }));
     version = got.version ?? null;
-  } catch {
-    return { ok: false, err: 'Could not reach the desk.' };
+  } catch (e) {
+    return { ok: false, err: deskWhy(e, 'Could not reach the desk.', 'No answer came, so nothing was changed. Try again.') };
   }
+  const again = wlUnsure && wlUnsure.key === key ? wlUnsure : null;
+  const wasDone = async () => { if (again.once) wlUnsure = null; await loadWatchlist(true); return { ok: true, done: true, err: null }; };
+  if (again && again.done(lists)) return wasDone();
   if (!mutate(lists)) return { ok: false, err: null };   /* no-op, not a failure */
+  const want = wlSame(lists);
   try {
     /* The version read a moment ago rides along, so the replace-all can only
        land on the roster it was computed from (desk_014). A conflict is
@@ -138,6 +152,9 @@ async function wlMutateRun(mutate) {
     const out = await deskSetWatchlists(pin, lists.filter(l => String(l.title || '').trim()), version);
     if (!out || !out.ok) {
       if (out && out.error === 'conflict') {
+        /* the first press landing between the read and this write is his own change, not somebody else's */
+        const now = again && await deskGetWatchlists(pin).catch(() => null);
+        if (now && now.ok && again.done(now.lists || [])) return wasDone();
         /* Repaint from the truth before telling the owner to retry, or the
            next attempt is built from the same stale render that just lost. */
         await loadWatchlist(true);
@@ -145,9 +162,13 @@ async function wlMutateRun(mutate) {
       }
       return { ok: false, err: 'The desk rejected the change.' };
     }
-  } catch {
-    return { ok: false, err: 'Could not reach the desk to save.' };
+  } catch (e) {
+    /* it may have been saved: the panel is read again meanwhile, so that it shows the desk's own list (`again`: true when it shows this done) */
+    const mine = wlUnsure = { key, done: done || (l => wlSame(l) === want), once: !done };
+    return { ok: false, err: deskWhy(e, 'Could not reach the desk to save. Press again: the page checks first whether it was saved.', WL_UNSURE), late: e && e.late,
+      again: loadWatchlist(true).then(() => mine.once && wlUnsure !== mine) };
   }
+  wlUnsure = null;
   /* force: past the feed cache AND every timeframe's slot, since the roster
      just changed for all of them */
   await loadWatchlist(true);
@@ -159,8 +180,13 @@ let wlQuickList = null;   /* {idx, title} — which band's + was pressed */
 
 /* The error line every dialog carries: text in, hidden when empty. Focus goes
    back to the opener on close (Codex review, PR #196) — see openModal. */
-function modalErr(id, msg) { deskErr(document.getElementById(id), msg); }
-function wlQuickErr(msg) { modalErr('wlQuickErr', msg); }
+/* `res`: a roster write that got no answer, so that a late one corrects the line. */
+function modalErr(id, msg, res) {
+  const p = document.getElementById(id);
+  deskErr(p, msg);
+  deskLate(res, p, WL_LATE);
+}
+function wlQuickErr(msg, res) { modalErr('wlQuickErr', msg, res); }
 
 function openWlQuickAdd(idx, title, invoker) {
   if (!wlCanEdit() || wlWriting()) { if (wlInFlight && !wlBusy) wlNote(WL_SAVING); return; }
@@ -216,23 +242,23 @@ async function submitWlQuickAdd() {
     if (!fresh.length) return false;
     l.symbols.push(...fresh);
     return true;
-  });
+  }, 'add ' + title + ' ' + syms, lists => lists.some(l => (idx === null ? (l.title || '').trim().toLowerCase() === title.toLowerCase() : l.title === title) && syms.every(s => l.symbols.includes(s))));
   wlBusy = false;
   free();
-  if (res.ok) { closeWlQuickAdd(); return; }
+  if (res.ok) { closeWlQuickAdd(); wlSaid(title, res); return; }
   input.focus();
   /* A pure duplicate is not an error worth a scary message, but it must not
      look like a successful add either. */
   wlQuickErr(res.err || (!found
     ? 'That list moved or was renamed — reload and try again.'
     : already.length === 1 ? already[0] + ' is already in ' + title + '.'
-    : 'Already in ' + title + '.'));
+    : 'Already in ' + title + '.'), res);
 }
 
 /* ── double-click to remove ────────────────────────────────────────────── */
 let wlRmTarget = null;            /* {sym, idx, title} awaiting confirmation */
 
-function wlRmErr(msg) { modalErr('wlRmErr', msg); }
+function wlRmErr(msg, res) { modalErr('wlRmErr', msg, res); }
 
 function openWlRemove(sym, idx, title, invoker) {
   if (!wlCanEdit() || wlWriting()) { if (wlInFlight && !wlBusy) wlNote(WL_SAVING); return; }
@@ -267,13 +293,13 @@ async function confirmWlRemove() {
     if (i < 0) return false;
     l.symbols.splice(i, 1);
     return true;
-  });
+  }, 'remove ' + title + ' ' + sym, lists => lists.some(l => l.title === title && !l.symbols.includes(sym)));
   wlBusy = false;
   free();
-  if (res.ok) { closeWlRemove(); return; }
+  if (res.ok) { closeWlRemove(); wlSaid(title, res); return; }
   wlRmErr(res.err || (!found
     ? 'That list moved or was renamed — reload and try again.'
-    : sym + ' was already gone from that list.'));
+    : sym + ' was already gone from that list.'), res);
 }
 
 /* ── create / delete a whole list ──────────────────────────────────────────
@@ -285,8 +311,8 @@ async function confirmWlRemove() {
    when the market is shut. */
 let wlDelTarget = null;   /* {idx, title} — which band's × was pressed */
 
-function wlNewErr(msg) { modalErr('wlNewErr', msg); }
-function wlDelErr(msg) { modalErr('wlDelErr', msg); }
+function wlNewErr(msg, res) { modalErr('wlNewErr', msg, res); }
+function wlDelErr(msg, res) { modalErr('wlDelErr', msg, res); }
 
 function openWlNewList(invoker) {
   if (!wlCanEdit() || wlWriting()) { if (wlInFlight && !wlBusy) wlNote(WL_SAVING); return; }
@@ -327,11 +353,11 @@ async function submitWlNewList() {
     }
     lists.push({ title: name, symbols: [] });
     return true;
-  });
+  }, 'new ' + name, lists => lists.some(l => l.title === name));
   wlBusy = false;
   free();
-  if (res.ok) { closeWlNewList(); return; }
-  wlNewErr(dupe ? 'You already have a list called “' + name + '”.' : (res.err || 'Could not create that list.'));
+  if (res.ok) { closeWlNewList(); wlSaid(name, res); return; }
+  wlNewErr(dupe ? 'You already have a list called “' + name + '”.' : (res.err || 'Could not create that list.'), res);
   if (input) input.focus();
 }
 
@@ -376,8 +402,9 @@ async function confirmWlDelList() {
   const btn = document.getElementById('wlDelConfirmBtn');
   wlBusy = true;
   const free = deskBusy(btn, 'Deleting…', [document.getElementById('wlDelCancelBtn')]);
-  let found = true;
+  let found = true, had = 0;   /* how many lists had this name: two can */
   const res = await wlMutate(lists => {
+    had = lists.filter(l => l.title === title).length;
     /* wlPick resolves by index, falling back to a unique title — so a roster
        that shifted under an open dialog deletes the list the owner POINTED AT
        or nothing at all, never whatever now sits at that index. */
@@ -387,13 +414,13 @@ async function confirmWlDelList() {
     if (at < 0) { found = false; return false; }
     lists.splice(at, 1);
     return true;
-  });
+  }, 'delete ' + title, lists => lists.filter(l => l.title === title).length < had);
   wlBusy = false;
   free();
-  if (res.ok) { closeWlDelList(); return; }
+  if (res.ok) { closeWlDelList(); wlSaid(title, res); return; }
   wlDelErr(res.err || (!found
     ? 'That list moved or was renamed — reload and try again.'
-    : 'Could not delete that list.'));
+    : 'Could not delete that list.'), res);
 }
 
 /* DOUBLE-CLICK a tile to reach the confirm dialog (owner ruling 2026-07-30,
@@ -561,11 +588,16 @@ async function openWlEditor() {
      real list on the strength of a draft that never reflected them. On failure
      the editor stays empty with the reason shown, and Save stays off. */
   let out = null, why = '';
-  try {
-    out = await deskGetWatchlists(pin);
-    if (!out || !out.ok) why = 'Could not load your watchlists — unlock again before editing.';
-  } catch { why = 'Could not reach the desk to load your watchlists.'; }
+  try { out = await deskGetWatchlists(pin); } catch (e) {
+    why = deskWhy(e, 'Could not reach the desk to load your watchlists.', 'No answer came with your watchlists, so nothing can be edited yet. Close this and open it again.');
+    deskLate(e, null, '', v => wlEditLand(gen, v, ''));   /* still open when it comes: the lists are drawn after all */
+  }
+  wlEditLand(gen, out, why);
+}
+function wlEditLand(gen, out, why) {
   if (gen !== wlEditGen) return;   /* closed (or closed and opened again) while the read was out */
+  const back = document.getElementById('wlEditBackdrop'), stamp = document.getElementById('wlEditStamp');
+  if (!why && (!out || !out.ok)) why = 'Could not load your watchlists — unlock again before editing.';
   wlEditLoaded = !why;
   wlEdit = why ? [] : (out.lists || []).map(l => ({ title: l.title, symbols: (l.symbols || []).slice() }));
   wlEditVersion = why ? null : out.version ?? null;
@@ -575,7 +607,7 @@ async function openWlEditor() {
   if (stamp) stamp.textContent = why ? '—' : wlEdit.length + (wlEdit.length === 1 ? ' list' : ' lists');
   /* the first list's name takes the focus the window opened with, unless the owner has moved it */
   const first = back.querySelector('.wl-edit-title'), at = document.activeElement;
-  if (first && (!at || at === document.body || at === closeBtn)) first.focus();
+  if (first && (!at || at === document.body || at === document.getElementById('wlEditCloseBtn'))) first.focus();
 }
 
 /* Re-read the roster into the OPEN modal after a conflict. Shares openWlEditor's
@@ -606,8 +638,21 @@ function closeWlEditor() {
   wlEditVersion = null;
 }
 
+/* The lists of every save of this opening (`gen`) of the editor whose answer was lost, in wlSame's words: any of them can be what the desk holds. */
+let wlEditSent = null;
+/* Send the draft. A conflict with the very lists he sent himself is that save having gone through: the same draft is done, and one edited since
+   is sent again on top of it. */
+async function wlEditSend(lists, gen) {
+  const out = await deskSetWatchlists(null, lists, wlEditVersion);
+  if (!out || out.error !== 'conflict' || !wlEditSent || wlEditSent.gen !== gen) return out;
+  const now = await deskGetWatchlists(null);   /* unreadable: it throws, and the draft stays as it is */
+  if (!now || !now.ok) return { ok: false };
+  const has = wlSame(now.lists || []);
+  if (!wlEditSent.wants.includes(has)) return out;
+  if (gen === wlEditGen) wlEditVersion = now.version ?? null;
+  return wlSame(lists) === has ? { ok: true, done: true } : deskSetWatchlists(null, lists, now.version ?? null);
+}
 async function saveWlEditor() {
-  const pin = null;   /* the tab's PIN, read by deskSetWatchlists (desk_029) */
   /* wlEditLoaded still gates this: a replace-all built from a draft that never
      loaded would delete real lists. */
   if (!wlEdit || !wlEditLoaded) return;
@@ -631,7 +676,7 @@ async function saveWlEditor() {
   wlEditErr('');
   wlInFlight++;
   try {
-    const out = await deskSetWatchlists(pin, lists, wlEditVersion);
+    const out = await wlEditSend(lists, gen);
     if (out && out.error === 'conflict') {
       /* The roster moved while this modal was open, so saving would delete
          whatever changed. Reload the draft IN PLACE — closing it would throw
@@ -649,11 +694,17 @@ async function saveWlEditor() {
       return;
     }
     if (!out || !out.ok) { fail('The desk rejected the save — try again.'); return; }
+    wlEditSent = null;
     if (gen === wlEditGen) closeWlEditor();
     /* force past the feed's cache so the panel shows the roster just saved */
     await loadWatchlist(true);
-  } catch {
-    fail('Could not reach the desk to save.');
+    if (out.done) wlSaid('', out);
+  } catch (e) {
+    wlEditSent = { gen, wants: [...(wlEditSent && wlEditSent.gen === gen ? wlEditSent.wants : []), wlSame(lists)] };
+    fail(deskWhy(e, 'Could not reach the desk to save. Press Save again: the page checks first whether it went through.', 'No answer came. Your lists may have been saved all the same: press Save again and the page checks first.'));
+    loadWatchlist(true);
+    deskLate(e, gen === wlEditGen ? document.getElementById('wlEditErr') : null, 'The answer came late: your lists were saved.',
+      (v, ok) => { if (ok && gen === wlEditGen && v.version != null) wlEditVersion = v.version; });
   } finally {
     wlInFlight--;
     free();
