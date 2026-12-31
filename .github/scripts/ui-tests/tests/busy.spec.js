@@ -603,7 +603,7 @@ test('S104: every kind of control sinks in while it is held, on the light panels
       return null;
     });
     if (!at) { skipped.push(kinds[i]); continue; }                  // covered by something else at this width
-    const look = () => n.evaluate((e) => ({ shadow: getComputedStyle(e).boxShadow, size: [e.offsetWidth, e.offsetHeight], next: e.nextElementSibling ? e.nextElementSibling.offsetLeft + ',' + e.nextElementSibling.offsetTop : '' }));
+    const look = () => n.evaluate((e) => ({ shadow: getComputedStyle(e).boxShadow, moves: ['transform', 'translate', 'scale', 'filter'].map((k) => getComputedStyle(e)[k]).join(), size: [e.offsetWidth, e.offsetHeight], next: e.nextElementSibling ? e.nextElementSibling.offsetLeft + ',' + e.nextElementSibling.offsetTop : '' }));
     await page.mouse.move(at.x, at.y);
     const rest = await look();
     await page.mouse.down();
@@ -612,6 +612,7 @@ test('S104: every kind of control sinks in while it is held, on the light panels
     await page.mouse.up();
     if (!/inset/.test(held.shadow) || held.shadow === rest.shadow) bad.push(`${kinds[i]}: no pressed look (${held.shadow})`);
     if (JSON.stringify([rest.size, rest.next]) !== JSON.stringify([held.size, held.next])) bad.push(`${kinds[i]}: it or its neighbour moved`);
+    if (held.moves !== rest.moves) bad.push(`${kinds[i]}: pressed by more than a shadow (${held.moves}), which can lose the press`);
   }
   expect(bad, 'every kind sinks in, and only that').toEqual([]);
   expect(skipped.length, `few were out of reach (${skipped.join(' ')})`).toBeLessThan(8);
@@ -621,13 +622,12 @@ test('S104: every kind of control sinks in while it is held, on the light panels
   for (const s of ['.area-charts', '#layersPanel', '#gaugesPanel', '#simPanel']) expect(await press(s), `${s} presses in light`).toMatch(/255/);
   expect(await press('.area-watchlist')).toMatch(/0,\s*0,\s*0/);
 
-  // a free-standing button shrinks, and a press let go on the edge it left is still a press
+  // a press on a button's very edge is a press
   const btn = page.locator('#heatToggle');
   await btn.scrollIntoViewIfNeeded();
   const was = await btn.textContent(), b = await btn.boundingBox();
   await page.mouse.move(b.x + 0.5, b.y + b.height / 2);
   await page.mouse.down();
-  expect(await btn.evaluate((e) => getComputedStyle(e).transform)).toMatch(/0\.97/);
   await page.mouse.up();
   await expect(btn, 'the outer edge still presses').not.toHaveText(was);
 });

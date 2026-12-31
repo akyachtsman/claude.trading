@@ -26,7 +26,8 @@ The rule is the shared one (design.md → "Every press answers at once"); this i
 
 - **Pressed:** one CSS rule in `styles/legacy.css` ("pressed and busy") for every button, link, summary, sortable heading and clickable tile:
   an inner shadow and a tint, never transitioned, no change of size. The colours are `--color-press` / `--color-press-tint`; `.area-charts` and
-  `.ly-scope` set light ones. `.legacy-btn` also shrinks to 97%, with a ring (`::after`) that keeps its old edge pressable.
+  `.ly-scope` set light ones. A shadow only: `transform`,
+  `translate`, `scale` and `filter` move the press area and can lose the press (design.md section 4).
 - **Busy:** `deskBusy(button, label, held)` in `scripts/core/busy.js` is the FIRST step of a handler whose act waits; the function it returns
   gives the button back (label, name, `disabled`, focus). `held` = the fields and the Cancel that wait with it. A repaint may replace the
   button meanwhile: giving back a detached one does nothing.
