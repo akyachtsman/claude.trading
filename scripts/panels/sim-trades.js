@@ -176,18 +176,19 @@ async function simLoad() {
   return simLoading;
 }
 /* A press that writes carries an id of its own (desk_031): sent again for the same act, because its answer was lost, the server
-   knows it and says it is done. Something typed differently, or an answer, makes the next press a new one. */
+   knows it and says it is done. Something typed differently, an answer, or a window or form opened anew makes the next press a new one. */
 const simPress = { id: '', what: '' };
 function simPressId(what) {
   const key = JSON.stringify(what);
   if (simPress.what !== key) Object.assign(simPress, { id: crypto.randomUUID(), what: key });
   return simPress.id;
 }
-const simAnswered = out => { if (!out.lost) simPress.what = ''; return out; };
+function simPressDone(id) { if (simPress.id === id) simPress.what = ''; }   /* not a newer press's */
 async function simSave(trade) {
   if (DESK.mode === 'demo') { simTrades.push({ ...trade, id: 'd' + (++simDemoId) }); return { ok: true }; }
   const { sym, side, qty, entry, note } = trade;
-  const out = simAnswered(await deskSimOpen(simPin(), simPressId(['open', sym, side, qty, entry, note]), trade));
+  const press = simPressId(['open', sym, side, qty, entry, note]), out = await deskSimOpen(simPin(), press, trade);
+  if (!out.lost) simPressDone(press);
   if (out.ok) await simLoad();
   return out;
 }
@@ -227,7 +228,8 @@ async function simClosePart(id, qty, exit, exitSnap, seen) {
     t.qty -= qty;
     return { ok: true };
   }
-  const out = simAnswered(await deskSimClosePart(simPin(), simPressId(['part', id, qty, exit]), id, seen, qty / simFacOf(id), exit * simFacOf(id), simExitUnits(exitSnap, simFacOf(id))));
+  const press = simPressId(['part', id, qty, exit]), out = await deskSimClosePart(simPin(), press, id, seen, qty / simFacOf(id), exit * simFacOf(id), simExitUnits(exitSnap, simFacOf(id)));
+  if (!out.lost) simPressDone(press);
   if (out.ok || out.changed) await simLoad();
   return out;
 }
@@ -601,6 +603,7 @@ let simWin = null;   /* the open window: { id, opener, html: what was drawn, clo
 function openSimDetail(id, opener) {
   const t = simTrades.find(x => String(x.id) === String(id)), back = document.getElementById('simDetailBackdrop');
   if (!t || !back) return;
+  simPress.what = '';
   simWin = { id: t.id, opener, html: '', closed: !!t.closedAt, lost: false };
   document.getElementById('simDetailBody').textContent = '';
   simDetailFill(t);
@@ -623,9 +626,10 @@ function simDetailFresh() {
     simDetailErr('This trade is no longer in the list: it has been removed.');
     return;
   }
-  const at = [panel.scrollTop, body.scrollTop];
+  const at = [panel.scrollTop, body.scrollTop], wide = [...body.querySelectorAll('.sim-wrap')].map(n => n.scrollLeft);
   liveKeepFocus(back, n => n.id, () => simDetailFill(t));
   [panel.scrollTop, body.scrollTop] = at;
+  body.querySelectorAll('.sim-wrap').forEach((n, i) => { n.scrollLeft = wide[i] || 0; });
   if (t.closedAt && !simWin.closed) { simWin.closed = true; simDetailErr('This trade has been closed since the window was opened.'); }
 }
 function simDetailFill(t) {
@@ -826,12 +830,12 @@ function simDetailFill(t) {
 function simDetailErr(msg) { modalErr('simDetailErr', msg); }
 /* A write that failed. With no answer the list is read at once, for him to check, and again when the answer comes late. */
 function simFail(out, id, msg) {
-  const p = document.getElementById(id);
+  const p = document.getElementById(id), win = simWin, press = simPress.id;
   deskErr(p, out.error || msg);
   if (!out.lost) return;
   const again = async () => { await simLoad(); renderSim(); };
   again();   /* the window keeps what was sent (simWin.lost), so pressing again sends the same sale */
-  deskLate(out, p, 'The answer came late: it went through, and the list shows it.', () => { if (simWin) Object.assign(simWin, { lost: false, closed: true }); simPress.what = ''; return again(); });
+  deskLate(out, p, 'The answer came late: it went through, and the list shows it.', () => { if (win) Object.assign(win, { lost: false, closed: true }); simPressDone(press); return again(); });
 }
 
 /* ── the open-a-trade dialog ── */
@@ -910,7 +914,7 @@ async function simFormLookup() {
 function openSimTrade(sym, opener, note) {
   const back = document.getElementById('simTradeBackdrop');
   if (!back || !simOn()) return;
-  simForm.under = ''; simForm.underPx = NaN;
+  simForm.under = ''; simForm.underPx = NaN; simPress.what = '';
   const p = sym ? simParseSym(sym) : null;
   simForm.kind = p && p.kind === 'option' ? 'option' : 'stock'; simForm.side = 'buy';
   document.getElementById('simTradeForm').reset();

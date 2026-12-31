@@ -966,7 +966,7 @@ function askHistoryShow(rows) {
       if (n.classList.contains('ask-a') && !n.classList.contains('ask-a--stopped')) g.a = n;
     }
   }
-  const same = (g, r) => !g.row && g.q.textContent === r.question && (g.a ? g.a.textContent === r.answer : null);
+  const same = (g, r) => !g.row && askWords(g.q.textContent) === askWords(r.question) && (g.a ? g.a.textContent === r.answer : null);
   const left = rows.filter(r => { const g = groups.find(x => same(x, r)); if (g) { g.row = r; g.q.dataset.kept = '1'; } return !g; });
   for (const g of groups) if (!g.row && g.q.dataset.kept && rows.length < ASK_KEPT_MAX) for (const n of g.nodes) n.remove();
   for (const r of left) {
@@ -985,7 +985,8 @@ function askHistoryShow(rows) {
   thread.scrollTop = atEnd ? thread.scrollHeight : at;
 }
 liveJoin({
-  data: ['chat'], area: '#askBody', open: () => !!askOn, held: () => askInUse() || askOn.ui.loading, now: () => askOn.ui.thread.lastChild,
+  data: ['chat'], area: '#askBody', open: () => !!askOn, held: () => (askInUse() && (askBusy || askOn.ui.input.value.trim() !== askOn.ui.sent)) || askOn.ui.loading,   /* a question sent and left in the box is not being typed */
+  now: () => askOn.ui.thread.lastChild,
   read: () => deskChatHistory(deskTabPin()),
   show: askHistoryShow,
 });
@@ -1045,7 +1046,8 @@ function askWireClear(ui, pinNow) {
 let askLost = null;   /* { q, at, ran, el, told }: the last question whose answer was lost, when it went out, how long it was out, its line in the thread, and whether he was told that it may still be running */
 /* A lost question may still be running: `most` is the desk's own limit on one (350 s), and a little; one that failed within `quick` never got there. */
 const ASK_RUN = { quick: 3_000, most: 360_000 };
-const askWords = q => String(q || '').replace(/\s+/g, ' ').trim();   /* as the desk stores it */
+/* As the desk stores it: without the typed "/verify" (desk-ask's VERIFY_MARK), its spaces single. */
+const askWords = q => String(q || '').replace(/(?:^|\s)[/!]?ask[_-]?verify\b|(?:^|\s)[/!]verify\b/i, ' ').replace(/\s+/g, ' ').trim();
 function askSender(ui, write, authed, pinNow) {
   const { thread, input, btn, stopBtn, clearBtn, err, setVerify } = ui;
   const { appendSources, appendModelProof, appendWhen, askedModelTag } = write;
@@ -1053,6 +1055,7 @@ function askSender(ui, write, authed, pinNow) {
     if (askBusy && btn.getAttribute('aria-busy') !== 'true') deskErr(err, 'Your last question is still being answered. Ask this one when it is done.', btn);   /* the panel was drawn again meanwhile: its button does not say "Asking…" */
     if (!q || askBusy) return;
     askBusy = true;
+    ui.sent = q;
     err.hidden = true;
     /* The composer STAYS ENABLED while a question is in flight (owner request
        2026-08-01). Disabling it was the old way of saying "busy", but it also
@@ -1101,6 +1104,7 @@ function askSender(ui, write, authed, pinNow) {
           ? 'No answer came. The desk may still finish this one: ask it again and the page checks first.'
           : 'No answer came. The desk may still finish this one, and it counts toward today’s open questions either way.') });
     const arrivedAt = new Date().toISOString();   // when the reply landed, read before anything is drawn
+    if (input.value.trim() === q) liveTyped.delete(input);
     askLost = res && res.lost ? { q: askWords(q), at: askedAt, ran: Date.now() - askedAt, el: qEl } : null;
     free(); input.disabled = btn.disabled = !!ui.loading;   /* the history's load gives them back if it is still out */
     stopBtn.hidden = true;

@@ -136,13 +136,13 @@ function accountsAsLeft(grid) {
   const keys = 'button, th', held = document.activeElement;
   return new Map([...grid.querySelectorAll('.account[data-key]')].map(p => {
     const ths = [...p.querySelectorAll('th')], by = ths.findIndex(t => t.getAttribute('aria-sort') !== 'none'), dir = by < 0 ? '' : ths[by].getAttribute('aria-sort');
-    const box = p.querySelector('.acct-positions'), at = box.scrollTop, focus = [...p.querySelectorAll(keys)].indexOf(held);
+    const box = p.querySelector('.acct-positions'), at = [box.scrollLeft, box.scrollTop], focus = [...p.querySelectorAll(keys)].indexOf(held);
     return [p.dataset.key, {
       open: !box.hidden,
       put(next) {
         const th = by < 0 ? null : next.querySelectorAll('th')[by];
         while (th && th.getAttribute('aria-sort') !== dir) th.click();
-        next.querySelector('.acct-positions').scrollTop = at;
+        next.querySelector('.acct-positions').scrollTo(...at);
         if (focus >= 0) next.querySelectorAll(keys)[focus].focus({ preventScroll: true });
       },
     }];

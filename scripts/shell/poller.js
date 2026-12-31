@@ -170,7 +170,7 @@ function retickStamps() {
   relampFeeds(true);   /* a poller that stopped landing lamps STALE by age, not never */
   stripUpdate();       /* the strip's tooltips say when the next refresh is due */
 }
-setInterval(retickStamps, STAMP_TICK_MS);
+setInterval(() => liveStill(retickStamps), STAMP_TICK_MS);   /* a longer stamp can wrap onto a second line */
 
 /* 5 min while the US session is open, 60 min closed (Clarification 6) — plus a
    short post-close settle grace (withinCloseSettleGrace, data.js) that keeps the

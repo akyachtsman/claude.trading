@@ -17,7 +17,7 @@
    whether this tab may still see the desk. It answers null (no answer) or what the screens' reads may use. */
 const LIVE_EVERY_MS = 60_000, LIVE_HELD_MS = 250, LIVE_AGAIN_MS = [5_000, 15_000, 30_000, 60_000];
 const liveScreens = [], liveTyped = new Set();
-let liveFirst = async () => ({}), liveTimer = 0, livePressed = null, liveDragged = null;
+let liveFirst = async () => ({}), liveAsking = null, liveTimer = 0, livePressed = null, liveDragged = null;
 const liveOn = () => DESK.mode !== 'demo' && DESK.authed && !document.hidden;
 function liveJoin(screen) { liveScreens.push(Object.assign(screen, { due: false, out: false, hit: false, fails: 0, at: 0 })); }
 function liveDue(names) {
@@ -33,15 +33,20 @@ function liveHands(area) {
   return livePressIn(area) || [...liveTyped].some(f => f.closest(area)) || [...document.querySelectorAll('[aria-busy="true"]')].some(b => b.closest(area));
 }
 const liveHeld = s => liveHands(s.area) || !!(s.held && s.held());
+/* One question at a time, however many rounds start while it is out: a PIN that is no longer right is one counted miss, not three. */
+function liveAsk() {
+  liveAsking = liveAsking || liveFirst().catch(() => null).finally(() => { liveAsking = null; });
+  return liveAsking;
+}
 /* `ask`: a round of the minute asks `liveFirst` even when every screen has to wait, so that access that has ended is noticed
    with a form open too. */
 function liveRound(ask) {
   clearTimeout(liveTimer);
   if (!liveOn()) return;   /* what is due stays due: coming back starts a round */
-  let first = ask ? liveFirst().catch(() => null) : null;
+  let first = ask ? liveAsk() : null;
   for (const s of liveScreens) {
     if (!s.due || s.out || s.at > Date.now() || (s.open && !s.open()) || liveHeld(s)) continue;
-    first = first || liveFirst().catch(() => null);
+    first = first || liveAsk();
     liveRead(s, first);
   }
   const waiting = liveScreens.filter(s => s.due && !s.out && (!s.open || s.open()));
@@ -65,12 +70,14 @@ function liveKeepFocus(box, key, draw) {
   const again = !was || held.isConnected ? null : [...box.querySelectorAll('button, input, a, summary, [tabindex]')].find(n => key(n) === was);
   if (again) again.focus({ preventScroll: true });
 }
-/* A panel above the view that grows or shrinks moves what is being read; most browsers hold the page themselves, Safari does not. */
+/* A panel above the view that grows or shrinks moves what is being read; most browsers hold the page themselves, Safari does not.
+   What is being read = the first panel that reaches into the upper third of the screen and past it. */
 function liveStill(draw) {
-  const top = CSS.supports('overflow-anchor', 'auto') ? null : [...document.querySelectorAll('#main section.panel:not(.modal-panel)')].find(n => n.getBoundingClientRect().bottom > 0);
+  const top = CSS.supports('overflow-anchor', 'auto') ? null : [...document.querySelectorAll('#main section.panel:not(.modal-panel)')].find(n => n.getBoundingClientRect().bottom > innerHeight / 3);
   const at = top ? top.getBoundingClientRect().top : 0;
   draw();
-  if (top && top.isConnected) scrollBy(0, top.getBoundingClientRect().top - at);
+  const by = top && top.isConnected ? top.getBoundingClientRect().top - at : 0;
+  if (by) scrollBy(0, by);   /* never without need: it would stop a page still gliding */
 }
 function liveStart() {
   setInterval(() => liveDue(), LIVE_EVERY_MS);

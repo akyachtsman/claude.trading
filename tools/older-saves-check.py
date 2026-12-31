@@ -105,8 +105,9 @@ def together(first, second):
         got.append(line)
     t0 = time.time()
     b = subprocess.Popen(['psql', '-q', '-X', '-At', '-d', DB, '-c', f'set role anon; select {second}'], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    time.sleep(0.5)
-    waited = b.poll() is None
+    waited = False
+    while not waited and b.poll() is None and time.time() < t0 + 10:   # until the second is seen waiting for the first's lock, or is through
+        waited = ask(f"select count(*) from pg_stat_activity where datname = '{DB}' and wait_event_type = 'Lock'") == '1'
     a.stdin.write('commit;\n'); a.stdin.close(); a.wait()
     out = b.communicate()[0]
     return json.loads(''.join(got) or '{}'), json.loads(out or '{}'), waited
