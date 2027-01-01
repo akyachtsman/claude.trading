@@ -115,6 +115,8 @@ async function two(page, browser) {
 }
 /** Nobody touches the watcher: a minute goes by. */
 const minute = (page) => page.clock.runFor(61_000);
+/** Every read that was out has landed, and what it brought is drawn. */
+const settled = (page) => page.waitForFunction(() => !liveScreens.some((s) => s.out));
 /** The server does the act and its answer never comes: pressed, then the time limit (cut to half a second here) goes by. The next press has the usual one. */
 async function lost(page, desk, name, press) {
   await page.evaluate((n) => { DESK_WAIT['rpc:' + n] = 500; }, name);
@@ -232,8 +234,16 @@ test('S108: a trade opened, part sold or closed on another device shows without 
   await expect(page.locator('#simDetailErr')).toHaveText('This trade has been closed since the window was opened.');
   await expect(page.locator('#simCloseBtn')).toHaveCount(0);
   desk.trades = desk.trades.filter((t) => t.id !== 1);
+  await page.locator('#simRemoveBtn').focus();
   await minute(page);
   await expect(page.locator('#simDetailErr')).toContainText('has been removed');
+  await expect(page.locator('#simDetailClose'), 'the button it was on is gone: Close has the focus').toBeFocused();
+  const said = () => page.evaluate(() => document.getElementById('simDetailErr').deskSaid), once = await said();
+  desk.asked.length = 0;
+  await minute(page);
+  await expect.poll(() => desk.asked).toContain('desk_sim_list');
+  await settled(page);
+  expect(await said(), 'said once: each time it is said, the window scrolls to it').toBe(once);
   await page.keyboard.press('Escape');
   await expect(rows(page)).toHaveCount(1);
   expect(errs).toEqual([]);
@@ -254,6 +264,12 @@ test('S109: the broker import shows on the accounts, the charts column and the l
   await expect(acct.locator('tbody tr').first()).toContainText('ZZTWO');
   await acct.locator('th', { hasText: 'Symbol' }).focus();
   await page.evaluate(() => { document.querySelector('[data-kind="real"]').click(); });
+  // a round with nothing new tells how old the import is, and draws nothing again: what is selected stays selected
+  const lamp = await acct.locator('.lamp').textContent();
+  await page.evaluate(() => { const a = document.querySelector('#accountGrid .account'); a.kept = true; a.querySelector('.lamp').textContent = 'an old age'; });
+  await minute(page);
+  await expect(acct.locator('.lamp')).toHaveText(lamp);
+  expect(await page.evaluate(() => document.querySelector('#accountGrid .account').kept)).toBe(true);
   desk.accounts = [account('2026-11-18', [{ sym: 'ZZPOS', qty: 400, mkt: 40000, dayPct: 1, unrl: 100 }, { sym: 'ZZTWO', qty: 10, mkt: 900, dayPct: 0, unrl: -5 }, { sym: 'ZZADD', qty: 7, mkt: 700, dayPct: 0, unrl: 0 }])];
   await acct.locator('th', { hasText: 'Symbol' }).focus();
   await page.addStyleTag({ content: '.acct-positions table { min-width: 3000px; }' });   // as on a narrow phone
@@ -350,11 +366,15 @@ test('S110: the watchlists, the conversation, the model switch and an open symbo
   await page.locator('#wlStrip .wl-tile[data-sym="ZZWA"]').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('#wlDetailQuote')).toContainText('60');
+  await page.evaluate(() => { document.querySelector('#wlDetailQuote .wl-detail-last').kept = true; document.getElementById('wlDetailStamp').textContent = 'an old age'; });
+  await minute(page);
+  await expect(page.locator('#wlDetailStamp')).not.toHaveText('an old age');
+  expect(await page.evaluate(() => document.querySelector('#wlDetailQuote .wl-detail-last').kept), 'the same answer draws nothing again').toBe(true);
   desk.price = 88; desk.half = true;   // the chart comes and the price does not: neither is shown
   desk.asked.length = 0;
   await minute(page);
   await expect.poll(() => desk.asked.filter((n) => n === 'quote-proxy').length).toBeGreaterThan(1);
-  await page.waitForFunction(() => !liveScreens.some((s) => s.out));
+  await settled(page);
   await expect(page.locator('#wlDetailQuote')).toContainText('60');
   desk.price = 77; desk.half = false;
   await minute(page);
@@ -488,7 +508,7 @@ test('S112: an update waits for the hands on the screen, gives way to the person
   await expect.poll(() => desk.waiting.length).toBe(1);
   await page.evaluate(() => openModal(document.getElementById('sysPromptBackdrop'), {}));
   desk.go();
-  await page.waitForFunction(() => !liveScreens.some((s) => s.out));
+  await settled(page);
   await expect(rows(page)).toHaveCount(3);
   await page.keyboard.press('Escape');
   await page.clock.runFor(300);

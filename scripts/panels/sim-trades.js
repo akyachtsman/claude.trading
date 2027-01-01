@@ -599,7 +599,7 @@ function simRow(t, n) {
 
 /* ── the detail window: numbers per period, the readings then and now, close or remove ──
    Open, it is drawn again with the list (simDetailFresh), so it shows what the trade holds and has made now. */
-let simWin = null;   /* the open window: { id, opener, html: what was drawn, closed, lost: a sale no answer came to } */
+let simWin = null;   /* the open window: { id, opener, html: what was drawn, closed, gone: it has been said so, lost: a sale no answer came to } */
 function openSimDetail(id, opener) {
   const t = simTrades.find(x => String(x.id) === String(id)), back = document.getElementById('simDetailBackdrop');
   if (!t || !back) return;
@@ -621,7 +621,9 @@ function simDetailFresh() {
   if (m && m.opener && !m.opener.isConnected) m.opener = document.querySelector('#simList [data-id="' + CSS.escape(simWin.id) + '"]') || document.getElementById('simAddBtn');
   const t = simTrades.find(x => String(x.id) === String(simWin.id)), panel = document.getElementById('simDetailPanel'), body = document.getElementById('simDetailBody');
   if (!t) {
-    if (!simLoaded) return;
+    if (!simLoaded || simWin.gone) return;
+    simWin.gone = true;   /* said once: saying it scrolls to it */
+    if (body.contains(document.activeElement)) document.getElementById('simDetailClose').focus({ preventScroll: true });
     for (const n of body.querySelectorAll('input, button')) n.disabled = true;
     simDetailErr('This trade is no longer in the list: it has been removed.');
     return;

@@ -153,8 +153,8 @@ function wlDetailRead(sym, tf) {
     deskQuote(sym, 'info').catch(() => null),
   ]);
 }
-function wlDetailShow([barsRes, infoRes], tf) {
-  const wantIntraday = tf === '1d';
+function wlDetailShow([barsRes, infoRes], tf, again) {   /* `again`: a finished window read once more, by nobody's press */
+  const wantIntraday = tf === '1d', had = JSON.stringify([wlDetail.bars, wlDetail.info]);
   let series = barsRes && barsRes.ok && barsRes.series ? barsRes.series : null;
   if (series && wantIntraday) series = wlDetailLastSession(series);
   else if (series) series = wlSliceTail(series, WL_DETAIL_SPAN[tf] || 252);
@@ -162,7 +162,7 @@ function wlDetailShow([barsRes, infoRes], tf) {
   wlDetail.info = infoRes && infoRes.ok && infoRes.info ? infoRes.info : null;
   wlDetail.asOf = barsRes && barsRes.asOf ? String(barsRes.asOf).slice(0, 10) : null;
   wlDetail.at = infoRes && infoRes.asOf ? infoRes.asOf : (barsRes ? barsRes.asOf : null);
-  renderWlDetail();
+  renderWlDetail(again && JSON.stringify([wlDetail.bars, wlDetail.info]) === had);
 }
 
 /* Keep only the newest session's bars from the 5-day intraday feed, so 1D means
@@ -187,7 +187,7 @@ function wlSliceTail(s, n) {
   return { t: cut('t'), o: cut('o'), h: cut('h'), l: cut('l'), c: cut('c'), v: cut('v') };
 }
 
-function renderWlDetail() {
+function renderWlDetail(same) {   /* `same`: this very answer is on the screen, and only its age is told again */
   if (!wlDetail.sym) return;
   const demo = DESK.mode === 'demo';
   const info = wlDetail.info;
@@ -222,6 +222,7 @@ function renderWlDetail() {
       stampEl.textContent = lamp.stamp || '';
     }
   }
+  if (same) return;
 
   renderWlDetailQuote(info, bars, wlDetail.tf === '1d');
   renderWlDetailStats(info, demo);
@@ -483,5 +484,5 @@ liveJoin({
   data: ['prices'], area: '#wlDetailBackdrop', now: () => wlDetail.seq,
   open: () => !!wlDetail.sym && !wlDetail.loading,
   read: async () => { const got = await wlDetailRead(wlDetail.sym, wlDetail.tf); return got.every(r => r && r.ok) ? got : null; },
-  show: got => wlDetailShow(got, wlDetail.tf),
+  show: got => wlDetailShow(got, wlDetail.tf, true),
 });

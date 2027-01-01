@@ -79,7 +79,7 @@ The rule is the shared one (design.md → "A screen left open"); this is how the
 - **What holds an update back:** a press held or waiting in that area, something typed there and not sent, a drag, any dialog that is not a plain
   view (`openModal(back, { view: true })`), a trade window with an unanswered sale. It is drawn as soon as that is over.
 - **What drops an answer:** `now()` differs after the read (the person's own request got there first), a press or a key in the area meanwhile. It is read again.
-- **Nothing jumps:** `liveKeepFocus` puts the focus back on the control of the same name; `liveStill` holds the page where the browser does not (Safari).
+- **Nothing jumps:** an answer that says what is on the screen already draws nothing again, only its age is told (Accounts, the symbol window). `liveKeepFocus` puts the focus back on the control of the same name; `liveStill` holds the page where the browser does not (Safari).
   A repaint keeps open tables, sort orders and scroll (`accountsAsLeft`, `askHistoryShow`).
 - **An older window never undoes a newer save:** the schedule, the system prompt and a part sale send what the window read; the database compares under a lock and
   refuses with `changed` (`desk_031`). The watchlists do it with their version (`desk_014`).

@@ -15,14 +15,16 @@ function renderPrivate(late) {   /* `late`: nobody pressed for this redraw just 
   }
 }
 
-function accountsPaint() {
+function accountsPaint(same) {   /* `same`: these very accounts are on the screen, and only how old they are is told again */
   const lamp = DESK.mode === 'demo'
     ? { cls: 'lamp--demo', text: 'Demo' }
     : accountsLampFor(DESK.privateAsOf, DESK.privateSyncedAt, new Date());
   const acctStamp = document.getElementById('accountsStamp');
   if (acctStamp) acctStamp.classList.toggle('stamp--alert', !!lamp.alert);   /* the IBKR token is about to expire, or has */
   if (acctStamp) acctStamp.textContent = lamp.stamp || (DESK.mode === 'demo' ? fmtUpdated(null, lastLabel()).replace('Last updated', 'Accounts synced') : '');
-  renderAccounts(DESK.data.accounts, lamp);
+  const lamps = document.querySelectorAll('#accountGrid .account .lamp');
+  if (!same || !lamps.length) { renderAccounts(DESK.data.accounts, lamp); return; }
+  for (const n of lamps) { n.className = 'lamp ml-auto ' + lamp.cls; n.textContent = lamp.text; }
 }
 function accountsKeep(payload) {
   const { accounts, labels, asOf, syncedAt } = mapDashboardPayload(payload);
@@ -38,8 +40,9 @@ liveJoin({
   show: payload => {
     const had = JSON.stringify([DESK.data.accounts, DESK.privateSyncedAt]);
     accountsKeep(payload);
-    accountsPaint();   /* also when nothing is new: its lamp tells how old the import is */
-    if (JSON.stringify([DESK.data.accounts, DESK.privateSyncedAt]) === had) return;
+    const same = JSON.stringify([DESK.data.accounts, DESK.privateSyncedAt]) === had;
+    accountsPaint(same);
+    if (same) return;
     wbRepaintRail();
     renderSim();
     simRefreshQuotes(false).then(renderSim);
