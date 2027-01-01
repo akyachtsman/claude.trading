@@ -326,8 +326,9 @@ function wlNote(msg, how) {
   hint.classList.toggle('is-error', how === 'error');
   hint.setAttribute('role', how === 'error' ? 'alert' : 'status');
   clearTimeout(wlNote.t);
-  if (how === 'hold') return;
+  if (how === 'hold') return hint;
   wlNote.t = setTimeout(() => { hint.textContent = ''; hint.hidden = true; }, 4000);
+  return hint;
 }
 
 /* A hand-made order can only survive under Manual — any other key re-sorts on
@@ -536,25 +537,40 @@ async function wlMoveBand(idx, delta, btn) {
     const [moved] = lists.splice(at, 1);
     lists.splice(to, 0, moved);
     return true;
-  });
+  }, 'move ' + [idx, title, delta]);
   free();
-  if (!res.ok) wlFail(title, res.err || WL_CHANGED);
+  if (!res.ok) wlFail(title, res.err || WL_CHANGED, res); else wlSaid(title, res);
 }
 
 /* A refused edit of a list says so IN that list's band, beside the control that was pressed: the panel is taller than the
    screen and its header can be far above. It is drawn into the band rather than kept, so the next repaint of the panel
-   takes it away, and so does the next edit (`wlFail(null)`). */
+   takes it away, and so does the next edit (`wlFail(null)`). With no answer (`res.again`) the panel is being read again
+   meanwhile: the line is put back once after that repaint, and goes when the late answer has the panel read once more. */
 const WL_CHANGED = 'That list changed — try again';
-function wlFail(title, msg) {
+let wlFailSeq = 0;
+function wlFail(title, msg, res) {
+  const seq = ++wlFailSeq;
+  if (res && res.again) res.again.then(shown => { if (seq === wlFailSeq) wlFailDraw(title, shown ? WL_SHOWN : msg, shown); }).catch(() => {});
+  deskLate(res, null, '', (v, ok) => {
+    if (seq !== wlFailSeq) return;
+    if (ok) wlFailSeq++; else wlFail(title, 'The answer came late: it was refused, and nothing was changed. Try again.');
+  });
+  wlFailDraw(title, msg);
+}
+const WL_SHOWN = 'It went through after all: the list shows it.';
+/* An act pressed again whose first press had done it: said in that list's band (or the panel's note, when the list has none). */
+function wlSaid(title, res) { if (res.done) { wlFailSeq++; wlFailDraw(title, WL_DONE, true, true); } }
+function wlFailDraw(title, msg, done, show) {   /* `show`: bring it into view wherever the page stands (he pressed in a window over it) */
   for (const n of document.querySelectorAll('#wlStrip .wl-band-err')) n.remove();
   if (title == null) return;
-  const group = [...document.querySelectorAll('#wlStrip .mkt-group')].find(g => g.getAttribute('aria-label') === title);
+  const groups = [...document.querySelectorAll('#wlStrip .mkt-group')], name = g => g.getAttribute('aria-label') || '';
+  const group = groups.find(g => name(g) === title) || groups.find(g => name(g).toLowerCase() === title.toLowerCase());   /* the panel's + writes "Radar" to a list called "radar" too */
   const box = group && group.querySelector('.mkt-group-tiles');
-  if (!box) { wlNote(msg, 'error'); return; }
+  if (!box) { const n = wlNote(msg, done ? '' : 'error'); if (show && n) n.scrollIntoView({ block: 'nearest' }); return; }
   const p = el('p', 'wl-band-err');
   p.setAttribute('role', 'alert');
   box.prepend(p);
-  deskErr(p, msg, group);   /* a long list: its top can be off the screen when a tile further down is moved */
+  deskErr(p, msg, show ? null : group, done);   /* a long list: its top can be off the screen when a tile further down is moved */
 }
 
 async function wlCommitMove(from, to, sym) {
@@ -604,10 +620,10 @@ async function wlCommitMove(from, to, sym) {
       dst.symbols.splice(pos, 0, sym);
     }
     return true;
-  });
+  }, ['tile', from.band, from.title, sym, to.band === 'trash' ? '' : to.title, to.band, to.idx].join(' '));
   if (tile) tile.removeAttribute('aria-busy');
   wlNote('');
-  if (!res.ok) wlFail(from.title, res.err || WL_CHANGED);
+  if (!res.ok) wlFail(from.title, res.err || WL_CHANGED, res); else wlSaid(from.title, res);
 }
 
 /* ── split the excess into a real list (owner request 2026-10-05) ──────────────
@@ -733,9 +749,10 @@ async function wlSplitBand(idx, title, btn) {
       lists.splice(lists.indexOf(src) + 1, 0, { title: made, symbols: mv });
       moved = mv.length;
       return true;
-    });
-    if (res.ok) wlNote('Moved ' + moved + ' to “' + made + '”');
-    else wlFail(title, res.err || why || WL_CHANGED);
+    }, 'split ' + [idx, title]);
+    if (res.done) wlSaid(title, res);
+    else if (res.ok) wlNote('Moved ' + moved + ' to “' + made + '”');
+    else wlFail(title, res.err || why || WL_CHANGED, res);
   } finally {
     free();
     /* The repaint inside wlMutate ran while this was still true, so every button
@@ -1120,6 +1137,7 @@ async function loadWatchlist(force) {
     return;
   }
   if (out && out.ok) {
+    wlSeen(out.lists || []);
     /* Price-bound lamps read EOD + "at close" the moment the regular session
        ends — correct for every other panel, wrong here: this feed keeps
        quoting through pre/post, so an EXT price would sit beside an "at

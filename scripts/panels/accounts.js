@@ -133,7 +133,7 @@ function renderAccounts(accounts, lamp) {
    PR #201). Deliberately NOT the lock gate: the PIN is valid, so asking for it
    again is both wrong and useless. Retry re-runs the fetch with the PIN already
    held for this session. No balances are drawn, because there are none to draw. */
-function renderAccountsUnavailable() {
+function renderAccountsUnavailable(why) {
   const grid = document.getElementById('accountGrid');
   if (!grid) return;
   while (grid.firstChild) grid.removeChild(grid.firstChild);
@@ -143,10 +143,9 @@ function renderAccountsUnavailable() {
   head.appendChild(el('span', 'lamp ml-auto lamp--stale', 'Unavailable'));
   panel.appendChild(head);
   const body = el('div', 'panel-body');
-  const why = el('p', 'lock-explain',
-    'Your PIN worked — the desk just could not load your accounts. Everything else on the page is unaffected.');
-  why.setAttribute('role', 'alert');
-  body.appendChild(why);
+  const line = el('p', 'lock-explain', 'Your PIN worked — ' + (why || 'the desk just could not load your accounts') + '. Everything else on the page is unaffected.');
+  line.setAttribute('role', 'alert');
+  body.appendChild(line);
   const btn = el('button', 'legacy-btn', 'Retry');
   btn.type = 'button';
   btn.addEventListener('click', async () => {

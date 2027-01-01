@@ -183,6 +183,23 @@ async function simSave(trade) {
 }
 /* A trade is stored in the units it was opened in: after a split, what the panel shows is turned back before it is saved. */
 const simFacOf = id => { const t = simTrades.find(x => x.id === id); return (t && t.fac) || 1; };
+/* Each Close and Remove whose answer was lost ('close 7'). Pressed again, the list is read first: done already, it is said to be done;
+   null = it was not, so it is done now. */
+const simUnsure = new Set();
+async function simWrote(act, id, out) {
+  const key = act + ' ' + id, again = simUnsure.has(key);
+  if (out.lost || (again && !out.ok)) simUnsure.add(key); else simUnsure.delete(key);
+  return again && !out.ok && !out.lost ? await simRepeat(act, id) || out : out;   /* refused, because the first press landed meanwhile? */
+}
+async function simRepeat(act, id) {
+  if (!simUnsure.has(act + ' ' + id)) return null;
+  await simLoad();
+  if (simErr) return { ok: false, error: 'Could not check whether it went through the first time. Try again in a moment.' };
+  const t = simTrades.find(x => x.id === id);
+  if (act === 'close' ? !(t && t.closedAt) : !!t) return null;
+  simUnsure.delete(act + ' ' + id);
+  return { ok: true, done: true };
+}
 async function simCloseTrade(id, exit, exitSnap) {
   if (DESK.mode === 'demo') {
     const t = simTrades.find(x => x.id === id);
@@ -191,7 +208,7 @@ async function simCloseTrade(id, exit, exitSnap) {
   }
   const out = await deskSimClose(simPin(), id, exit * simFacOf(id), simExitUnits(exitSnap, simFacOf(id)));
   if (out.ok) await simLoad();
-  return out;
+  return simWrote('close', id, out);
 }
 /* Sell `qty` of an open trade and keep the rest open (desk_030, owner 2026-12-25): the part is a closed row of its own,
    `partOf` its trade. The demo does the same in the page. */
@@ -240,7 +257,7 @@ async function simRemoveTrade(id) {
   if (DESK.mode === 'demo') { simTrades = simTrades.filter(x => x.id !== id); return { ok: true }; }
   const out = await deskSimRemove(simPin(), id);
   if (out.ok) await simLoad();
-  return out;
+  return simWrote('remove', id, out);
 }
 
 /* Made-up trades for ?demo=1, opened on demo stocks at their demo prices of a few sessions ago. */
@@ -685,6 +702,16 @@ function openSimDetail(id, opener) {
       if (qin && !(Number.isInteger(k) && k >= 1 && k <= t.qty)) { simDetailErr('Sell a whole number from 1 to ' + t.qty + '.'); qin.focus(); return; }
       const free = deskBusy(cb, k < t.qty ? 'Selling…' : 'Closing…', [inp, qin, rm]);
       simDetailErr('');
+      const first = simUnsure.size ? await simRepeat('close', t.id) : null;
+      if (first) {
+        free();
+        if (!first.ok) { simDetailErr(first.error); return; }
+        renderSim();
+        if (back.hidden || !cb.isConnected) return;
+        openSimDetail(t.id, opener);   /* the trade as it stands: closed */
+        deskErr(document.getElementById('simDetailErr'), 'Done: it had been closed the first time.', null, true);
+        return;
+      }
       /* the sale is stored in the units the trade was opened in, so its splits must be known first */
       const asked = cb.dataset.unsplit === '1';
       if (!simSplitsKnown(t) && !asked) {
@@ -706,7 +733,7 @@ function openSimDetail(id, opener) {
       }
       const part = k < t.qty, out = part ? await simClosePart(t.id, k, v, simExitSnap(t)) : await simCloseTrade(t.id, v, simExitSnap(t));
       free();
-      if (!out.ok) { simDetailErr(out.error || (part ? 'The part was not sold.' : 'The trade was not closed.')); return; }
+      if (!out.ok) { simFail(out, 'simDetailErr', part ? 'The part was not sold.' : 'The trade was not closed.'); return; }
       closeModal(back); renderSim();
     });
     act.appendChild(cb);
@@ -723,9 +750,17 @@ function openSimDetail(id, opener) {
     if (rm.dataset.armed !== '1') { rm.dataset.armed = '1'; rm.textContent = 'Remove for good?'; return; }
     const free = deskBusy(rm, 'Removing…', [document.getElementById('simCloseBtn')]);
     simDetailErr('');
-    const out = await simRemoveTrade(t.id);
+    const out = await simRepeat('remove', t.id) || await simRemoveTrade(t.id);
     free();
-    if (!out.ok) { simDetailErr(out.error || 'The trade was not removed.'); return; }
+    if (out.done) {
+      renderSim();
+      if (back.hidden || !rm.isConnected) return;
+      const line = document.getElementById('simDetailErr');
+      body.replaceChildren(line);
+      deskErr(line, 'Done: it had been removed the first time.', null, true);
+      return;
+    }
+    if (!out.ok) { simFail(out, 'simDetailErr', 'The trade was not removed.'); return; }
     closeModal(back); renderSim();
   });
   act.appendChild(rm);
@@ -735,6 +770,15 @@ function openSimDetail(id, opener) {
   openModal(back, { restoreFocusTo: opener });
 }
 function simDetailErr(msg) { modalErr('simDetailErr', msg); }
+/* A write that failed. With no answer the list is read at once, for him to check, and again when the answer comes late. */
+function simFail(out, id, msg) {
+  const p = document.getElementById(id);
+  deskErr(p, out.error || msg);
+  if (!out.lost) return;
+  const again = async () => { await simLoad(); renderSim(); };
+  again();
+  deskLate(out, p, 'The answer came late: it went through, and the list shows it.', again);
+}
 
 /* ── the open-a-trade dialog ── */
 const simForm = { kind: 'stock', side: 'buy', seq: 0, under: '', underPx: NaN };   /* under/underPx: the option's stock and its price, for the line */
@@ -853,7 +897,7 @@ async function submitSimTrade(ev) {
   const readings = simSnapshot(sym), snap = line ? Object.assign({}, readings || {}, { line }) : readings;
   const out = await simSave({ sym, side: simForm.side, qty, mult: p.mult, entry, note, openedAt: new Date().toISOString(), snap, closedAt: null, exit: null, exitSnap: null });
   free();
-  if (!out.ok) return say(out.error || 'The trade was not saved.');
+  if (!out.ok) return simFail(out, 'simTradeErr', 'The trade was not saved.');
   closeModal(document.getElementById('simTradeBackdrop'));
   simTab = 'open';
   renderSim();   /* the trade is on the list at once; its price now follows */

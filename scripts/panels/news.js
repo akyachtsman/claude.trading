@@ -303,6 +303,7 @@ let newsHeldAsked = '';   /* the tickers the last request carried */
 function newsHeldChanged() { if (DESK.mode !== 'demo' && newsHeldTickers().join() !== newsHeldAsked) refreshNews(); }
 async function refreshNews(force) {
   const topic = readNewsTopic(), search = newsSearchSeq;
+  let why = '';
   try {
     /* the reading of the typed topic first (once per typing, see above), then the search for the phrase it gave */
     const reading = ensureNewsInterp(cleanNewsTopic(topic));
@@ -349,7 +350,7 @@ async function refreshNews(force) {
     if (search === newsSearchSeq) newsSearching = '';   /* rows from a poll that was out before the search do not end it */
     renderAfterFetch(() => renderNews(DESK.data.news, liveLampFor(news.generatedAt, news.asOf)));
     return;
-  } catch { /* keep last good */ }
+  } catch (e) { why = deskWhy(e, 'The search did not go through', 'No answer came to the search'); /* keep last good */ }
   /* the search the owner is waiting for: not a poll that was out before it, nor one for a topic retyped since */
   const failed = !!newsSearching && search === newsSearchSeq && cleanNewsTopic(readNewsTopic()) === cleanNewsTopic(topic);
   if (failed) newsSearching = '';
@@ -359,5 +360,5 @@ async function refreshNews(force) {
     renderNews(DESK.data.news, { cls: 'lamp--stale', text: 'Stale' });
     armLiveRetry(newsRetry, refreshNews, () => newsLive);
   }
-  if (failed) paintNewsSearch('The search did not go through. The desk tries again by itself; until then these are the earlier headlines.');
+  if (failed) paintNewsSearch(why + '. The desk tries again by itself; until then these are the earlier headlines.');
 }

@@ -30,6 +30,7 @@ function closePinChange() {
   for (const id of ['pinChangeOld', 'pinChangeNew', 'pinChangeNew2']) { const f = document.getElementById(id); if (f) f.value = ''; }
   closeModal(document.getElementById('pinChangeBackdrop'));
 }
+let pinChangeSent = null;   /* the new passphrase of a change whose answer was lost; this tab's memory only */
 async function submitPinChange() {
   if (pinChangeBusy || !DESK.authed) return;
   const oldF = document.getElementById('pinChangeOld'), newF = document.getElementById('pinChangeNew'), againF = document.getElementById('pinChangeNew2');
@@ -43,18 +44,31 @@ async function submitPinChange() {
   pinChangeBusy = true;
   const free = deskBusy(save, 'Changing…', [oldF, newF, againF, close]);
   let res = await deskChangePin(cur, next);
-  if (res.unknown) {
+  if (res.unknown || (!res.ok && !res.locked && pinChangeSent === next)) {   /* or refused, after a first press with the same words whose answer was lost: that one may have changed it */
+    const refused = res.unknown ? '' : res.error;
+    if (res.unknown) pinChangeSent = next;
     /* The answer was lost, not refused: the change may be in the database already. Ask the server ONCE with the new
        passphrase — a yes means it was saved; a definite no means the old one stands (that no is one counted miss, the
        price of not leaving the owner guessing which secret is now in force); anything else stays unknown. */
     const chk = await deskLogin(next).catch(() => null);
     res = chk && chk.ok ? { ok: true }
-      : chk && !chk.locked ? { ok: false, error: 'The connection dropped, and the new passphrase is not in force: nothing changed. Try again in a moment.' }
-      : { ok: false, error: 'The connection dropped and the desk could not be asked whether the passphrase changed. This tab keeps the old one; if the desk later refuses it, unlock with the new passphrase.' };
+      : chk && !chk.locked ? { ...res, error: refused || deskWhy(res, 'The connection dropped, and the new passphrase is not in force: nothing changed. Try again in a moment.',
+        'No answer came, and the new passphrase is not in force yet. Wait a minute before you try again: this window says so if it changes after all.') }
+      : { ...res, error: deskWhy(res, refused ? 'The current PIN was refused,' : 'The connection dropped', 'No answer came') + ' and the desk could not be asked whether the passphrase changed. This tab keeps the old one; if the desk later refuses it, unlock with the new passphrase.' };
+  }
+  else if (!res.ok && !res.locked && pinChangeSent) {
+    /* refused as it stands, after another new passphrase whose answer was lost: that one may be in force. Asked once, for the same price */
+    const first = pinChangeSent, chk = await deskLogin(first).catch(() => null);
+    if (chk) pinChangeSent = null;
+    if (chk && chk.ok) {
+      if (deskTabPin() === cur) { try { sessionStorage.setItem('desk_pin', first); } catch { /* storage blocked */ } }
+      res = { ok: false, error: 'Your first change went through after all: the passphrase is now the first new one you typed, and this tab holds it. To change it again, enter that one as the current one.' };
+    }
   }
   pinChangeBusy = false;
   free();
   if (res.ok) {
+    pinChangeSent = null;
     try { sessionStorage.setItem('desk_pin', next); } catch { /* storage blocked: this tab asks again on reload */ }
     for (const f of [oldF, newF, againF]) { f.value = ''; f.disabled = true; }
     if (save) save.hidden = true;
@@ -63,6 +77,10 @@ async function submitPinChange() {
     return;
   }
   pinChangeErr(res.error || 'The passphrase was not changed.');
+  /* changed after all: this tab must hold the new one, or its next poll is refused */
+  deskLate(res, document.getElementById('pinChangeErr'), 'The answer came late: the passphrase is changed, and this tab stays unlocked with it.', (v, ok) => {
+    if (ok && deskTabPin() === cur) { try { sessionStorage.setItem('desk_pin', next); } catch { /* storage blocked */ } }
+  });
   const next2 = res.locked ? close : oldF;   /* locked: nothing to retype for an hour */
   if (next2) next2.focus();
 }
@@ -109,20 +127,24 @@ function renderLockedPanels(why) {
     e.preventDefault();
     err.hidden = true;
     const free = deskBusy(btn, 'Checking…');
-    const res = await deskLogin(input.value).catch(() => ({ ok: false, error: 'Could not reach the data service — try again in a moment.' }));
-    if (res && res.ok) {   /* the button stays busy: the accounts are still to be read, and loadPrivate replaces this form */
-      deskPinKeep(input.value);   /* this tab only (owner 2026-11-11: never localStorage), with the unlock time (2026-11-15) */
+    const pin = input.value;
+    const res = await deskLogin(pin).catch(e => ({ ...deskFailed(e), error: deskWhy(e, 'Could not reach the data service', 'No answer came') + ' — try again in a moment.' }));
+    const open = async () => {
+      deskPinKeep(pin);   /* this tab only (owner 2026-11-11: never localStorage), with the unlock time (2026-11-15) */
       DESK.authed = true;
-      await loadPrivate(input.value);
+      await loadPrivate(pin);
       renderMasthead();
       /* the watchlist's ✎ is gated on DESK.authed, and the panel already
          rendered while locked — re-render so unlocking reveals it without a
          reload (Codex review, PR #188) */
       renderWatchlist();
-    } else {
-      free();
-      deskErr(err, (res && res.error) || 'PIN not recognized — try again.', btn);
-    }
+    };
+    if (res && res.ok) { await open(); return; }   /* the button stays busy: the accounts are still to be read, and loadPrivate replaces this form */
+    free();
+    deskErr(err, (res && res.error) || 'PIN not recognized — try again.', btn);
+    /* nothing pressed since: it unlocks after all, unless a question is being typed or answered in Ask, which unlocking redraws */
+    deskLate(res, err, (v, ok) => (ok ? 'The answer came late: the PIN is right. Press Unlock again.' : deskLoginRead(v).error),
+      (v, ok, stands) => (ok && stands && !DESK.authed && !askInUse() ? open() : null));
   });
 
   /* Ask-the-desk is OPEN while the accounts are locked (owner ruling 2026-10-04) — renderAsk
@@ -180,7 +202,7 @@ function deskShowLockScreen(msg) {
   const main = document.getElementById('main'), screen = document.getElementById('deskLockScreen'), note = document.getElementById('deskLockMsg');
   if (main) main.hidden = true;
   if (screen) screen.hidden = false;
-  if (note) note.textContent = msg || '';
+  deskErr(note, msg);
   renderDeskLockBtn();
   const f = document.getElementById('deskUnlockInput');
   if (f) f.focus({ preventScroll: true });
@@ -189,16 +211,21 @@ async function submitDeskUnlock() {
   if (deskUnlockBusy) return;
   const input = document.getElementById('deskUnlockInput'), btn = document.getElementById('deskUnlockSubmit'), note = document.getElementById('deskLockMsg');
   const pin = input ? input.value : '';
-  const say = t => { if (note) note.textContent = t; };
+  const say = t => deskErr(note, t);
   if (!pin) { say('Enter the desk PIN or passphrase.'); if (input) input.focus(); return; }
   deskUnlockBusy = true;
   const free = deskBusy(btn, 'Checking…');
   say('');
-  const res = await deskLogin(pin).catch(() => null);
+  const res = await deskLogin(pin).catch(deskFailed);
   deskUnlockBusy = false;
-  const kept = !!(res && res.ok) && deskPinKeep(pin);
+  const kept = res.ok && deskPinKeep(pin);
   if (!kept) free();   /* unlocked, it stays busy until the page has reloaded */
-  if (!res) { say('Could not reach the data service — try again in a moment.'); return; }
+  if (!res.ok && !res.error) {
+    say(deskWhy(res, 'Could not reach the data service', 'No answer came') + ' — try again in a moment.');
+    /* nothing pressed since: it unlocks after all */
+    deskLate(res, note, (v, ok) => (ok ? '' : deskLoginRead(v).error), (v, ok, stands) => { if (ok && stands && !deskUnlockBusy && deskPinKeep(pin)) location.reload(); });
+    return;
+  }
   if (!res.ok) { say(res.error || 'PIN not recognized — try again.'); input.select(); return; }
   if (!kept) { say('This browser will not keep the PIN for the tab (storage is blocked), so the desk cannot stay unlocked.'); return; }
   input.value = '';

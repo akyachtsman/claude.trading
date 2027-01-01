@@ -506,10 +506,10 @@ let heatExtra = null;                       /* desk-maps payload (crypto/futures
 let heatExtraAt = 0;                        /* fetch timestamp — refetch on cut click when stale */
 let heatR2k = null;                         /* desk-heatmap universe:r2k payload + lamp */
 let heatR2kAt = 0;
-let heatR2kErr = false;
+let heatR2kErr = '';
 let heatEtf = null;                         /* desk-heatmap universe:etf payload + lamp */
 let heatEtfAt = 0;
-let heatEtfErr = false;
+let heatEtfErr = '';
 let mapView = { key: 'sp500', period: '1d', filters: null };
 
 /* period support: '1d' always; longer periods need pctW/pctM/pctYtd on the
@@ -576,7 +576,7 @@ function applyMapView() {
     out = heatEtf ? heatEtf.hm : null;
     lamp = heatEtf ? heatEtf.lamp : lamp;
     note = out ? 'Sized by 3-month avg dollar volume · colored by ' + colored
-      : heatEtfErr ? 'ETF quotes unavailable right now — click again in a minute'
+      : heatEtfErr ? heatEtfErr + ' — click again in a minute'
         : 'Loading the ETF map…';
   } else if (mapView.key === 'themes') {
     /* thematic regroup of the S&P dataset — rosters in config/map-filters.json */
@@ -593,7 +593,7 @@ function applyMapView() {
     out = heatR2k ? heatR2k.hm : null;
     lamp = heatR2k ? heatR2k.lamp : lamp;
     note = out ? (heatR2k.hm.note || 'Small-cap band') + ' · screener sectors · sized by cap · ' + colored
-      : heatR2kErr ? 'Small-cap quotes unavailable right now — click again in a minute'
+      : heatR2kErr ? heatR2kErr + ' — click again in a minute'
       : 'Loading small caps…';
   } else if (mapView.key === 'crypto' || mapView.key === 'futures' || mapView.key === 'world') {
     const cut = heatExtra && heatExtra.cuts && heatExtra.cuts[mapView.key];
@@ -601,7 +601,7 @@ function applyMapView() {
     out = cut ? { asOf: heatExtra.asOf, generatedAt: heatExtra.generatedAt, aroundClock: true, sectors: cut.sectors } : null;
     lamp = cut ? liveLampFor(heatExtra.generatedAt, heatExtra.asOf) : lamp;
     note = cut ? 'Hand-weighted tiles (config/map-filters.json) · delayed quotes · day % change'
-      : heatExtraErr ? 'Delayed quotes unavailable right now — click again in a minute'
+      : heatExtraErr ? heatExtraErr + ' — click again in a minute'
       : 'Loading delayed quotes…';
   }
   /* every cut re-colors by period from the feed's pctW/pctM/pctYtd fields —
@@ -674,18 +674,18 @@ function wireMapFilter() {
    console-error gate; the fetch is user-initiated (cut click) only, and
    re-fires once the function's 2-min cache window has lapsed. Failures keep
    the last good payload. */
-let heatExtraErr = false;
+let heatExtraErr = '';
 async function refreshExtraMaps() {
   if (DESK.mode === 'demo' || !DESK_DB.url) return;
   if (heatExtra && Date.now() - heatExtraAt < 120000) return;
-  if (heatExtraErr) { heatExtraErr = false; applyMapView(); }   /* pressed again after a failure: it says it is loading, not that it failed */
+  if (heatExtraErr) { heatExtraErr = ''; applyMapView(); }   /* pressed again after a failure: it says it is loading, not that it failed */
   try {
     const out = await deskMaps();
     if (!out.ok || !out.cuts) throw new Error(out.error || 'no cuts');
     heatExtra = out;
     heatExtraAt = Date.now();
-    heatExtraErr = false;
-  } catch { heatExtraErr = !heatExtra; /* keep last good */ }
+    heatExtraErr = '';
+  } catch (e) { heatExtraErr = heatExtra ? '' : deskWhy(e, 'Delayed quotes unavailable right now'); /* keep last good */ }
   if (mapView.key === 'crypto' || mapView.key === 'futures' || mapView.key === 'world') applyMapView();
 }
 
@@ -695,13 +695,13 @@ async function refreshExtraMaps() {
 async function refreshR2kMap() {
   if (DESK.mode === 'demo' || !DESK_DB.url) return;
   if (heatR2k && Date.now() - heatR2kAt < 300000) return;
-  if (heatR2kErr) { heatR2kErr = false; applyMapView(); }
+  if (heatR2kErr) { heatR2kErr = ''; applyMapView(); }
   try {
     const out = await deskFeed('desk-heatmap', { universe: 'r2k' });
     heatR2k = { hm: out, lamp: liveLampFor(out.generatedAt, out.asOf, true) };
     heatR2kAt = Date.now();
-    heatR2kErr = false;
-  } catch { heatR2kErr = !heatR2k; /* keep last good */ }
+    heatR2kErr = '';
+  } catch (e) { heatR2kErr = heatR2k ? '' : deskWhy(e, 'Small-cap quotes unavailable right now'); /* keep last good */ }
   if (mapView.key === 'r2k') applyMapView();
 }
 
@@ -712,13 +712,13 @@ async function refreshR2kMap() {
 async function refreshEtfMap() {
   if (DESK.mode === 'demo' || !DESK_DB.url) return;
   if (heatEtf && Date.now() - heatEtfAt < 300000) return;
-  if (heatEtfErr) { heatEtfErr = false; applyMapView(); }
+  if (heatEtfErr) { heatEtfErr = ''; applyMapView(); }
   try {
     const out = await deskFeed('desk-heatmap', { universe: 'etf' });
     heatEtf = { hm: out, lamp: liveLampFor(out.generatedAt, out.asOf, true) };
     heatEtfAt = Date.now();
-    heatEtfErr = false;
-  } catch { heatEtfErr = !heatEtf; /* keep last good */ }
+    heatEtfErr = '';
+  } catch (e) { heatEtfErr = heatEtf ? '' : deskWhy(e, 'ETF quotes unavailable right now'); /* keep last good */ }
   if (mapView.key === 'etf') applyMapView();
 }
 
@@ -777,6 +777,7 @@ async function loadHeatmap(force) {
     }
   }
   if (DESK.mode !== 'demo') {
+    let why = '';
     /* the cuts with a feed of their own used to refresh on a click alone: the one on screen now follows the poll too */
     if (heatBase) { if (['crypto', 'futures', 'world'].includes(mapView.key)) refreshExtraMaps(); else if (mapView.key === 'r2k') refreshR2kMap(); else if (mapView.key === 'etf') refreshEtfMap(); }
     try {
@@ -786,7 +787,7 @@ async function loadHeatmap(force) {
       feedLanded.heat = Date.now();
       renderAfterFetch(applyMapView);
       return;
-    } catch { /* failure paths below */ }
+    } catch (e) { why = deskWhy(e, 'Heatmap feed unreachable', 'No answer came from the heatmap feed'); /* failure paths below */ }
     if (heatBase) {   /* poller failure: keep the last good map, under a lamp that has aged with it */
       renderAfterFetch(relampHeat);
       return;
@@ -796,7 +797,7 @@ async function loadHeatmap(force) {
        live desk). Blank canvas + STALE lamp + a fast retry chain (15s → 30s →
        60s cap), instead of sitting on fake tiles until the 5/60-min poller. */
     renderHeatmap(null, { cls: 'lamp--stale', text: 'STALE' });
-    document.getElementById('heatSource').textContent = 'Heatmap feed unreachable — nothing shown until real data arrives. Retrying…';
+    document.getElementById('heatSource').textContent = why + ' — nothing shown until real data arrives. Retrying…';
     armLiveRetry(heatRetry, loadHeatmap, () => Boolean(heatBase));
     return;
   }

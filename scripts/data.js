@@ -467,9 +467,10 @@ function resolveMode() {
 }
 
 async function fetchPublic(path) {
-  const res = await fetch(path + '?v=' + Date.now(), { cache: 'no-store' });
-  if (!res.ok) throw new Error(path + ' → HTTP ' + res.status);
-  return res.json();
+  return deskWithin('file', fetch(path + '?v=' + Date.now(), { cache: 'no-store' }).then(res => {
+    if (!res.ok) throw new Error(path + ' → HTTP ' + res.status);
+    return res.json();
+  }));
 }
 
 /* Panel lamp state from a domain's own embedded as-of date (EOD-class data:
@@ -524,10 +525,65 @@ function ibkrTokenNote(now, fresh) {
     : 'IBKR access expires ' + fmtShortDate(IBKR_TOKEN_EXPIRES) + ', renew the token';
 }
 
+/* How long a request may take before the page says no answer came (design.md → "Every press answers at once"): ONE limit
+   for the whole app, and a longer one only for slow work, by the last part of the address. A question to Ask is an AI run
+   the server gives 350 s. Milliseconds. */
+const DESK_WAIT = { usual: 30_000, 'desk-ask': 400_000 };
+/* What to do when the answer to a call that had been given up lands after all: name (as above) → (answer, body) => …,
+   filled by shell/poller.js. An act that must do more than read its panel again does it itself (deskLate, core/busy.js). */
+const DESK_LATE = {};
+const deskLateRan = {};
+/* A late answer to a read, kept a moment for the panel that reads again (DESK_LATE): it gets this one instead of asking a slow server
+   once more. Never one asked for before the last thing that changes what the desk holds (`deskWrote`). Key: the call and its body, less `force`. */
+const deskKept = new Map(), deskNewest = new Map();   /* deskNewest: when the newest answer drawn to each read was asked for; an older one that comes late is left alone */
+let deskWrote = 0;
+const DESK_READS = /^rpc:desk_(get_|sim_list|chat_history|login)|^(?!rpc:|desk-ask)/;
+const deskKeptKey = (key, body) => key + ' ' + JSON.stringify({ ...body, force: undefined, pin: body.pin ? 1 : undefined });
+const deskOwed = new Set();   /* { key, at } for each call past its limit whose answer has still not come */
+/* `work` within its limit. Past it this rejects with `noAnswer: true` and `late`, the promise of the answer. The request
+   itself is NOT aborted: the server may be doing what it was asked, and the answer is still wanted. */
+function deskWithin(key, work, body) {
+  const name = key.split(':')[0], asked = Date.now(), read = body && DESK_READS.test(key) ? deskKeptKey(key, body) : '';
+  return new Promise((resolve, reject) => {
+    let over = null;
+    const settled = () => { deskOwed.delete(over); if (DESK_LATE['*']) DESK_LATE['*'](); };
+    const timer = setTimeout(() => {
+      over = { key, at: Date.now() };
+      deskOwed.add(over);
+      reject(Object.assign(new Error(key + ': no answer'), { noAnswer: true, late: work }));
+    }, DESK_WAIT[key] || DESK_WAIT[name] || DESK_WAIT.usual);
+    work.then(out => {
+      clearTimeout(timer);
+      if (over) settled();
+      const good = !!out && out.ok !== false, old = asked < (deskNewest.get(read) || 0);
+      if (read && good && !old) deskNewest.set(read, asked);
+      if (!over) { resolve(out); return; }
+      if (!good || old) return;
+      const land = DESK_LATE[key] || DESK_LATE[name];
+      if (!land) return;
+      if (read && asked > deskWrote) {
+        /* drawn from `deskKept`. Only the charts' bars can go round: a symbol's window reads two kinds at once, each late one asking for both */
+        if (name === 'quote-proxy' && Date.now() - (deskLateRan[read] || 0) < 120_000) return;
+        deskLateRan[read] = Date.now();
+        deskKept.set(read, out);
+        setTimeout(() => { if (deskKept.get(read) === out) deskKept.delete(read); }, 10_000);
+      }
+      Promise.resolve().then(() => land(out, body || {})).catch(e => console.warn('Late answer: ' + key, e && e.message));
+    }, e => { clearTimeout(timer); if (over) settled(); else reject(e); });
+  });
+}
+/* One backend call, answer and all, within its limit: `read` turns the response into the answer. */
+function deskCall(path, body, read, extra) {
+  const name = path.split('/').pop(), sub = body.action || body.universe;
+  const key = path.includes('/rpc/') ? 'rpc:' + name : name + (sub ? ':' + sub : '');
+  const kept = body.force ? null : deskKept.get(deskKeptKey(key, body));
+  if (kept) return Promise.resolve(kept);
+  const work = deskPost(path, body, extra).then(read), wrote = () => { deskWrote = Date.now(); deskKept.clear(); };   /* a read still out may have been answered before it */
+  if (!DESK_READS.test(key)) { wrote(); work.then(wrote, wrote); }
+  return deskWithin(key, work, body);
+}
 /* The one request every desk backend call shares (RPC and edge function alike):
-   POST JSON with the public anon key as apikey and bearer. Deliberately NOT
-   async — it hands back fetch's own promise, so each caller keeps its own
-   await, failure mapping and timing. `body` is the object to serialise (an
+   POST JSON with the public anon key as apikey and bearer; only deskCall uses it. `body` is the object to serialise (an
    `undefined` member is dropped by JSON.stringify, which is why S30's
    expected_version is sent as an explicit null); `extra` adds fetch options
    (deskAsk's abort `signal`). */
@@ -548,10 +604,11 @@ function deskPost(path, body, extra) {
    Plain POSTs via deskPost — no client library needed for /rest/v1/rpc. `extra`
    merges additional named args into the RPC body (e.g. desk_set_system_prompt's
    new_content) alongside pin. */
-async function deskRpc(fn, pin, extra) {
-  const res = await deskPost('/rest/v1/rpc/' + fn, { pin, ...(extra || {}) });
-  if (!res.ok) throw new Error(fn + ' → HTTP ' + res.status);
-  return res.json();
+function deskRpc(fn, pin, extra) {
+  return deskCall('/rest/v1/rpc/' + fn, { pin, ...(extra || {}) }, res => {
+    if (!res.ok) throw new Error(fn + ' → HTTP ' + res.status);
+    return res.json();
+  });
 }
 /* The PIN this TAB holds (sessionStorage 'desk_pin', written by the unlock), or null. The watchlist calls read it
    themselves (2026-11-16, desk_029): every caller of theirs predates the PIN and passes null. */
@@ -560,14 +617,16 @@ function deskTabPin() {
 }
 /* The PIN RPCs whose panel only needs "did it work": anything but an `ok:true`
    reply — a refusal, a non-OK status, bad JSON, a rejected fetch — is
-   `{ok:false}`. The callers below are plain functions returning this promise,
-   so they settle on exactly the same tick the inline try/catch did. */
+   `{ok:false}`; one that ran past its limit also says so (`noAnswer`, `late`: the act may have been done). */
 async function deskRpcOk(fn, pin, extra) {
   try { const out = await deskRpc(fn, pin, extra); return out && out.ok ? out : { ok: false }; }
-  catch { return { ok: false }; }
+  catch (e) { return deskFailed(e); }
 }
-async function deskLogin(pin) {
-  const out = await deskRpc('desk_login', pin);
+/* A failed call as an answer. `lost`: nothing the server said, so the act may have been done; pressed again, the page looks
+   first (design.md → "Pressing again after the act did go through says it is done"). */
+function deskFailed(e) { return e && e.noAnswer ? { ok: false, lost: true, noAnswer: true, late: e.late } : { ok: false, lost: true }; }
+async function deskLogin(pin) { return deskLoginRead(await deskRpc('desk_login', pin)); }
+function deskLoginRead(out) {
   if (out && out.ok) return out;
   /* desk_026: 10 wrong PINs in an hour lock EVERY PIN door, the right PIN included, for an hour. A lock is not a
      verdict on this PIN — `locked` tells the boot path not to forget a stored one for it. */
@@ -582,7 +641,7 @@ async function deskLogin(pin) {
 async function deskChangePin(pin, newPin) {
   let out;
   try { out = await deskRpc('desk_change_pin', pin, { new_pin: newPin }); }
-  catch { return { ok: false, unknown: true }; }
+  catch (e) { return { ...deskFailed(e), unknown: true }; }
   if (out && out.ok === true) return { ok: true };
   if (out && typeof out.locked_until === 'string') return { ok: false, locked: true, error: deskLockedText(out.locked_until) };
   if (out && typeof out.error === 'string' && out.error) return { ok: false, error: out.error };
@@ -622,23 +681,28 @@ async function deskSimList(pin) {
   if (!out.ok) return { ok: false, error: 'Could not read the simulated trades.' };
   return { ok: true, trades: (Array.isArray(out.trades) ? out.trades : []).map(deskSimRow).filter(t => t && t.sym) };
 }
+/* a write that failed, in words. Its answer lost, it may have been done: `checks` = pressed again, the page looks first */
+function deskSimFailed(out, error, checks) {
+  return out.lost ? { ...out, error: (out.noAnswer ? 'No answer came.' : 'Could not reach the desk.') + ' It may have gone through all the same: '
+    + (checks ? 'press again and the page checks first.' : 'check the list of trades before you press again.') } : { ok: false, error };
+}
 async function deskSimOpen(pin, t) {
   const out = await deskRpcOk('desk_sim_open', pin, { p_sym: t.sym, p_side: t.side, p_qty: t.qty, p_mult: t.mult, p_entry: t.entry,
     p_note: t.note || '', p_snap: t.snap || null });
-  return out.ok ? { ok: true, id: out.id } : { ok: false, error: 'The trade was not saved.' };
+  return out.ok ? { ok: true, id: out.id } : deskSimFailed(out, 'The trade was not saved.');
 }
 async function deskSimClose(pin, id, exit, exitSnap) {
   const out = await deskRpcOk('desk_sim_close', pin, { p_id: Number(id), p_exit: exit, p_exit_snap: exitSnap || null });
-  return out.ok ? { ok: true } : { ok: false, error: 'The trade was not closed.' };
+  return out.ok ? { ok: true } : deskSimFailed(out, 'The trade was not closed.', true);
 }
 /* Sell `qty` of an open trade (desk_030, owner 2026-12-25): the part becomes its own closed row, the rest stays open. */
 async function deskSimClosePart(pin, id, qty, exit, exitSnap) {
   const out = await deskRpcOk('desk_sim_close_part', pin, { p_id: Number(id), p_qty: qty, p_exit: exit, p_exit_snap: exitSnap || null });
-  return out.ok ? { ok: true, id: out.id == null ? null : String(out.id) } : { ok: false, error: 'The part was not sold.' };
+  return out.ok ? { ok: true, id: out.id == null ? null : String(out.id) } : deskSimFailed(out, 'The part was not sold.');
 }
 async function deskSimRemove(pin, id) {
   const out = await deskRpcOk('desk_sim_remove', pin, { p_id: Number(id) });
-  return out.ok ? { ok: true } : { ok: false, error: 'The trade was not removed.' };
+  return out.ok ? { ok: true } : deskSimFailed(out, 'The trade was not removed.', true);
 }
 /* Unlocking keeps the PIN for THIS TAB and the moment it was unlocked: the desk locks itself an hour later (owner
    2026-11-15, "time out after an hour"). A PIN stored without a time (an earlier version) counts as expired. */
@@ -662,7 +726,7 @@ async function deskChatHistory(pin) {
 }
 async function deskChatClear(pin) {
   try { return await deskRpc('desk_chat_clear', pin); }
-  catch { return { ok: false }; }
+  catch (e) { return deskFailed(e); }
 }
 
 /* Ask-the-desk system prompt (desk_009): PIN-gated read/write of the full
@@ -695,7 +759,7 @@ function askModelLabel(id) {
   const hit = ASK_MODELS.find(m => s === m.id) || ASK_MODELS.find(m => s.startsWith(m.id + '-'));
   return hit ? hit.label : s;
 }
-function deskGetAskModel(pin) { return deskRpcOk('desk_get_ask_model', pin); }
+async function deskGetAskModel(pin) { const { lost, ...out } = await deskRpcOk('desk_get_ask_model', pin); return out; }   /* a read: there is no act to look for */
 function deskSetAskModel(pin, model) { return deskRpcOk('desk_set_ask_model', pin, { new_model: model }); }
 
 /* desk_017: the scheduled-ask roster. It lives in the DATABASE, not
@@ -707,6 +771,14 @@ function deskSetAskModel(pin, model) { return deskRpcOk('desk_set_ask_model', pi
 function deskGetAskSchedule(pin) { return deskRpcOk('desk_get_ask_schedule', pin); }
 function deskSetAskSchedule(pin, rows) { return deskRpcOk('desk_set_ask_schedule', pin, { new_rows: rows }); }
 
+/* An edge function's reply as its object, whatever the status; no object at all is a failure. */
+function deskJson(name) {
+  return async res => {
+    const out = await res.json().catch(() => null);
+    if (!out) throw new Error(name + ' → HTTP ' + res.status);
+    return out;
+  };
+}
 /* Ask-the-desk: PIN-gated agentic Claude assistant (memory replay + web research
    + live get_quote). The Anthropic key lives only in the edge function's
    secrets (FR-D1); the answer carries a sources[] array of web citations. */
@@ -724,12 +796,9 @@ function deskSetAskSchedule(pin, rows) { return deskRpcOk('desk_set_ask_schedule
    sent at all — the body says what the call is — and the server answers an
    anonymous visitor: counted against a daily cap, nothing saved, no accounts, no verify. */
 async function deskAsk(pin, question, context, signal, verify) {
-  const res = await deskPost('/functions/v1/desk-ask', { ...(pin ? { pin } : {}), question, context, verify: verify === true }, { signal });
-  const out = await res.json().catch(() => null);
-  if (!out) throw new Error('desk-ask → HTTP ' + res.status);
   /* {ok:true, answer, sources, …} | {ok:false, error, …}. The body is returned WHOLE: for the owner it also carries
      `model` and `tierSource` (desk_021 — the proof under an answer), which this function must never rebuild away. */
-  return out;
+  return deskCall('/functions/v1/desk-ask', { ...(pin ? { pin } : {}), question, context, verify: verify === true }, deskJson('desk-ask'), { signal });
 }
 
 /* Quote-proxy: OHLC for ANY ticker, fetched server-side through the pipeline's
@@ -743,13 +812,10 @@ async function deskAsk(pin, question, context, signal, verify) {
    every cache on the path, or the one it misses is the number the owner is
    staring at. */
 async function deskQuote(symbol, kind, prepost, opts) {
-  const res = await deskPost('/functions/v1/quote-proxy', {
+  return deskCall('/functions/v1/quote-proxy', {
     symbol, kind: kind || 'daily', prepost: prepost === true,
     ...(opts && opts.force ? { force: true } : {}),
-  });
-  const out = await res.json().catch(() => null);
-  if (!out) throw new Error('quote-proxy → HTTP ' + res.status);
-  return out; /* {ok:true, symbol, kind, prepost, asOf, series:{t,o,h,l,c,v,x}} | {ok:false, error} */
+  }, deskJson('quote-proxy')); /* {ok:true, symbol, kind, prepost, asOf, series:{t,o,h,l,c,v,x}} | {ok:false, error} */
 }
 
 /* Split a series to REGULAR-session bars only (x===1 marks pre/post). Older
@@ -782,11 +848,10 @@ async function deskWatchlist(force, range) {
      degrades to 1d rather than failing the panel. */
   /* The PIN rides along since 2026-11-16: the reply carries the owner's list names and symbols, so desk-watchlist
      refuses a request without it (401, or 429 while the desk is locked). */
-  const res = await deskPost('/functions/v1/desk-watchlist', { pin: deskTabPin(), force: force === true, range: range || '1d' });
-  if (res.status === 401) deskPinRefused();
-  const out = await res.json().catch(() => null);
-  if (!out) throw new Error('desk-watchlist → HTTP ' + res.status);
-  return out; /* {ok, source, asOf, missing, lists:[{title, rows:[…]}]} */
+  return deskCall('/functions/v1/desk-watchlist', { pin: deskTabPin(), force: force === true, range: range || '1d' }, res => {
+    if (res.status === 401) deskPinRefused();
+    return deskJson('desk-watchlist')(res);
+  }); /* {ok, source, asOf, missing, lists:[{title, rows:[…]}]} */
 }
 
 /* PIN-gated roster read/write (desk_010). The panel's edit mode uses these;
@@ -983,20 +1048,18 @@ const DEMO_WL = {
    demand through the desk-maps edge function (fixed server-side roster, no
    PIN — public data; owner ruling 2026-07-13 replaced the nightly batch). */
 async function deskMaps() {
-  const res = await deskPost('/functions/v1/desk-maps', {});
-  const out = await res.json().catch(() => null);
-  if (!out) throw new Error('desk-maps → HTTP ' + res.status);
-  return out; /* {ok:true, asOf, generatedAt, cuts:{crypto|futures|world}} | {ok:false, error} */
+  return deskCall('/functions/v1/desk-maps', {}, deskJson('desk-maps')); /* {ok:true, asOf, generatedAt, cuts:{crypto|futures|world}} | {ok:false, error} */
 }
 
 /* Public live feeds (retire-nightly-pipeline Group A): each desk-* edge
    function replaces one committed data/*.json snapshot with the same shape
    plus {ok, generatedAt}. Anon-callable, fixed upstreams server-side. */
 async function deskFeed(name, params) {
-  const res = await deskPost('/functions/v1/' + name, params || {});
-  const out = await res.json().catch(() => null);
-  if (!out || !out.ok) throw new Error(name + ' → ' + (out && out.error ? out.error : 'HTTP ' + res.status));
-  return out;
+  return deskCall('/functions/v1/' + name, params || {}, async res => {
+    const out = await res.json().catch(() => null);
+    if (!out || !out.ok) throw new Error(name + ' → ' + (out && out.error ? out.error : 'HTTP ' + res.status));
+    return out;
+  });
 }
 
 /* ── Layers Heat Map feed (step 2; specs/layers-heat-map/LAYERS_HEAT_MAP.md section 13) ─────────
@@ -1016,7 +1079,9 @@ async function deskGzFeed(name, hdr) {
   /* The tab's PIN rides along (2026-12-29): both replies name stocks that are only on the owner's watchlists. Without
      it desk-layers answers the S&P 500 alone and desk-options refuses. */
   const pin = deskTabPin();
-  const res = await deskPost('/functions/v1/' + name, pin ? { pin } : {});
+  return deskCall('/functions/v1/' + name, pin ? { pin } : {}, res => deskGzRead(name, hdr, pin, res));
+}
+async function deskGzRead(name, hdr, pin, res) {
   if (pin && res.status === 401) deskPinRefused();
   if (!res.ok) throw new Error(name + ' → HTTP ' + res.status);
   const num = k => { const v = Number(res.headers.get(hdr + k)); return Number.isFinite(v) ? v : null; };

@@ -264,6 +264,7 @@ function askSchedWhen(r) {
    this panel rather than as static markup, because the row count is data.
    The draft is local until Save: a write REPLACES the whole roster, so saving
    on every field would mean a round trip per keystroke. */
+let askSchedGen = 0;   /* the newest read of the schedule: a late answer to an earlier one draws nothing */
 function openAskSched(pin, opener) {
   const back = document.getElementById('askSchedBackdrop');
   const list = document.getElementById('askSchedList');
@@ -279,7 +280,8 @@ function openAskSched(pin, opener) {
     noteEl.classList.toggle('ask-sched-note--warn', !!warn);
   };
   const fail = (msg) => deskErr(errEl, msg);
-  const touch = () => { dirty = true; closeArmed = false; note('Unsaved changes', true); };
+  let edits = 0;
+  const touch = () => { edits++; dirty = true; closeArmed = false; note('Unsaved changes', true); };
 
   const draw = () => {
     list.textContent = '';
@@ -323,13 +325,18 @@ function openAskSched(pin, opener) {
   const load = async () => {
     fail(''); note('Loading…');
     loaded = false; syncButtons();
+    const mine = ++askSchedGen;
     const out = await deskGetAskSchedule(pin);
     if (!out || !out.ok) {
       askSched = []; draw();
       note('');
-      fail('Could not load the schedule, so Save is off. Unlock the desk, then close this and reopen it.');
+      fail(deskWhy(out, 'Could not load the schedule, so Save is off. Unlock the desk, then close this and reopen it.', 'No answer came with the schedule, so Save is off. Close this and open it again to try again.'));
+      deskLate(out, null, '', (v, ok) => { if (ok && mine === askSchedGen && !back.hidden) { fail(''); show(v); } });
       return;
     }
+    show(out);
+  };
+  const show = out => {
     askSched = (out.rows || []).map(askSchedRow);
     dirty = false; closeArmed = false;
     loaded = true; syncButtons();
@@ -360,6 +367,20 @@ function openAskSched(pin, opener) {
           marketOnly: r.marketOnly, enabled: r.enabled,
         }));
       const out = await deskSetAskSchedule(pin, payload);
+      if (out && out.noAnswer) {
+        /* a new row has no id until it is read back: saving it again unread would write it twice */
+        note('');
+        fail('No answer came. The schedule may have been saved all the same: close this, open it again and check before you save.');
+        const was = edits, gen = askSchedGen;
+        deskLate(out, errEl, '', async (v, ok, stands) => {
+          if (!ok || gen !== askSchedGen || back.hidden) return;
+          if (stands && was === edits) { await load(); note('Saved'); return; }
+          /* edited since: the new rows still have no id here, so this draft must not be saved again */
+          loaded = false; syncButtons();
+          fail('The answer came late: the schedule was saved as it was then. Close this and open it again to go on.');
+        });
+        return;
+      }
       if (!out || !out.ok) {
         note('');
         fail('Could not save the schedule — nothing was changed. Check the desk is unlocked and try again.');
@@ -560,6 +581,8 @@ function askSchedStateLine(r) {
 const askTierCanChoose = t => t.phase === 'stored';
 /* The PIN of the session that is on screen now — the same source renderAsk() reads — or null when the desk is locked
    (or storage is blocked). A save that settles late must never speak with a PIN remembered from an earlier render. */
+/* A question is out or being typed: a redraw nobody pressed for must wait. */
+const askInUse = () => { const f = document.querySelector('#askBody form input[type="text"]'); return askBusy || !!(f && f.value.trim()); };
 function askTierSessionPin() {
   try { return DESK.authed ? sessionStorage.getItem('desk_pin') : null; } catch { return null; }
 }
@@ -576,18 +599,19 @@ function askTierReset() {
    the setting says), readable-and-empty (it says nothing), and a stored value. The built-in default is
    NEVER drawn as though it were stored. `refused` = this read follows a write that did not go through, so
    the screen reverts to whatever the row says NOW (the truth after a failed write is unknown). */
-async function askTierRead(pin, refused) {
+const ASK_UNSAVED = 'Not saved', ASK_SAVED = 'Saved — applies from your next question.';
+async function askTierRead(pin, refused, wanted) {   /* `wanted`: the model the save asked for. Stored all the same, only its answer was lost */
   const gen = ++askTierGen;
-  askTierSet({ phase: 'unread', stored: null, note: refused ? 'Not saved — checking what is stored…' : '' });
+  askTierSet({ phase: 'unread', stored: null, note: refused ? refused + ' — checking what is stored…' : '' });
   const out = await deskGetAskModel(pin);
   if (gen !== askTierGen) return;
-  const lead = refused ? 'Not saved. ' : '';
+  const lead = refused ? refused + '. ' : '';
   if (!out || out.ok !== true) {
     askTierSet({ phase: 'failed', stored: null, note: lead + 'Could not read the model setting — or this PIN is not the owner’s.' });
   } else if (out.model === null || out.model === undefined) {
     askTierSet({ phase: 'empty', stored: null, note: lead + 'No model setting exists in the database, so the desk is on its built-in default — it cannot be changed from here until the setting is restored.' });
   } else if (ASK_MODELS.some(m => m.id === out.model)) {
-    askTierSet({ phase: 'stored', stored: out.model, note: refused ? 'Not saved — the stored model is still ' + askModelLabel(out.model) + '.' : '' });
+    askTierSet({ phase: 'stored', stored: out.model, note: refused && out.model === wanted ? ASK_SAVED : refused ? refused + ' — the stored model is ' + (refused === ASK_UNSAVED ? 'still ' : '') + askModelLabel(out.model) + '.' : '' });
   } else {
     askTierSet({ phase: 'failed', stored: null, note: lead + 'The stored model (' + String(out.model).slice(0, 40) + ') is not one this page offers.' });
   }
@@ -617,9 +641,9 @@ async function askTierWrite(pin, id) {
     return;
   }
   if (out && out.ok === true && ASK_MODELS.some(m => m.id === out.model)) {
-    askTierSet({ phase: 'stored', stored: out.model, note: 'Saved — applies from your next question.' });
+    askTierSet({ phase: 'stored', stored: out.model, note: ASK_SAVED });
   } else {
-    await askTierRead(pin, true);
+    await askTierRead(pin, deskWhy(out, ASK_UNSAVED), id);
   }
 }
 
@@ -727,6 +751,7 @@ function askComposer(pinNow) {
   verifyBtn.title = 'Check the next answer against the quotes and technicals behind it. Costs extra; turns itself off afterwards.';
   const setVerify = (on) => {
     askVerify = on;
+    if (on) askArmed++;
     verifyBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
   };
   verifyBtn.addEventListener('click', () => setVerify(!askVerify));
@@ -933,14 +958,16 @@ function askWireClear(ui, pinNow) {
     if (!confirm('Clear the entire saved conversation? This permanently deletes all stored history.')) return;
     const free = deskBusy(clearBtn, 'Clearing…');
     err.hidden = true;
-    const out = await deskChatClear(pinNow()).catch(() => ({ ok: false }));
+    const held = [...thread.childNodes];   /* what this press clears: a question asked after a late answer stays */
+    const out = await deskChatClear(pinNow()).catch(deskFailed);
     free();
     if (out && out.ok) {
       err.hidden = true;
       while (thread.firstChild) thread.removeChild(thread.firstChild); clearBtn.hidden = true;
     } else {
       /* Say so: nothing was deleted, and a silent no-op reads as a dead button. */
-      deskErr(err, 'Could not clear the saved conversation — nothing was deleted. Try again.', clearBtn);
+      deskErr(err, deskWhy(out, 'Could not clear the saved conversation — nothing was deleted. Try again.', 'No answer came. The conversation may still be cleared: it goes from here when the desk answers. Pressing Clear again does no harm.'), clearBtn);
+      deskLate(out, err, 'The answer came late: the conversation is cleared.', (v, ok) => { if (ok) { for (const n of held) n.remove(); clearBtn.hidden = !thread.firstChild; } });
     }
   });
 }
@@ -949,6 +976,14 @@ function askWireClear(ui, pinNow) {
    where the text came from and whether the question line is marked, so
    sharing this keeps a scheduled answer identical to a typed one in the
    thread, in desk_chat_memory, and in how failures surface. */
+/* The questions whose answer was lost, by their words: { at, ran, el, verify, told } = when it went out, how long it was out, its line in the thread, the Verify arm it used up, and whether
+   he was told that it may still be running. */
+const askLost = new Map();
+let askArmed = 0;   /* which press of Verify is armed: an answer disarms only its own */
+/* A lost question may still be running: `most` is the desk's own limit on one (350 s), and a little; one that failed within `quick` never got there. */
+const ASK_RUN = { quick: 3_000, most: 360_000 };
+/* as the desk stores it: without the typed "check this one" mark (VERIFY_MARK, supabase/functions/desk-ask) */
+const askWords = q => String(q || '').replace(/(?:^|\s)[/!]?ask[_-]?verify\b|(?:^|\s)[/!]verify\b/i, ' ').replace(/\s+/g, ' ').trim();
 function askSender(ui, write, authed, pinNow) {
   const { thread, input, btn, stopBtn, clearBtn, err, setVerify } = ui;
   const { appendSources, appendModelProof, appendWhen, askedModelTag } = write;
@@ -975,23 +1010,61 @@ function askSender(ui, write, authed, pinNow) {
        was sent with — the arm the owner set when they pressed Ask is the arm
        that applies to the answer they get back. */
     const verifyThis = ui.verifyArmed();
+    const answered = (r, at) => { thread.appendChild(el('p', 'ask-a', r.answer)); appendWhen(at); appendModelProof(r); appendSources(r.sources); clearBtn.hidden = false; };
+    const words = askWords(q), last = askLost.get(words), disarm = arm => { if (arm && arm === askArmed) setVerify(false); };
+    const again = authed && last && Date.now() - last.at < 3_600_000 ? last : null;   /* an hour on, he wants a new answer */
+    if (again) {
+      /* the same question again after its answer was lost: the desk may have it, and asking twice costs twice */
+      const rows = await Promise.race([deskChatHistory(pinNow()), new Promise(r => askAbort.signal.addEventListener('abort', () => r(null)))]);
+      const stopped = askAbort.signal.aborted;   /* Stop, pressed while it only looked: nothing has been asked */
+      /* an answer already on the screen is not the lost one; the same words can be the answer twice, so each one drawn stands for one stored */
+      const drawn = [...thread.querySelectorAll('.ask-q + .ask-a')].filter(a => askWords(a.previousElementSibling.textContent) === words).map(a => a.textContent);
+      const had = (rows || []).filter(r => {
+        if (askWords(r.question) !== words) return false;
+        const k = drawn.indexOf(r.answer);
+        if (k >= 0) drawn.splice(k, 1);
+        return k < 0 && Date.parse(r.created_at) > again.at - 600_000;
+      }).pop();
+      const landed = askLost.get(words) !== again;   /* its late answer came while this looked: it is drawn under its own line */
+      const running = rows && !had && !again.told && again.ran >= ASK_RUN.quick && Date.now() - again.at < ASK_RUN.most;
+      if (landed || stopped || !rows || had || running) {
+        free(); input.disabled = btn.disabled = !!ui.loading; stopBtn.hidden = true; askAbort = null; askBusy = false;
+        if (landed) {
+          qEl.remove();
+          if (!scheduled) input.value = '';
+          deskErr(err, 'Done: the answer has just come. It is under its question.', btn, true);
+          return { ok: true };
+        }
+        if (stopped) { qEl.remove(); deskErr(err, 'Stopped before it was asked again.', btn, true); return { ok: false, stopped: true }; }
+        if (!rows) { qEl.remove(); deskErr(err, 'Could not check whether the desk has already answered this. Try again in a moment.', btn); return { ok: false }; }
+        if (running) { again.told = true; qEl.remove(); deskErr(err, 'No answer is saved yet: the desk may still be working on it. Wait a little and press again to look; if there is still none, it is asked a second time.', btn); return { ok: false }; }
+        askLost.delete(words);
+        if (again.el.isConnected) again.el.remove();   /* asked once: one line, with its answer under it */
+        answered(had, had.created_at);
+        disarm(again.verify);
+        if (!scheduled) input.value = '';
+        deskErr(err, 'Done: the desk had answered this the first time.', btn, true);
+        thread.scrollTop = thread.scrollHeight;
+        return { ok: true, ...had };
+      }
+    }
+    const askedAt = Date.now(), arm = verifyThis ? askArmed : 0;
     const res = await deskAsk(pinNow(), q, buildAskContext(), askAbort.signal, verifyThis)
       .catch(e => (e && e.name === 'AbortError')
         ? { ok: false, stopped: true }
-        : { ok: false, error: 'Could not reach the ask service — try again in a moment.' });
+        : { ...deskFailed(e), error: deskWhy(e, 'Could not reach the ask service — try again in a moment.', authed
+          ? 'No answer came. The desk may still finish this one: ask it again and the page checks first.'
+          : 'No answer came. The desk may still finish this one, and it counts toward today’s open questions either way.') });
     const arrivedAt = new Date().toISOString();   // when the reply landed, read before anything is drawn
+    if (res && res.lost) askLost.set(words, { at: askedAt, ran: Date.now() - askedAt, el: qEl, verify: arm }); else askLost.delete(words);
     free(); input.disabled = btn.disabled = !!ui.loading;   /* the history's load gives them back if it is still out */
     stopBtn.hidden = true;
     askAbort = null;
     askBusy = false;
     if (res && res.ok) {
-      thread.appendChild(el('p', 'ask-a', res.answer));
-      appendWhen(arrivedAt);
-      appendModelProof(res);
-      appendSources(res.sources);
-      clearBtn.hidden = false;
+      answered(res, arrivedAt);
       /* Disarm on a delivered answer — see the note where the button is built. */
-      if (verifyThis) setVerify(false);
+      disarm(arm);
       if (!scheduled) input.value = '';
     } else if (res && res.stopped) {
       /* Not an error line — the owner did this on purpose, and a red error for
@@ -1007,6 +1080,16 @@ function askSender(ui, write, authed, pinNow) {
       clearBtn.hidden = false;
     } else {
       deskErr(err, ((res && res.error) || 'Something went wrong — try again.') + askedModelTag(res), btn);
+      /* late, it goes under its own question, whatever has been asked since */
+      deskLate(res, err, (v, ok) => (ok ? 'The answer came late: it is under its question.' : 'The answer came late: ' + ((v && v.error) || 'something went wrong — try again.')), (v, ok) => {
+        if (!ok) return;
+        disarm(arm);
+        if (!qEl.isConnected) { if (authed && !askInUse()) renderAsk(); return; }   /* the panel was drawn again meanwhile: the saved conversation has it */
+        if (askLost.has(words) && askLost.get(words).el === qEl) askLost.delete(words);
+        const n = thread.childNodes.length;
+        answered(v, new Date().toISOString());
+        qEl.after(...[...thread.childNodes].slice(n));
+      });
     }
     thread.scrollTop = thread.scrollHeight;
     return res;
@@ -1053,10 +1136,15 @@ async function openSysPromptModal(pin, opener) {
   if (!out.ok) {
     textEl.value = '';
     stamp.textContent = '—';
-    deskErr(err, 'Could not load the system prompt, so Save is off. Close this and reopen it to try again.');
+    deskErr(err, deskWhy(out, 'Could not load the system prompt', 'No answer came with the system prompt') + ', so Save is off. Close this and reopen it to try again.');
     updateSysPromptCounter();
+    deskLate(out, null, '', (v, ok) => { if (ok && gen === sysPromptGen && !backdrop.hidden) { err.hidden = true; sysPromptShow(v); } });
     return;
   }
+  sysPromptShow(out);
+}
+function sysPromptShow(out) {
+  const textEl = document.getElementById('sysPromptText'), stamp = document.getElementById('sysPromptStamp'), submitBtn = document.getElementById('sysPromptSubmit');
   textEl.disabled = false;
   submitBtn.disabled = submitBtn.getAttribute('aria-busy') === 'true';   /* a save from the last opening may still be out */
   textEl.value = out.content;
@@ -1083,11 +1171,15 @@ function wireSysPromptModal() {
     const out = await deskSetSystemPrompt(pin, content);
     free();
     if (!out.ok && gen !== sysPromptGen) {   /* its window was closed: said on the panel it was opened from */
-      deskErr(document.querySelector('#askBody .lock-error'), 'The system prompt was not saved. Open it and save it again.', document.getElementById('askBody'));
+      deskErr(document.querySelector('#askBody .lock-error'), deskWhy(out, 'The system prompt was not saved. Open it and save it again.', 'No answer came to the system prompt’s save. Open it and check what is stored.'), document.getElementById('askBody'));
     }
     submitBtn.disabled = textEl.disabled;   /* opened again while the save was out: Save stays off until that read is in */
     if (gen !== sysPromptGen) return;   /* closed, or opened again, while the save was out: that window is left alone */
-    if (!out.ok) { deskErr(err, 'Could not save — try again.'); return; }
+    if (!out.ok) {
+      deskErr(err, deskWhy(out, 'Could not save — try again.', 'No answer came. It may have been saved all the same; saving again does no harm.'));
+      deskLate(out, err, 'The answer came late: it was saved.', (v, ok) => { if (ok && gen === sysPromptGen && v.updatedAt) stamp.textContent = 'Saved ' + fmtClock(v.updatedAt); });
+      return;
+    }
     if (out.updatedAt) stamp.textContent = 'Saved ' + fmtClock(out.updatedAt);
     closeSysPromptModal();
   });

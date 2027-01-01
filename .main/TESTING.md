@@ -154,6 +154,9 @@ Every sandbox's facts, the browser ladder and the wrapper config: the shared `.m
 | S103 | A chart lookup, a news search and the heatmap's first opening say they are loading on the press; a failure says so |
 | S104 | Every kind of control sinks in while it is held, on light and dark panels, and nothing beside it moves |
 | S105 | An answer never closes, frees or fails what a newer press started |
+| S106 | With no answer until the time limit every button comes back and says so, and a late answer is still shown |
+| S107 | An act that went through with its answer lost is said to be done when pressed again, and is never done twice |
+| S113 | A lost act is still known after another one, and a late answer never undoes or repeats anything |
 
 ## AI answer check
 `tools/ai-answers/` asks the app's own committed AI code (desk-ask, desk-news) a fixed set of questions with the real models,
