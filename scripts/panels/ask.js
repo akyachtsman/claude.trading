@@ -848,7 +848,7 @@ function askLayout(body, ui, tier, authed, pinNow) {
   /* Verify costs extra and the server ignores it for an open question; ⏱ and ⚙ are PIN RPCs */
   if (authed) { form.appendChild(verifyBtn); form.appendChild(schedBtn); form.appendChild(sysBtn); }
   if (authed) body.appendChild(toolbar);   /* Clear wipes the saved conversation — a PIN RPC; an open visitor has none */
-  body.appendChild(thread); body.appendChild(tierBox); body.appendChild(form); body.appendChild(err);
+  body.appendChild(thread); if (authed) body.appendChild(tierBox); body.appendChild(form); body.appendChild(err);
   if (authed) { askTierPaint = paintTier; paintTier(); askTierRead(pinNow()); }
   body.appendChild(el('p', 'ai-disclaimer', authed
     ? 'The desk assistant researches the web and pulls live quotes, and gives directional views on your own positions. AI-generated; can make mistakes. Not financial advice.'
