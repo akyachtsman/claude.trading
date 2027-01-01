@@ -230,6 +230,12 @@ function askSchedRow(raw) {
   };
 }
 
+/* The questions as the server compares them: what a person sets, never when one last ran. */
+const askSchedSeen = rows => (rows || []).map(({ lastRunAt, lastStatus, ...set }) => set);
+/* Is what is stored what was sent? A question sent as new has no id yet. */
+const askSchedSame = (stored, sent) => stored.length === sent.length
+  && sent.every((r, i) => (r.id == null || r.id === stored[i].id) && ['prompt', 'cadence', 'everyHours', 'atHour', 'atMin', 'marketOnly', 'enabled'].every(k => r[k] === stored[i][k]));
+
 /* When a cadence actually fires, spelled out. The "every N hours" family fires
    at the hours DIVISIBLE by N in Pacific — which is not what "every 4 hours"
    reads like on its own, so it is stated rather than left for the owner to
@@ -316,7 +322,8 @@ function openAskSched(pin, opener) {
      that landed: after a failed load the draft is an empty list that never
      reflected the real one, and Save (or Add, then Save) would wipe every
      scheduled question — the same rule the watchlist editor follows (PR #188). */
-  let loaded = false;
+  let loaded = false, seen = null;   /* `seen`: the questions as this window read them, which the server compares before it saves (desk_031) */
+  let sent = null;                   /* what a save that got no answer sent: { rows, payload } */
   let saving = false, freeSave = () => {};
   const syncButtons = () => {
     if (saveBtn) saveBtn.disabled = saving || !loaded;
@@ -338,6 +345,7 @@ function openAskSched(pin, opener) {
   };
   const show = out => {
     askSched = (out.rows || []).map(askSchedRow);
+    seen = askSchedSeen(out.rows); sent = null;
     dirty = false; closeArmed = false;
     loaded = true; syncButtons();
     draw(); note('');
@@ -358,30 +366,39 @@ function openAskSched(pin, opener) {
          failing the whole save over a row the owner has not filled in yet would
          throw away the edits they did make. `id` goes back UNCHANGED so the
          server updates in place and each row keeps its own timer. */
-      const payload = askSched
-        .filter(r => r.prompt.trim())
-        .slice(0, ASK_SCHED_MAX)
-        .map(r => ({
+      const rows = askSched.filter(r => r.prompt.trim()).slice(0, ASK_SCHED_MAX);
+      const draft = () => rows.map(r => ({
           id: r.id, prompt: r.prompt.trim().slice(0, 500), cadence: r.cadence,
           everyHours: r.everyHours, atHour: r.atHour, atMin: r.atMin,
           marketOnly: r.marketOnly, enabled: r.enabled,
         }));
-      const out = await deskSetAskSchedule(pin, payload);
-      if (out && out.noAnswer) {
+      let payload = draft(), out = await deskSetAskSchedule(pin, seen, payload);
+      if (out.changed && sent && askSchedSame(out.changed.rows, sent.payload)) {
+        /* what stands there is this window's own save, whose answer was lost: its new questions get their ids, and it goes on */
+        sent.rows.forEach((r, i) => { r.id = out.changed.rows[i].id; });
+        seen = out.changed.rows;
+        payload = draft();
+        out = askSchedSame(seen, payload) ? { ok: true } : await deskSetAskSchedule(pin, seen, payload);
+      }
+      if (out.changed) {
+        note('');
+        fail('Not saved: the schedule was changed on another device since this window was opened. Copy what you need, then close this and open it again to see it as it is now.');
+        return;
+      }
+      if (out.lost) {
         /* a new row has no id until it is read back: saving it again unread would write it twice */
         note('');
-        fail('No answer came. The schedule may have been saved all the same: close this, open it again and check before you save.');
+        sent = { rows, payload };
+        fail(deskWhy(out, 'Could not reach the desk.', 'No answer came.') + ' The schedule may have been saved all the same. Saving again does no harm.');
         const was = edits, gen = askSchedGen;
         deskLate(out, errEl, '', async (v, ok, stands) => {
           if (!ok || gen !== askSchedGen || back.hidden) return;
           if (stands && was === edits) { await load(); note('Saved'); return; }
-          /* edited since: the new rows still have no id here, so this draft must not be saved again */
-          loaded = false; syncButtons();
-          fail('The answer came late: the schedule was saved as it was then. Close this and open it again to go on.');
+          fail('The answer came late: the schedule was saved as it was then. Press Save again for what you have changed since.');
         });
         return;
       }
-      if (!out || !out.ok) {
+      if (!out.ok) {
         note('');
         fail('Could not save the schedule — nothing was changed. Check the desk is unlocked and try again.');
         return;
@@ -690,6 +707,7 @@ function renderAsk() {
      replay settles: a question submitted mid-hydration would append above the
      replayed history and land the transcript out of chronological order. */
   /* An open visitor has no saved conversation to replay (a PIN RPC), so nothing is held back. */
+  askOn = authed ? { ui, write } : null;
   if (authed) askReplay(ui, write, pinNow); else body.style.minHeight = '';
 
   askWireClear(ui, pinNow);
@@ -911,37 +929,95 @@ function askThreadWriters(thread, authed) {
   return { appendSources, appendModelProof, appendWhen, askedModelTag };
 }
 
+let askOn = null;   /* the unlocked panel on the screen: its controls and its writers */
+const ASK_UNREAD = 'Could not load your saved conversation — earlier questions may exist but are not shown.';
+/* One saved exchange at the end of the thread. Its question is marked `kept`: it stands in the saved conversation. */
+function askRowDraw({ thread }, { appendSources, appendModelProof, appendWhen }, r) {
+  /* Replay the scheduled marker the live path already draws (desk_019).
+     The styling and the intent predate this — what was missing is that
+     REPLAYED rows had no way to know, so every brief the desk asked itself
+     came back looking like a question the owner had typed and forgotten.
+     Rows written before desk_019 have no origin and render unmarked, which
+     is honest: nothing recorded where they came from. */
+  const sched = r.origin === 'scheduled';
+  const qEl = el('p', 'ask-q' + (sched ? ' ask-q--sched' : ''), r.question);
+  if (sched) qEl.title = 'Asked automatically on a schedule';
+  qEl.dataset.kept = '1';
+  thread.appendChild(qEl);
+  thread.appendChild(el('p', 'ask-a', r.answer));
+  appendWhen(r.created_at);
+  /* desk_022: the history now carries `model` for the owner's PIN, and only when it is a real provider id (the
+     morning Routine's rows are null). The same line as a live answer, in the same place; no `tierSource` is
+     stored, so a replayed line can never claim a fallback. */
+  appendModelProof(r);
+  appendSources(r.sources);
+}
+/* The conversation as it is saved now, against the one on the screen: an exchange from elsewhere (another device, a
+   scheduled question, one this tab stopped waiting for) comes in, one cleared elsewhere goes, and the rest is not touched. */
+const ASK_KEPT_MAX = 40;   /* the saved conversation hands back its last 40 */
+function askHistoryShow(rows) {
+  const { ui, write } = askOn, { thread, clearBtn, err } = ui;
+  const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 4, at = thread.scrollTop;
+  const top = [...thread.children].find(n => n.offsetTop + n.offsetHeight > thread.offsetTop + at), topAt = top ? top.offsetTop : 0;
+  const groups = [];
+  for (const n of thread.children) {
+    if (n.classList.contains('ask-q')) groups.push({ q: n, nodes: [n], a: null });
+    else if (groups.length) {
+      const g = groups[groups.length - 1];
+      g.nodes.push(n);
+      if (n.classList.contains('ask-a') && !n.classList.contains('ask-a--stopped')) g.a = n;
+    }
+  }
+  const same = (g, r) => !g.row && askWords(g.q.textContent) === askWords(r.question) && (g.a ? g.a.textContent === r.answer : null);
+  const left = rows.filter(r => { const g = groups.find(x => same(x, r)); if (g) { g.row = r; g.q.dataset.kept = '1'; } return !g; });
+  for (const r of left) { const g = groups.find(x => same(x, r) === null); if (g) g.row = r; }   /* asked here, and never answered here */
+  for (const g of groups) if (!g.row && g.q.dataset.kept && rows.length < ASK_KEPT_MAX) for (const n of g.nodes) n.remove();
+  for (const r of left) {
+    const g = groups.find(x => x.row === r), n = thread.childNodes.length;
+    askRowDraw(ui, write, r);
+    if (!g) {   /* in its place: before the next saved one that is on the screen */
+      const next = rows.slice(rows.indexOf(r) + 1).map(x => groups.find(y => y.row === x)).find(Boolean);
+      if (next) next.q.before(...[...thread.childNodes].slice(n));
+      continue;
+    }
+    g.q.after(...[...thread.childNodes].slice(n + 1));
+    thread.lastChild.remove();   /* the question is on the screen already */
+    for (const x of g.nodes) if (x !== g.q) x.remove();
+    g.q.dataset.kept = '1';
+    const lost = askLost.get(askWords(r.question));
+    if (!lost || lost.el !== g.q) continue;
+    askLost.delete(askWords(r.question)); err.hidden = true;   /* its lost answer is here: asked again, it is a new question */
+    if (lost.verify && lost.verify === askArmed) ui.setVerify(false);
+  }
+  if (err.textContent === ASK_UNREAD) err.hidden = true;
+  clearBtn.hidden = !thread.firstChild;
+  thread.scrollTop = atEnd ? thread.scrollHeight : at + (top && top.isConnected ? top.offsetTop - topAt : 0);
+}
+liveJoin({
+  data: ['chat'], area: '#askBody', open: () => !!askOn, held: () => (askInUse() && (askBusy || askOn.ui.input.value.trim() !== askOn.ui.sent)) || askOn.ui.loading,   /* a question sent and left in the box is not being typed */
+  now: () => askOn.ui.thread.lastChild,
+  read: () => deskChatHistory(deskTabPin()),
+  show: askHistoryShow,
+});
+/* The model switch, turned on another device. A read of it that failed here before is put right too. */
+liveJoin({
+  data: ['model'], area: '#askBody .ask-tier', open: () => !!askTierPaint, held: () => ['unread', 'saving'].includes(askTier.phase), now: () => askTierGen,
+  read: async () => { const out = await deskGetAskModel(deskTabPin()); return out.ok ? out : null; },
+  show: ({ model }) => { if (model !== askTier.stored && ASK_MODELS.some(m => m.id === model)) askTierSet({ phase: 'stored', stored: model, note: '' }); },
+});
+
 function askReplay(ui, write, pinNow) {
   const { thread, input, btn, clearBtn, err } = ui;
-  const { appendSources, appendModelProof, appendWhen } = write;
   ui.loading = true;
   input.disabled = true; btn.disabled = true;
   deskChatHistory(pinNow()).then(rows => {
     /* A failed read is not an empty history — an empty thread would tell the
        owner there is nothing saved when it may all still be there. */
     if (rows === null) {
-      err.textContent = 'Could not load your saved conversation — earlier questions may exist but are not shown.';
+      err.textContent = ASK_UNREAD;
       err.hidden = false;
     }
-    (rows || []).forEach(r => {
-      /* Replay the scheduled marker the live path already draws (desk_019).
-         The styling and the intent predate this — what was missing is that
-         REPLAYED rows had no way to know, so every brief the desk asked itself
-         came back looking like a question the owner had typed and forgotten.
-         Rows written before desk_019 have no origin and render unmarked, which
-         is honest: nothing recorded where they came from. */
-      const sched = r.origin === 'scheduled';
-      const qEl = el('p', 'ask-q' + (sched ? ' ask-q--sched' : ''), r.question);
-      if (sched) qEl.title = 'Asked automatically on a schedule';
-      thread.appendChild(qEl);
-      thread.appendChild(el('p', 'ask-a', r.answer));
-      appendWhen(r.created_at);
-      /* desk_022: the history now carries `model` for the owner's PIN, and only when it is a real provider id (the
-         morning Routine's rows are null). The same line as a live answer, in the same place; no `tierSource` is
-         stored, so a replayed line can never claim a fallback. */
-      appendModelProof(r);
-      appendSources(r.sources);
-    });
+    (rows || []).forEach(r => askRowDraw(ui, write, r));
     clearBtn.hidden = !(rows && rows.length);
     thread.scrollTop = thread.scrollHeight;
   }).catch(() => {}).finally(() => {
@@ -991,6 +1067,7 @@ function askSender(ui, write, authed, pinNow) {
     if (askBusy && btn.getAttribute('aria-busy') !== 'true') deskErr(err, 'Your last question is still being answered. Ask this one when it is done.', btn);   /* the panel was drawn again meanwhile: its button does not say "Asking…" */
     if (!q || askBusy) return;
     askBusy = true;
+    ui.sent = q;
     err.hidden = true;
     /* The composer STAYS ENABLED while a question is in flight (owner request
        2026-08-01). Disabling it was the old way of saying "busy", but it also
@@ -1010,7 +1087,9 @@ function askSender(ui, write, authed, pinNow) {
        was sent with — the arm the owner set when they pressed Ask is the arm
        that applies to the answer they get back. */
     const verifyThis = ui.verifyArmed();
-    const answered = (r, at) => { thread.appendChild(el('p', 'ask-a', r.answer)); appendWhen(at); appendModelProof(r); appendSources(r.sources); clearBtn.hidden = false; };
+    const answered = (r, at) => { thread.appendChild(el('p', 'ask-a', r.answer)); appendWhen(at); appendModelProof(r); appendSources(r.sources); clearBtn.hidden = false;
+      if (r.memoryStored || r.created_at) qEl.dataset.kept = '1';   /* it is in the saved conversation: cleared there, it goes here too (askHistoryShow) */
+    };
     const words = askWords(q), last = askLost.get(words), disarm = arm => { if (arm && arm === askArmed) setVerify(false); };
     const again = authed && last && Date.now() - last.at < 3_600_000 ? last : null;   /* an hour on, he wants a new answer */
     if (again) {
@@ -1056,6 +1135,7 @@ function askSender(ui, write, authed, pinNow) {
           ? 'No answer came. The desk may still finish this one: ask it again and the page checks first.'
           : 'No answer came. The desk may still finish this one, and it counts toward today’s open questions either way.') });
     const arrivedAt = new Date().toISOString();   // when the reply landed, read before anything is drawn
+    if (input.value.trim() === q) liveTyped.delete(input);
     if (res && res.lost) askLost.set(words, { at: askedAt, ran: Date.now() - askedAt, el: qEl, verify: arm }); else askLost.delete(words);
     free(); input.disabled = btn.disabled = !!ui.loading;   /* the history's load gives them back if it is still out */
     stopBtn.hidden = true;
@@ -1073,7 +1153,7 @@ function askSender(ui, write, authed, pinNow) {
          replay on the next reload. Saying so here is the only thing that stops
          that looking like a bug later. */
       const note = el('p', 'ask-a ask-a--stopped', authed
-        ? 'Stopped. The desk finishes this one anyway — its answer will appear in the history on your next reload.'
+        ? 'Stopped. The desk finishes this one anyway — its answer will appear here once it is in.'
         : 'Stopped. The desk finishes this one anyway — it still counts toward today’s open questions, and the answer is not saved.');
       note.title = 'Stopping ends the wait in this tab; it cannot call back a question already sent.';
       thread.appendChild(note);
@@ -1086,6 +1166,7 @@ function askSender(ui, write, authed, pinNow) {
         disarm(arm);
         if (!qEl.isConnected) { if (authed && !askInUse()) renderAsk(); return; }   /* the panel was drawn again meanwhile: the saved conversation has it */
         if (askLost.has(words) && askLost.get(words).el === qEl) askLost.delete(words);
+        for (let x = qEl.nextElementSibling; x && !x.classList.contains('ask-q'); x = x.nextElementSibling) if (x.matches('.ask-a:not(.ask-a--stopped)')) return;   /* read from the saved conversation meanwhile (askHistoryShow) */
         const n = thread.childNodes.length;
         answered(v, new Date().toISOString());
         qEl.after(...[...thread.childNodes].slice(n));
@@ -1100,10 +1181,10 @@ function askSender(ui, write, authed, pinNow) {
 /* Ask-the-desk system prompt (desk_009) — an on-demand modal (owner request
    2026-07-23) opened via the ⚙ trigger at the far right of the Ask button
    (see renderAsk()). Editable immediately on open; Save & exit saves via
-   desk_set_system_prompt and closes, ✕/backdrop close without saving.
+   desk_save_system_prompt and closes, ✕/backdrop close without saving.
    desk-ask reads this table live on every question, so a saved edit takes
    effect on the very next question — no code change or redeploy needed. */
-const SYS_PROMPT_MAX = 20000;   // matches desk_set_system_prompt's left(new_content, 20000) cap
+const SYS_PROMPT_MAX = 20000;   // matches the database's left(new_content, 20000) cap
 function updateSysPromptCounter() {
   const textEl = document.getElementById('sysPromptText');
   const counter = document.getElementById('sysPromptCounter');
@@ -1115,6 +1196,7 @@ function closeSysPromptModal() {
   closeModal(document.getElementById('sysPromptBackdrop'));
 }
 let sysPromptGen = 0;   /* a slow read from an earlier open must not land on a later one */
+let sysPromptSeen = null, sysPromptSent = null;   /* the text as this window read it, which the server compares before it saves (desk_031), and one sent that got no answer */
 async function openSysPromptModal(pin, opener) {
   const backdrop = document.getElementById('sysPromptBackdrop');
   const textEl = document.getElementById('sysPromptText');
@@ -1146,6 +1228,7 @@ async function openSysPromptModal(pin, opener) {
 function sysPromptShow(out) {
   const textEl = document.getElementById('sysPromptText'), stamp = document.getElementById('sysPromptStamp'), submitBtn = document.getElementById('sysPromptSubmit');
   textEl.disabled = false;
+  sysPromptSeen = out.content; sysPromptSent = null;
   submitBtn.disabled = submitBtn.getAttribute('aria-busy') === 'true';   /* a save from the last opening may still be out */
   textEl.value = out.content;
   stamp.textContent = out.updatedAt ? 'Saved ' + fmtClock(out.updatedAt) : '—';
@@ -1168,15 +1251,20 @@ function wireSysPromptModal() {
     const pin = sessionStorage.getItem('desk_pin');
     const free = deskBusy(submitBtn, 'Saving…'), gen = sysPromptGen;
     err.hidden = true;
-    const out = await deskSetSystemPrompt(pin, content);
+    let out = await deskSetSystemPrompt(pin, sysPromptSeen, content);
+    /* what stands there is this very text: a press before this one, whose answer was lost, saved it */
+    if (out.changed && out.changed.content === content) out = { ok: true };
+    /* or an earlier text of this window, saved the same way: it goes on from that one */
+    else if (out.changed && gen === sysPromptGen && out.changed.content === sysPromptSent) out = await deskSetSystemPrompt(pin, sysPromptSeen = sysPromptSent, content);
+    if (gen === sysPromptGen) sysPromptSent = out.lost ? content : null;
     free();
     if (!out.ok && gen !== sysPromptGen) {   /* its window was closed: said on the panel it was opened from */
-      deskErr(document.querySelector('#askBody .lock-error'), deskWhy(out, 'The system prompt was not saved. Open it and save it again.', 'No answer came to the system prompt’s save. Open it and check what is stored.'), document.getElementById('askBody'));
+      deskErr(document.querySelector('#askBody .lock-error'), deskWhy(out, out.changed ? 'The system prompt was not saved: it was changed on another device meanwhile.' : 'The system prompt was not saved. Open it and save it again.', 'No answer came to the system prompt’s save. Open it and check what is stored.'), document.getElementById('askBody'));
     }
     submitBtn.disabled = textEl.disabled;   /* opened again while the save was out: Save stays off until that read is in */
     if (gen !== sysPromptGen) return;   /* closed, or opened again, while the save was out: that window is left alone */
     if (!out.ok) {
-      deskErr(err, deskWhy(out, 'Could not save — try again.', 'No answer came. It may have been saved all the same; saving again does no harm.'));
+      deskErr(err, deskWhy(out, out.changed ? 'Not saved: these instructions were changed on another device since this window was opened. Copy your text, then close this and open it again to see them as they are now.' : out.lost ? 'Could not reach the desk. It may have been saved all the same; saving again does no harm.' : 'Could not save — try again.', 'No answer came. It may have been saved all the same; saving again does no harm.'));
       deskLate(out, err, 'The answer came late: it was saved.', (v, ok) => { if (ok && gen === sysPromptGen && v.updatedAt) stamp.textContent = 'Saved ' + fmtClock(v.updatedAt); });
       return;
     }

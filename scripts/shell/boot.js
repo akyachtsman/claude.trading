@@ -5,13 +5,7 @@
 /* ── render orchestration ──────────────────────────────────────────────── */
 function renderPrivate(late) {   /* `late`: nobody pressed for this redraw just now */
   if (DESK.mode === 'demo' || DESK.authed) {
-    const lamp = DESK.mode === 'demo'
-      ? { cls: 'lamp--demo', text: 'Demo' }
-      : accountsLampFor(DESK.privateAsOf, DESK.privateSyncedAt, new Date());
-    const acctStamp = document.getElementById('accountsStamp');
-    if (acctStamp) acctStamp.classList.toggle('stamp--alert', !!lamp.alert);   /* the IBKR token is about to expire, or has */
-    if (acctStamp) acctStamp.textContent = lamp.stamp || (DESK.mode === 'demo' ? fmtUpdated(null, lastLabel()).replace('Last updated', 'Accounts synced') : '');
-    renderAccounts(DESK.data.accounts, lamp);
+    accountsPaint();
     if (!late || !askInUse()) renderAsk();
     wbRepaintRail();   /* the charts rail's POSITIONS column reads the same accounts */
     if (DESK.mode !== 'demo') simRepaint();   /* demo starts it from the Strategies Chart's first scoring */
@@ -20,6 +14,49 @@ function renderPrivate(late) {   /* `late`: nobody pressed for this redraw just 
     renderLockedPanels(); /* renders the OPEN ask panel too — only the accounts are locked */
   }
 }
+
+function accountsPaint(same) {   /* `same`: these very accounts are on the screen, and only how old they are is told again */
+  const lamp = DESK.mode === 'demo'
+    ? { cls: 'lamp--demo', text: 'Demo' }
+    : accountsLampFor(DESK.privateAsOf, DESK.privateSyncedAt, new Date());
+  const acctStamp = document.getElementById('accountsStamp');
+  if (acctStamp) acctStamp.classList.toggle('stamp--alert', !!lamp.alert);   /* the IBKR token is about to expire, or has */
+  if (acctStamp) acctStamp.textContent = lamp.stamp || (DESK.mode === 'demo' ? fmtUpdated(null, lastLabel()).replace('Last updated', 'Accounts synced') : '');
+  const lamps = document.querySelectorAll('#accountGrid .account .lamp');
+  if (!same || !lamps.length) { renderAccounts(DESK.data.accounts, lamp); return; }
+  for (const n of lamps) { n.className = 'lamp ml-auto ' + lamp.cls; n.textContent = lamp.text; }
+}
+function accountsKeep(payload) {
+  const { accounts, labels, asOf, syncedAt } = mapDashboardPayload(payload);
+  DESK.data = { ...DESK.data, accounts, labels };
+  DESK.privateAsOf = asOf;
+  DESK.privateSyncedAt = syncedAt;
+}
+/* The accounts, and all that is read from them: the charts' POSITIONS column, the real side of Trades and its limits, the
+   News panel's held names (core/live.js). The broker's import runs twice a day, with nobody at the page. */
+liveJoin({
+  data: ['accounts'], area: '#accountGrid, #simPanel, #simDetailBackdrop', held: () => simWinHeld() || livePressIn('#wbSidebar'), now: () => DESK.data.accounts,
+  read: () => deskGetDashboard(deskTabPin()),
+  show: payload => {
+    const had = JSON.stringify([DESK.data.accounts, DESK.privateSyncedAt]);
+    accountsKeep(payload);
+    const same = JSON.stringify([DESK.data.accounts, DESK.privateSyncedAt]) === had;
+    accountsPaint(same);
+    if (same) return;
+    wbRepaintRail();
+    renderSim();
+    simRefreshQuotes(false).then(renderSim);
+    newsHeldChanged();
+  },
+});
+/* What the screens' check asks first (core/live.js): the lists, which any PIN of the desk may read. A refusal means this
+   tab's PIN is no longer right: the desk locks at once, and no other door is asked with it (each would be a counted miss). */
+liveFirst = async () => {
+  const out = await deskGetWatchlists();
+  if (out && out.ok) return out;
+  if (out && out.ok === false && !out.locked_until && !out.error) deskPinRefused();
+  return null;
+};
 
 async function loadPrivate(pin, late) {
   let why = '';
@@ -49,10 +86,7 @@ async function loadPrivate(pin, late) {
     simRepaint();      /* the simulated trades need nothing from the accounts: a failed accounts load must not hide them */
     return;
   }
-  const mapped = mapDashboardPayload(payload);
-  DESK.data = { ...DESK.data, accounts: mapped.accounts, labels: mapped.labels };
-  DESK.privateAsOf = mapped.asOf;
-  DESK.privateSyncedAt = mapped.syncedAt;
+  accountsKeep(payload);
   renderPrivate(late);
   newsHeldChanged();   /* the News panel looks up what the desk holds, and only now is that known */
 }
@@ -130,6 +164,7 @@ async function boot() {
   await loadPrivate(pin);
   renderMasthead();
   renderWatchlist();
+  liveStart();
 }
 
 wireCharts();

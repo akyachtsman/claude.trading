@@ -34,7 +34,7 @@ async function holdable(page, answers = {}) {
         await new Promise((r) => n.waiting.push(r));
         if (n.fail) throw new TypeError('Failed to fetch');
       }
-      const a = n.answers[name];
+      const a = n.answers[name] || (name === 'desk_get_watchlists_pin' && !window.__rosterWrites && { ok: true, version: 'v0', lists: [] });   // the desk accepts this page's PIN: a refusal locks it
       if (a && (!a.forBody || String(init.body).includes(a.forBody))) return new Response(JSON.stringify(a), { headers: { 'content-type': 'application/json' } });
       if (/\/(rpc|functions\/v1)\//.test(String(url)) && !/desk_(get|set)_watchlists_pin|desk-watchlist/.test(name)) return new Response('{"ok":false}', { headers: { 'content-type': 'application/json' } });
       if (/^https?:/.test(String(url)) && !String(url).startsWith(location.origin) && !/watchlist/.test(name)) return new Response('{}', { status: 503 });   // the public price feeds
@@ -202,13 +202,13 @@ test('S101: every simulated-trade button that waits for the desk says so on the 
   await page.addInitScript(() => { try { localStorage.setItem('sim_kind_v1', 'sim'); } catch {} });
   await gotoDemo(page, '#simList .sim-row', 20000);
   const ROW = { id: 7, opened_at: new Date().toISOString(), sym: 'ZZQA', side: 'buy', qty: 10, mult: 1, entry: 50, note: '', snap: null, closed_at: null, exit: null, exit_snap: null };
-  await holdable(page, { desk_sim_list: { ok: true, trades: [ROW, { ...ROW, id: 8, sym: 'ZZQB' }] }, desk_sim_open: { ok: true, id: 9 }, desk_sim_close: { ok: true }, desk_sim_close_part: { ok: true, id: 10 }, desk_sim_remove: { ok: true } });
+  await holdable(page, { desk_sim_list: { ok: true, trades: [ROW, { ...ROW, id: 8, sym: 'ZZQB' }] }, desk_sim_open_once: { ok: true, id: 9 }, desk_sim_close: { ok: true }, desk_sim_part_once: { ok: true, id: 10 }, desk_sim_remove: { ok: true } });
   await live(page);
   await page.evaluate(async () => { simSplitsKnown = () => true; await simRepaint(); await simLoad(); renderSim(); });
   const row = page.locator('#simList .sim-row').first(), detail = page.locator('#simDetailBackdrop');
   await expect(row).toBeVisible();
 
-  await waits(page, { what: 'Open trade', sel: '#simTradeSubmit', names: 'desk_sim_open', label: 'Opening…', error: '#simTradeErr',
+  await waits(page, { what: 'Open trade', sel: '#simTradeSubmit', names: 'desk_sim_open_once', label: 'Opening…', error: '#simTradeErr',
     before: async (first) => {
       if (!first) return;
       await page.locator('#simAddBtn').click();
@@ -237,7 +237,7 @@ test('S101: every simulated-trade button that waits for the desk says so on the 
 
   const open = async (first) => { if (first) { await row.click(); await expect(detail).toBeVisible(); await page.locator('#simExitPx').fill('55'); } };
   const closed = async () => { await expect(detail).toBeHidden(); };
-  await waits(page, { what: 'Sell 4 of 10', sel: '#simCloseBtn', names: 'desk_sim_close_part', label: 'Selling…', error: '#simDetailErr',
+  await waits(page, { what: 'Sell 4 of 10', sel: '#simCloseBtn', names: 'desk_sim_part_once', label: 'Selling…', error: '#simDetailErr',
     before: async (first) => { await open(first); await page.locator('#simExitQty').fill('4'); }, after: closed });
   await waits(page, { what: 'Close trade', sel: '#simCloseBtn', names: 'desk_sim_close', label: 'Closing…', error: '#simDetailErr',
     before: async (first) => { await open(first); await page.locator('#simExitQty').fill('10'); }, after: closed });
@@ -256,8 +256,8 @@ test('S102: the Ask, lock, passphrase and Refresh buttons say what they are doin
   await gotoDemo(page, '#askBody', 15000);
   await holdable(page, {
     desk_chat_history: [{ question: 'q', answer: 'a', created_at: new Date().toISOString() }], desk_chat_clear: { ok: true },
-    desk_get_system_prompt: { ok: true, content: 'Be brief.' }, desk_set_system_prompt: { ok: true },
-    desk_get_ask_schedule: { ok: true, rows: [] }, desk_set_ask_schedule: { ok: true },
+    desk_get_system_prompt: { ok: true, content: 'Be brief.' }, desk_save_system_prompt: { ok: true },
+    desk_get_ask_schedule: { ok: true, rows: [] }, desk_save_ask_schedule: { ok: true },
     'desk-ask': { ok: true, answer: 'Fine.', sources: [] }, desk_login: { ok: false }, desk_change_pin: { ok: true },
   });
   await live(page);
@@ -269,10 +269,10 @@ test('S102: the Ask, lock, passphrase and Refresh buttons say what they are doin
     after: async () => { await expect(page.locator('#askBody .ask-a').last()).toHaveText('Fine.'); } });
   await waits(page, { what: 'Clear the conversation', sel: '#askBody .ask-clear', names: 'desk_chat_clear', label: 'Clearing…', error: '#askBody .lock-error',
     after: async () => { await expect(page.locator('#askBody .ask-a')).toHaveCount(0); } });
-  await waits(page, { what: 'system prompt, Save & exit', sel: '#sysPromptSubmit', names: 'desk_set_system_prompt', label: 'Saving…', error: '#sysPromptErr',
+  await waits(page, { what: 'system prompt, Save & exit', sel: '#sysPromptSubmit', names: 'desk_save_system_prompt', label: 'Saving…', error: '#sysPromptErr',
     before: async (first) => { if (first) { await page.evaluate(() => { openSysPromptModal('stub-pin', null); }); await expect(page.locator('#sysPromptText')).toHaveValue('Be brief.'); } },
     after: async () => { await expect(page.locator('#sysPromptBackdrop')).toBeHidden(); } });
-  await waits(page, { what: 'scheduled questions, Save', sel: '#askSchedSave', names: 'desk_set_ask_schedule', label: 'Saving…', error: '#askSchedErr',
+  await waits(page, { what: 'scheduled questions, Save', sel: '#askSchedSave', names: 'desk_save_ask_schedule', label: 'Saving…', error: '#askSchedErr',
     before: async (first) => { if (first) { await page.evaluate(() => { openAskSched('stub-pin', null); }); await expect(page.locator('#askSchedSave')).toBeEnabled(); } },
     after: async () => { await expect(page.locator('#askSchedNote')).toHaveText('Saved'); await page.keyboard.press('Escape'); } });
 
@@ -287,7 +287,7 @@ test('S102: the Ask, lock, passphrase and Refresh buttons say what they are doin
   // worked by the keyboard, a refused save hands the focus back to the button it was pressed from
   await page.evaluate(() => { openSysPromptModal('stub-pin', null); });
   await expect(page.locator('#sysPromptText')).toHaveValue('Be brief.');
-  await hold(page, 'desk_set_system_prompt', true);
+  await hold(page, 'desk_save_system_prompt', true);
   await page.locator('#sysPromptSubmit').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('#sysPromptSubmit')).toBeDisabled();
@@ -453,7 +453,7 @@ test('S105: an answer that lands after its window was opened again, or beside an
   page.on('dialog', (d) => d.accept());
   await gotoDemo(page, '#wbSidebar .wb-side-btn', 20000);
   await installFakeRoster(page);
-  await holdable(page, { desk_get_system_prompt: { ok: true, content: 'Be brief.' }, desk_set_system_prompt: { ok: true }, desk_chat_history: [], 'desk-ask': { ok: true, answer: 'Fine.', sources: [] } });
+  await holdable(page, { desk_get_system_prompt: { ok: true, content: 'Be brief.' }, desk_save_system_prompt: { ok: true }, desk_chat_history: [], 'desk-ask': { ok: true, answer: 'Fine.', sources: [] } });
   await live(page);
   await page.evaluate(async () => { window.__roster = [{ title: 'Radar', symbols: ['NVDA', 'AMD'] }]; await loadWatchlist(true); renderAsk(); });
 
@@ -483,7 +483,7 @@ test('S105: an answer that lands after its window was opened again, or beside an
   for (const fail of [false, true]) {
     await openPrompt();
     await expect(text).toHaveValue('Be brief.');
-    await hold(page, 'desk_set_system_prompt', fail);
+    await hold(page, 'desk_save_system_prompt', fail);
     await submit.click();
     await expect.poll(() => asked(page)).toBe(1);
     await page.keyboard.press('Escape');
@@ -659,9 +659,9 @@ test('S106: with no answer until the time limit every button comes back and says
   await installFakeRoster(page);
   const ROW = { id: 7, opened_at: new Date().toISOString(), sym: 'ZZQA', side: 'buy', qty: 10, mult: 1, entry: 50, note: '', snap: null, closed_at: null, exit: null, exit_snap: null };
   await holdable(page, {
-    desk_sim_list: { ok: true, trades: [ROW] }, desk_sim_open: { ok: true, id: 9 }, desk_sim_close: { ok: true }, desk_sim_close_part: { ok: true, id: 10 }, desk_sim_remove: { ok: true },
-    desk_chat_clear: { ok: true }, desk_get_system_prompt: { ok: true, content: 'Be brief.' }, desk_set_system_prompt: { ok: true },
-    desk_get_ask_schedule: { ok: true, rows: [] }, desk_set_ask_schedule: { ok: true }, 'desk-ask': { ok: true, answer: 'Fine.', sources: [] },
+    desk_sim_list: { ok: true, trades: [ROW] }, desk_sim_open_once: { ok: true, id: 9 }, desk_sim_close: { ok: true }, desk_sim_part_once: { ok: true, id: 10 }, desk_sim_remove: { ok: true },
+    desk_chat_clear: { ok: true }, desk_get_system_prompt: { ok: true, content: 'Be brief.' }, desk_save_system_prompt: { ok: true },
+    desk_get_ask_schedule: { ok: true, rows: [] }, desk_save_ask_schedule: { ok: true }, 'desk-ask': { ok: true, answer: 'Fine.', sources: [] },
     desk_login: { ok: true }, desk_change_pin: { ok: true },
   });
 
@@ -754,12 +754,12 @@ test('S106: with no answer until the time limit every button comes back and says
   // the simulated trades: pressing again could do each of these twice
   await page.locator('#simAddBtn').click();
   await page.locator('#simSym').fill('ZZQC'); await page.locator('#simQty').fill('5'); await page.locator('#simEntry').fill('12');
-  await late({ what: 'Open trade', sel: '#simTradeSubmit', names: 'desk_sim_open', error: '#simTradeErr', says: 'check the list of trades before you press again', then: 'it went through' });
+  await late({ what: 'Open trade', sel: '#simTradeSubmit', names: 'desk_sim_open_once', error: '#simTradeErr', says: 'does no harm', then: 'it went through' });
   await page.locator('#simTradeCancel').click();
   const row = page.locator('#simList .sim-row').first(), detail = page.locator('#simDetailBackdrop');
   await row.click();
   await page.locator('#simExitPx').fill('55'); await page.locator('#simExitQty').fill('4');
-  await late({ what: 'Sell 4 of 10', sel: '#simCloseBtn', names: 'desk_sim_close_part', error: '#simDetailErr', says: 'check the list of trades', then: 'it went through' });
+  await late({ what: 'Sell 4 of 10', sel: '#simCloseBtn', names: 'desk_sim_part_once', error: '#simDetailErr', says: 'does no harm', then: 'it went through' });
   await page.locator('#simExitQty').fill('10');
   await stall('desk_sim_close');
   await page.locator('#simCloseBtn').click();
@@ -825,14 +825,14 @@ test('S106: with no answer until the time limit every button comes back and says
   await release(page);
   await expect(page.locator('#sysPromptText')).toHaveValue('Be brief.');
   await expect(page.locator('#sysPromptErr')).toBeHidden();
-  await late({ what: 'system prompt, Save & exit', sel: '#sysPromptSubmit', names: 'desk_set_system_prompt', error: '#sysPromptErr', says: 'does no harm', then: 'it was saved' });
+  await late({ what: 'system prompt, Save & exit', sel: '#sysPromptSubmit', names: 'desk_save_system_prompt', error: '#sysPromptErr', says: 'does no harm', then: 'it was saved' });
   await page.keyboard.press('Escape');
   await stall('desk_get_ask_schedule');
   await page.evaluate(() => { openAskSched('stub-pin', null); });
   await expect(page.locator('#askSchedErr')).toContainText('No answer came');
   await release(page);
   await expect(page.locator('#askSchedSave'), 'the late roster is drawn, and can be saved').toBeEnabled();
-  await late({ what: 'scheduled questions, Save', sel: '#askSchedSave', names: 'desk_set_ask_schedule', error: '#askSchedErr', says: 'check before you save' });
+  await late({ what: 'scheduled questions, Save', sel: '#askSchedSave', names: 'desk_save_ask_schedule', error: '#askSchedErr', says: 'does no harm' });
   await expect(page.locator('#askSchedNote'), 'saved after all: read again').toHaveText('Saved');
   await page.keyboard.press('Escape');
 

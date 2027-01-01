@@ -4,7 +4,7 @@
 
 /* ── account windows ───────────────────────────────────────────────────── */
 function renderAccounts(accounts, lamp) {
-  const grid = document.getElementById('accountGrid');
+  const grid = document.getElementById('accountGrid'), was = accountsAsLeft(grid);
   while (grid.firstChild) grid.removeChild(grid.firstChild);
   if (!accounts.length) {
     /* authed but pre-first-refresh: say so plainly instead of a blank grid */
@@ -13,7 +13,8 @@ function renderAccounts(accounts, lamp) {
     return;
   }
   for (const a of accounts) {
-    const panel = el('section', 'panel account');
+    const panel = el('section', 'panel account'), left = was.get(a.key);
+    panel.dataset.key = a.key;
     panel.setAttribute('aria-label', a.label + ' account');
 
     const head = el('div', 'panel-header');
@@ -108,6 +109,7 @@ function renderAccounts(accounts, lamp) {
     const posOpenKey = 'acct_pos_' + a.key;
     let posOpen = false;
     try { posOpen = localStorage.getItem(posOpenKey) === '1'; } catch { /* private mode */ }
+    if (left) posOpen = left.open;
     const posBtn = el('button', 'acct-pos-toggle');
     posBtn.type = 'button';
     const paintPos = () => {
@@ -125,7 +127,26 @@ function renderAccounts(accounts, lamp) {
     panel.appendChild(tblWrap);
     makeSortable(table);
     grid.appendChild(panel);
+    if (left) left.put(panel);
   }
+}
+/* How the person left each account on the screen: its positions open or shut, the column they are sorted by, how far down
+   they are scrolled and where the focus is. A redraw nobody asked for puts it all back. */
+function accountsAsLeft(grid) {
+  const keys = 'button, th', held = document.activeElement;
+  return new Map([...grid.querySelectorAll('.account[data-key]')].map(p => {
+    const ths = [...p.querySelectorAll('th')], by = ths.findIndex(t => t.getAttribute('aria-sort') !== 'none'), dir = by < 0 ? '' : ths[by].getAttribute('aria-sort');
+    const box = p.querySelector('.acct-positions'), at = [box.scrollLeft, box.scrollTop], focus = [...p.querySelectorAll(keys)].indexOf(held);
+    return [p.dataset.key, {
+      open: !box.hidden,
+      put(next) {
+        const th = by < 0 ? null : next.querySelectorAll('th')[by];
+        while (th && th.getAttribute('aria-sort') !== dir) th.click();
+        next.querySelector('.acct-positions').scrollTo(...at);
+        if (focus >= 0) next.querySelectorAll(keys)[focus].focus({ preventScroll: true });
+      },
+    }];
+  }));
 }
 
 /* ── locked state (live mode, pre-auth) ────────────────────────────────── */

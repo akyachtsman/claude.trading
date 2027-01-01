@@ -573,9 +573,9 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
       doors.push({ fn, body });
       const ok = (o) => r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(o) });
       if (fn === 'desk_sim_list') return ok(listOk ? { ok: true, trades: simRows } : { ok: false });
-      if (fn === 'desk_sim_open') { simRows = [...simRows, { ...ROW, id: 8, sym: body.p_sym, side: body.p_side, qty: body.p_qty, entry: body.p_entry, snap: body.p_snap }]; return ok({ ok: true, id: 8 }); }
+      if (fn === 'desk_sim_open_once') { simRows = [...simRows, { ...ROW, id: 8, sym: body.p_sym, side: body.p_side, qty: body.p_qty, entry: body.p_entry, snap: body.p_snap }]; return ok({ ok: true, id: 8 }); }
       if (fn === 'desk_sim_close') { simRows = simRows.map(t => (t.id === body.p_id ? { ...t, closed_at: '2026-11-14T15:00:00+00:00', exit: body.p_exit } : t)); return ok({ ok: true }); }
-      if (fn === 'desk_sim_close_part') {   // desk_030: the part is a new closed row pointing at its trade, which keeps the rest
+      if (fn === 'desk_sim_part_once') {   // desk_030: the part is a new closed row pointing at its trade, which keeps the rest
         const t = simRows.find(x => x.id === body.p_id);
         simRows = [...simRows.map(x => (x.id === body.p_id ? { ...x, qty: x.qty - body.p_qty } : x)), { ...t, id: 9, qty: body.p_qty, closed_at: '2026-11-14T15:00:00+00:00', exit: body.p_exit, exit_snap: body.p_exit_snap, part_of: t.id }];
         return ok({ ok: true, id: 9 });
@@ -609,17 +609,17 @@ test('S85: the simulated trades panel sits beside the Strategies Chart, sums $ a
 
   doors.length = 0;
   expect(await live.evaluate(() => simSave({ sym: 'ZZQB', side: 'sell', qty: 3, mult: 1, entry: 42.5, note: 'n', snap: { buy: 40 } }).then(o => o.ok))).toBe(true);
-  expect(doors.map(d => d.fn), 'an open, then the list read again').toEqual(['desk_sim_open', 'desk_sim_list']);
-  expect(doors[0].body).toEqual({ pin: 'stub-pin', p_sym: 'ZZQB', p_side: 'sell', p_qty: 3, p_mult: 1, p_entry: 42.5, p_note: 'n', p_snap: { buy: 40 } });
+  expect(doors.map(d => d.fn), 'an open, then the list read again').toEqual(['desk_sim_open_once', 'desk_sim_list']);
+  expect(doors[0].body).toEqual({ pin: 'stub-pin', p_press: expect.any(String), p_sym: 'ZZQB', p_side: 'sell', p_qty: 3, p_mult: 1, p_entry: 42.5, p_note: 'n', p_snap: { buy: 40 } });
   await live.evaluate(() => renderSim());
   await expect(live.locator('#simList .sim-row')).toHaveCount(2);
 
   // a part sale goes through its own door with the exact argument names desk_030 declares, then reads the list again:
   // the trade keeps the rest, and the part comes back as a closed row that names it
   doors.length = 0;
-  expect(await live.evaluate(() => simClosePart('7', 4, 60, { buy: 66 }).then(o => o.ok))).toBe(true);
-  expect(doors.map(d => d.fn)).toEqual(['desk_sim_close_part', 'desk_sim_list']);
-  expect(doors[0].body).toEqual({ pin: 'stub-pin', p_id: 7, p_qty: 4, p_exit: 60, p_exit_snap: { buy: 66 } });
+  expect(await live.evaluate(() => simClosePart('7', 4, 60, { buy: 66 }, 10).then(o => o.ok))).toBe(true);
+  expect(doors.map(d => d.fn)).toEqual(['desk_sim_part_once', 'desk_sim_list']);
+  expect(doors[0].body).toEqual({ pin: 'stub-pin', p_press: expect.any(String), p_id: 7, p_seen_qty: 10, p_qty: 4, p_exit: 60, p_exit_snap: { buy: 66 } });
   expect(await live.evaluate(() => simTrades.filter(t => t.sym === 'ZZQA').map(t => ({ id: t.id, qty: t.qty, exit: t.exit, partOf: t.partOf, closed: !!t.closedAt }))))
     .toEqual([{ id: '7', qty: 6, exit: null, partOf: null, closed: false }, { id: '9', qty: 4, exit: 60, partOf: '7', closed: true }]);
   expect(await live.evaluate(() => simPartsOf(simTrades.find(t => t.id === '7')))).toEqual({ sold: 4, n: 1 });
@@ -945,7 +945,7 @@ test('S99: an expired simulated option closes at its value on the expiry day, an
   await live.locator('#simCloseBtn').click();
   await expect(live.locator('#simDetailBackdrop')).toBeHidden();
   expect(doors.filter(d => d.fn !== 'desk_sim_list'), 'one sale, and nothing written for the split or the expiries').toEqual([
-    { fn: 'desk_sim_close_part', body: { pin: 'stub-pin', p_id: 1, p_qty: 25, p_exit: 240, p_exit_snap: null } }]);
+    { fn: 'desk_sim_part_once', body: { pin: 'stub-pin', p_press: expect.any(String), p_id: 1, p_seen_qty: 100, p_qty: 25, p_exit: 240, p_exit_snap: null } }]);
   // closing the window while the splits are being read calls the sale off
   doors.length = 0;
   await row(5).click();
@@ -981,11 +981,19 @@ test('S99: an expired simulated option closes at its value on the expiry day, an
   await expect(live.locator('#simExitQty')).toHaveValue('400');
   expect(doors, 'nothing is sent in the old shares').toEqual([]);
   await live.keyboard.press('Escape');
-  // a poll that reads the split while the window is open: the old shares on screen are not sold either
+  // a poll that reads the split while the window is open: the window follows it. With something typed in it, it waits, and
+  // the old shares on screen are not sold either
   await live.evaluate(() => { const q = simQuotes.get('ZZQA'); q.keep = q.splits; q.splits = []; renderSim(); });
   await row(1).click();
   await expect(live.locator('#simExitQty')).toHaveValue('100');
   await live.evaluate(() => { const q = simQuotes.get('ZZQA'); q.splits = q.keep; renderSim(); });
+  await expect(live.locator('#simExitQty')).toHaveValue('400');
+  await live.keyboard.press('Escape');
+  await live.evaluate(() => { const q = simQuotes.get('ZZQA'); q.splits = []; renderSim(); });
+  await row(1).click();
+  await live.locator('#simExitPx').fill('240');
+  await live.evaluate(() => { const q = simQuotes.get('ZZQA'); q.splits = q.keep; renderSim(); });
+  await expect(live.locator('#simExitQty')).toHaveValue('100');
   await live.locator('#simCloseBtn').click();
   await expect(live.locator('#simDetailErr')).toContainText('ZZQA has split');
   await expect(live.locator('#simExitQty')).toHaveValue('400');

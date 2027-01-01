@@ -247,7 +247,7 @@ function openLayersFund(sym, opener) {
   if (!back || !body || !lyData || !lyOpt) return;
   lyDetailSt = null; lyDetailFund = sym;
   lyFundFill(sym);
-  openModal(back, { initialFocus: document.getElementById('layersDetailClose'), restoreFocusTo: opener && opener.isConnected ? opener : null });
+  openModal(back, { view: true, initialFocus: document.getElementById('layersDetailClose'), restoreFocusTo: opener && opener.isConnected ? opener : null });
   body.scrollTop = 0;
 }
 function lyOptionsBlock(st, fund) {

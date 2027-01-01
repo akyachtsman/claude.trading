@@ -170,7 +170,7 @@ function retickStamps() {
   relampFeeds(true);   /* a poller that stopped landing lamps STALE by age, not never */
   stripUpdate();       /* the strip's tooltips say when the next refresh is due */
 }
-setInterval(retickStamps, STAMP_TICK_MS);
+setInterval(() => liveStill(retickStamps), STAMP_TICK_MS);   /* a longer stamp can wrap onto a second line */
 
 /* 5 min while the US session is open, 60 min closed (Clarification 6) — plus a
    short post-close settle grace (withinCloseSettleGrace, data.js) that keeps the
@@ -321,10 +321,10 @@ Object.assign(DESK_LATE, {
   'desk-options': () => lyOptPoll(),
   'quote-proxy': (out, { symbol }) => { if (wlDetail.sym === symbol) return loadWlDetail(); return MKT_INDEX.some(ix => ix.proxy === symbol) ? fetchMktSeries() : null; },
   'rpc:desk_set_watchlists_pin': () => loadWatchlist(true),
-  'rpc:desk_sim_list': () => simRepaint(),
+  'rpc:desk_sim_list': () => liveDue(['trades']),
   'rpc:desk_get_dashboard': () => (DESK.authed && !(DESK.data.accounts || []).length ? loadPrivate(deskTabPin(), true) : null),
-  'rpc:desk_get_ask_model': () => { const pin = askTierSessionPin(); return askTierPaint && pin ? askTierRead(pin) : null; },
-  'rpc:desk_set_ask_model': () => DESK_LATE['rpc:desk_get_ask_model'](),
+  'rpc:desk_get_ask_model': () => liveDue(['model']),
+  'rpc:desk_set_ask_model': () => liveDue(['model']),
   /* the conversation could not be drawn: draw it, unless something has been typed or asked since */
   'rpc:desk_chat_history': () => { if (DESK.authed && !askInUse() && !document.querySelector('#askBody .ask-q')) renderAsk(); },
 });

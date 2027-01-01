@@ -10,7 +10,7 @@ Symbol → file table: `docs/architecture/README.md`. When behaviour changes, up
 | `index.html` — markup (one `<main>`), the IBM Plex link, the tab icons (`icons/`), 4 stylesheets (`tokens.css`, house `components.css`, `legacy.css`, `layout.css`) and the scripts in layer order (below); one `?v=` token | `page-and-config.md` |
 | `scripts/config.js` — `DESK_ACCOUNTS`, `DESK_DB` (empty url ⇒ demo), the live switches `DESK_LAYERS_LIVE`, `DESK_OPTIONS_LIVE`, `DESK_SIM_LIVE` | `page-and-config.md` |
 | `scripts/data.js` — formatters, demo generator, trading-day calendar, mode, `deskFeed()`, lamps, stamps, `DESK_TZ`, `NYSE_HOLIDAYS` | `data-and-clocks.md` |
-| `scripts/core/` — helpers that know no panel: `dom.js` (`el`, `svgEl`, `sparkline`), `busy.js` (`deskBusy`, the busy look of a pressed control), `modal.js` (`openModal` / `closeModal`), `state.js` (`DESK`), `tables.js` (`makeSortable`), `stamps.js` (`applyStamp`) | `page-and-config.md` |
+| `scripts/core/` — helpers that know no panel: `dom.js` (`el`, `svgEl`, `sparkline`), `busy.js` (`deskBusy`, the busy look of a pressed control), `modal.js` (`openModal` / `closeModal`), `live.js` (`liveJoin`, a screen left open updates itself), `state.js` (`DESK`), `tables.js` (`makeSortable`), `stamps.js` (`applyStamp`) | `page-and-config.md` |
 | `scripts/panels/` — one panel per file, the largest in two or more; the files are named in the Panels table | the panel's file |
 | `scripts/shell/` — what ties the panels together: `masthead.js`, `lock.js`, `poller.js`, `strip.js`, `boot.js` | the rows below |
 | The feed poller and lamps (`shell/poller.js`: `renderAfterFetch`, `CLOSE_SETTLE_GRACE_MIN`) | `data-and-clocks.md` |

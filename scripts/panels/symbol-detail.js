@@ -79,7 +79,7 @@ function openWlDetail(sym, invoker) {
   if (title) title.textContent = sym;
   const nameEl = document.getElementById('wlDetailName');
   if (nameEl) nameEl.textContent = '';
-  openModal(back, { initialFocus: document.getElementById('wlDetailCloseBtn'), restoreFocusTo: invoker, onDismiss: closeWlDetail });
+  openModal(back, { view: true, initialFocus: document.getElementById('wlDetailCloseBtn'), restoreFocusTo: invoker, onDismiss: closeWlDetail });
   /* read the saved set once per open, not per render */
   if (!wlDetail.smas) wlDetail.smas = loadWlSmas();
   renderWlDetailTf();
@@ -142,14 +142,19 @@ async function loadWlDetail() {
   /* LIVE IS REAL DATA OR NOTHING. A failure leaves bars null and renders the
      empty state with a STALE lamp — never a demo series, which would put a
      fabricated chart under a real ticker. */
-  const wantIntraday = tf === '1d';
-  const [barsRes, infoRes] = await Promise.all([
-    deskQuote(sym, wantIntraday ? 'intraday' : 'daily').catch(() => null),
-    deskQuote(sym, 'info').catch(() => null),
-  ]);
+  const got = await wlDetailRead(sym, tf);
   if (stale()) return;
   wlDetail.loading = false;
-
+  wlDetailShow(got, tf);
+}
+function wlDetailRead(sym, tf) {
+  return Promise.all([
+    deskQuote(sym, tf === '1d' ? 'intraday' : 'daily').catch(() => null),
+    deskQuote(sym, 'info').catch(() => null),
+  ]);
+}
+function wlDetailShow([barsRes, infoRes], tf, again) {   /* `again`: a finished window read once more, by nobody's press */
+  const wantIntraday = tf === '1d', had = JSON.stringify([wlDetail.bars, wlDetail.info]);
   let series = barsRes && barsRes.ok && barsRes.series ? barsRes.series : null;
   if (series && wantIntraday) series = wlDetailLastSession(series);
   else if (series) series = wlSliceTail(series, WL_DETAIL_SPAN[tf] || 252);
@@ -157,7 +162,7 @@ async function loadWlDetail() {
   wlDetail.info = infoRes && infoRes.ok && infoRes.info ? infoRes.info : null;
   wlDetail.asOf = barsRes && barsRes.asOf ? String(barsRes.asOf).slice(0, 10) : null;
   wlDetail.at = infoRes && infoRes.asOf ? infoRes.asOf : (barsRes ? barsRes.asOf : null);
-  renderWlDetail();
+  renderWlDetail(again && JSON.stringify([wlDetail.bars, wlDetail.info]) === had);
 }
 
 /* Keep only the newest session's bars from the 5-day intraday feed, so 1D means
@@ -182,7 +187,7 @@ function wlSliceTail(s, n) {
   return { t: cut('t'), o: cut('o'), h: cut('h'), l: cut('l'), c: cut('c'), v: cut('v') };
 }
 
-function renderWlDetail() {
+function renderWlDetail(same) {   /* `same`: this very answer is on the screen, and only its age is told again */
   if (!wlDetail.sym) return;
   const demo = DESK.mode === 'demo';
   const info = wlDetail.info;
@@ -217,6 +222,7 @@ function renderWlDetail() {
       stampEl.textContent = lamp.stamp || '';
     }
   }
+  if (same) return;
 
   renderWlDetailQuote(info, bars, wlDetail.tf === '1d');
   renderWlDetailStats(info, demo);
@@ -473,3 +479,10 @@ function wireWatchlistDetail() {
     if (back && !back.hidden && wlDetail.bars) drawWlDetailChart(wlDetail.bars);
   });
 }
+/* Open, the window reads its symbol's price and chart again (core/live.js); half an answer never empties the other half. */
+liveJoin({
+  data: ['prices'], area: '#wlDetailBackdrop', now: () => wlDetail.seq,
+  open: () => !!wlDetail.sym && !wlDetail.loading,
+  read: async () => { const got = await wlDetailRead(wlDetail.sym, wlDetail.tf); return got.every(r => r && r.ok) ? got : null; },
+  show: got => wlDetailShow(got, wlDetail.tf, true),
+});

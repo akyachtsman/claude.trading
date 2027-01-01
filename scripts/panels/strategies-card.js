@@ -102,7 +102,7 @@ function openLayersDetail(st, opener) {
   lyState.cardH = lyState.h;
   lyMeasureWanted();
   const charts = lyCardFill(st);
-  openModal(back, { initialFocus: document.getElementById('layersDetailClose'), restoreFocusTo: opener && opener.isConnected ? opener : null });
+  openModal(back, { view: true, initialFocus: document.getElementById('layersDetailClose'), restoreFocusTo: opener && opener.isConnected ? opener : null });
   body.scrollTop = 0;
   lyDrawCharts(charts, st);
 }

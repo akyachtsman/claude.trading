@@ -22,7 +22,10 @@ async function dblclickToRemove(page, tile, msg) {
       await page.keyboard.press('Escape');
       await expect(detail).toBeHidden({ timeout: 2000 });
     }
-    await tile.dblclick();
+    /* the four steps sent together, as tile.dblclick() waits for an answer to each. It did not make WebKit's runs quicker: the retry still does the work there */
+    await tile.hover();
+    const m = page.mouse;
+    await Promise.all([m.down(), m.up(), m.down({ clickCount: 2 }), m.up({ clickCount: 2 })]);
     await expect(page.locator('#wlRmBackdrop'), msg).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 15000, intervals: [250, 500, 1000] });
 }

@@ -232,7 +232,7 @@ Asked back before building (both answers the owner's): Ask = **open + a daily ca
   the request is invalid and the whole question dies. The system prompt
   itself is **owner-editable at runtime**: `desk_system_prompt` (`desk_009`,
   RLS deny-all, singleton row) is read live on every request via the PIN RPCs
-  `desk_get_system_prompt`/`desk_set_system_prompt` (dashboard: the ⚙ button
+  `desk_get_system_prompt`/`desk_save_system_prompt` (`desk_031`: refused when the text read is no longer what is stored; dashboard: the ⚙ button
   beside Ask-the-desk), falling back to the code's `DEFAULT_SYSTEM` constant
   only if that read fails. **Residual (Codex review, PR #182):** the
   `desk_009` migration only seeds the table's ORIGINAL day-one prompt text —
