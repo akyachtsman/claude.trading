@@ -162,7 +162,8 @@ def run():
     psql(DB, '-c', f"insert into public.desk_users (id, label, salt, pin_hash, is_test) values (gen_random_uuid(), 'other', 's', encode(extensions.digest('s' || 'other-passphrase-000', 'sha256'), 'hex'), false)")
     want("part, another owner's trade", call(part('55555555-5555-4555-8555-555555555555', tid, 99, 1, 'other-passphrase-000')), {'ok': False, 'error': 'No such open trade.'})
 
-    # two sessions at the same moment: the second asks while the first has not committed
+    # two sessions at the same moment: the second asks while the first has not committed. What makes it wait first is the PIN guard row (desk_026);
+    # the locks desk_031 takes itself are for writers that ask no PIN (the cron), and no mutant here removes them
     now = read()
     a, b, waited = together(save_sched(now, [dict(now[0], prompt='from A')]), save_sched(now, [dict(now[0], prompt='from B')]))
     want('schedule at the same moment', (a.get('ok'), b.get('error'), waited, [r['prompt'] for r in read()]), (True, 'changed', True, ['from A']))

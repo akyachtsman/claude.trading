@@ -64,6 +64,7 @@ const DOORS = {
   },
   'desk-watchlist': (d, b) => ({ ok: true, range: b.range, generatedAt: NOW, missing: [], lists: d.lists.map((l) => ({ ...l, rows: l.symbols.map((sym) => ({ sym, last: 100, pct: 1, spark: [1, 2] })) })) }),
   'quote-proxy'(d, b) {
+    if (b.kind === 'info' && d.half) return { ok: false };
     if (b.kind === 'info') return { ok: true, asOf: NOW, info: { price: d.price, change: 1, changePct: 1 } };
     const t = Array.from({ length: 30 }, (_, i) => new Date(Date.parse('2026-10-19T00:00:00Z') + i * 864e5).toISOString().slice(0, 10));
     const c = t.map(() => d.price);
@@ -166,6 +167,7 @@ test('S108: a trade opened, part sold or closed on another device shows without 
   await expect(actor.locator('#simDetailBackdrop')).toBeHidden();
   await minute(page);
   await expect(page.locator('#simDetailTitle'), 'nothing moves under what is being typed').toContainText('BUY 15 shares');
+  await page.evaluate(() => simLoad());   // the list behind it knows of ten by now: what counts is what the window showed
   await page.locator('#simExitPx').fill('60');
   await page.locator('#simCloseBtn').click();
   await expect(page.locator('#simDetailErr')).toContainText('Nothing was sold: this trade has changed');
@@ -173,7 +175,11 @@ test('S108: a trade opened, part sold or closed on another device shows without 
   expect(desk.trades.filter((t) => t.part_of === 1).length, 'two sales, not three').toBe(2);
 
   // the person's own second press, after an answer that was lost: done, and done once
-  await lost(page, desk, 'desk_sim_part_once', () => sell(page, 4));
+  await lost(page, desk, 'desk_sim_part_once', () => page.evaluate(() => {   // nothing typed, which would hold the window by itself
+    for (const [id, v] of [['simExitQty', '4'], ['simExitPx', '60']]) document.getElementById(id).value = v;
+    liveTyped.clear();
+    document.getElementById('simCloseBtn').click();
+  }));
   await expect(page.locator('#simDetailErr')).toContainText('pressing again does no harm');
   await minute(page);
   await expect(page.locator('#simDetailTitle'), 'the window keeps what was sent').toContainText('BUY 10 shares');
@@ -210,8 +216,17 @@ test('S108: a trade opened, part sold or closed on another device shows without 
   expect(twice(), 'opened again on purpose').toBe(3);
   desk.trades = desk.trades.filter((t) => t.sym !== 'ZZTWICE');
 
-  // closed and removed over there, with the window open here
+  // a part sale whose answer comes late, then closed and removed over there, with the window open here
   await page.locator('.sim-row[data-id="1"]').click();
+  await page.evaluate(() => { DESK_WAIT['rpc:desk_sim_part_once'] = 500; });
+  desk.slow = 'desk_sim_part_once';
+  await sell(page, 1);
+  await expect.poll(() => desk.waiting.length).toBe(1);
+  await page.clock.runFor(600);
+  await expect(page.locator('#simDetailErr')).toContainText('pressing again does no harm');
+  desk.go();
+  await expect(page.locator('#simDetailErr')).toContainText('The answer came late: it went through');
+  await page.evaluate(() => { delete DESK_WAIT['rpc:desk_sim_part_once']; liveTyped.clear(); });
   desk.trades = desk.trades.map((t) => (t.id === 1 ? { ...t, closed_at: NOW, exit: 61 } : t));
   await minute(page);
   await expect(page.locator('#simDetailErr')).toHaveText('This trade has been closed since the window was opened.');
@@ -302,6 +317,20 @@ test('S110: the watchlists, the conversation, the model switch and an open symbo
   await expect(page.locator('#askBody .ask-a').last()).toHaveText('Re: Slow one');
   await expect(page.locator('#askBody .ask-a--stopped')).toHaveCount(0);
   await expect(page.locator('#askBody .ask-q')).toHaveCount(4);
+  // and one whose answer comes after the saved conversation has shown it: once, under its question
+  await page.evaluate(() => { DESK_WAIT['desk-ask'] = 500; });
+  desk.slow = 'desk-ask';
+  await q.fill('Very slow'); await q.press('Enter');
+  await expect.poll(() => desk.waiting.length).toBe(1);
+  await page.clock.runFor(600);
+  await expect(page.locator('#askBody .lock-error')).toContainText('No answer came');
+  await minute(page);
+  await expect(page.locator('#askBody .ask-a').last()).toHaveText('Re: Very slow');
+  desk.go();
+  await expect.poll(() => page.evaluate(() => deskOwed.size), { message: 'the late answer has come' }).toBe(0);
+  await page.clock.runFor(300);
+  await expect(page.locator('#askBody .ask-a').filter({ hasText: 'Very slow' })).toHaveCount(1);
+  await page.evaluate(() => { delete DESK_WAIT['desk-ask']; });
   await q.fill('');
 
   // a round with nothing new asks the feed for nothing
@@ -321,7 +350,13 @@ test('S110: the watchlists, the conversation, the model switch and an open symbo
   await page.locator('#wlStrip .wl-tile[data-sym="ZZWA"]').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('#wlDetailQuote')).toContainText('60');
-  desk.price = 77;
+  desk.price = 88; desk.half = true;   // the chart comes and the price does not: neither is shown
+  desk.asked.length = 0;
+  await minute(page);
+  await expect.poll(() => desk.asked.filter((n) => n === 'quote-proxy').length).toBeGreaterThan(1);
+  await page.waitForFunction(() => !liveScreens.some((s) => s.out));
+  await expect(page.locator('#wlDetailQuote')).toContainText('60');
+  desk.price = 77; desk.half = false;
   await minute(page);
   await expect(page.locator('#wlDetailQuote')).toContainText('77');
   await expect(page.locator('#wlDetailCloseBtn')).toBeFocused();
@@ -445,6 +480,26 @@ test('S112: an update waits for the hands on the screen, gives way to the person
   await expect(rows(page)).toHaveCount(4);
   desk.trades = desk.trades.filter((t) => t.id !== 106);
   await minute(page);
+  await expect(rows(page)).toHaveCount(3);
+
+  // a window opened elsewhere on the page while the answer is out: it waits for that too
+  add(107); desk.slow = 'desk_sim_list';
+  await page.evaluate(() => liveDue(['trades']));
+  await expect.poll(() => desk.waiting.length).toBe(1);
+  await page.evaluate(() => openModal(document.getElementById('sysPromptBackdrop'), {}));
+  desk.go();
+  await page.waitForFunction(() => !liveScreens.some((s) => s.out));
+  await expect(rows(page)).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await page.clock.runFor(300);
+  await expect(rows(page)).toHaveCount(4);
+  desk.trades = desk.trades.filter((t) => t.id !== 107);
+  // a button in the panel that waits for its answer
+  await page.evaluate(() => { window.__free = deskBusy(document.getElementById('simAddBtn'), 'Opening…'); });
+  await waits();
+  await expect(rows(page)).toHaveCount(4);
+  await page.evaluate(() => window.__free());
+  await page.clock.runFor(300);
   await expect(rows(page)).toHaveCount(3);
 
   // a form open over the page, then a press held: it waits, and comes at once after

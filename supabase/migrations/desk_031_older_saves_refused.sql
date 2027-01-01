@@ -1,5 +1,5 @@
 -- desk_031 — a save from an older window is refused, and a sale or an opened trade is never recorded twice
--- (.main/SAME_MOMENT_CONFLICTS.md; asked for by arash through code.DIR, 2026-12-31: "Fix all.").
+-- (.main/SAME_MOMENT_CONFLICTS.md; the owner's ask, 2026-12-31).
 --
 -- WHY. The scheduled questions and the assistant's instructions were each written over whatever stood in the table: a
 -- window left open on one device undid what another had saved since. A part sale took any quantity under what the trade

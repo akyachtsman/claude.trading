@@ -848,7 +848,7 @@ function askLayout(body, ui, tier, authed, pinNow) {
   /* Verify costs extra and the server ignores it for an open question; ⏱ and ⚙ are PIN RPCs */
   if (authed) { form.appendChild(verifyBtn); form.appendChild(schedBtn); form.appendChild(sysBtn); }
   if (authed) body.appendChild(toolbar);   /* Clear wipes the saved conversation — a PIN RPC; an open visitor has none */
-  body.appendChild(thread); if (authed) body.appendChild(tierBox); body.appendChild(form); body.appendChild(err);
+  body.appendChild(thread); body.appendChild(tierBox); body.appendChild(form); body.appendChild(err);
   if (authed) { askTierPaint = paintTier; paintTier(); askTierRead(pinNow()); }
   body.appendChild(el('p', 'ai-disclaimer', authed
     ? 'The desk assistant researches the web and pulls live quotes, and gives directional views on your own positions. AI-generated; can make mistakes. Not financial advice.'
@@ -1140,6 +1140,7 @@ function askSender(ui, write, authed, pinNow) {
       deskLate(res, err, (v, ok) => (ok ? 'The answer came late: it is under its question.' : 'The answer came late: ' + ((v && v.error) || 'something went wrong — try again.')), (v, ok) => {
         if (ok && askLost && askLost.el === qEl) askLost = null;
         if (!ok || !qEl.isConnected) return;
+        for (let x = qEl.nextElementSibling; x && !x.classList.contains('ask-q'); x = x.nextElementSibling) if (x.matches('.ask-a:not(.ask-a--stopped)')) return;   /* read from the saved conversation meanwhile (askHistoryShow) */
         const n = thread.childNodes.length;
         answered(v, new Date().toISOString());
         qEl.after(...[...thread.childNodes].slice(n));

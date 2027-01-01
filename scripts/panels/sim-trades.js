@@ -787,7 +787,7 @@ function simDetailFill(t) {
         return;
       }
       simWin.lost = !!out.lost;
-      if (!out.ok) { simFail(out, 'simDetailErr', part ? 'The part was not sold.' : 'The trade was not closed.'); return; }
+      if (!out.ok) { simFail(out, 'simDetailErr', part ? 'The part was not sold.' : 'The trade was not closed.', part); return; }
       closeModal(back); renderSim();
     });
     act.appendChild(cb);
@@ -829,13 +829,13 @@ function simDetailFill(t) {
 }
 function simDetailErr(msg) { modalErr('simDetailErr', msg); }
 /* A write that failed. With no answer the list is read at once, for him to check, and again when the answer comes late. */
-function simFail(out, id, msg) {
+function simFail(out, id, msg, part) {
   const p = document.getElementById(id), win = simWin, press = simPress.id;
   deskErr(p, out.error || msg);
   if (!out.lost) return;
   const again = async () => { await simLoad(); renderSim(); };
   again();   /* the window keeps what was sent (simWin.lost), so pressing again sends the same sale */
-  deskLate(out, p, 'The answer came late: it went through, and the list shows it.', () => { if (win) Object.assign(win, { lost: false, closed: true }); simPressDone(press); return again(); });
+  deskLate(out, p, 'The answer came late: it went through, and the list shows it.', () => { if (win) Object.assign(win, { lost: false, closed: win.closed || !part }); simPressDone(press); return again(); });
 }
 
 /* ── the open-a-trade dialog ── */
