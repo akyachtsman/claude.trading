@@ -919,7 +919,7 @@ test('S106: with no answer until the time limit every button comes back and says
   await expect(page.locator('#accountGrid button', { hasText: 'Retry' })).toBeEnabled();
   await page.locator('#askBody form input[type="text"]').fill('Half a question');
   await page.evaluate(() => { window.__net.answers.desk_get_dashboard = { ok: true, equity: [], accounts: [{ account_key: 'zz', label: 'Invented account', nav: 1000, day_pnl: 0, total_unrl: 0, cash: 1000, positions: [], as_of: '2026-12-30' }] }; });
-  await release(page);
+  await page.evaluate(() => window.__net.waiting.splice(0).forEach((r) => r()));   // still held: it is this answer that is drawn, not a second one
   await expect(page.locator('#accountGrid'), 'the late accounts are drawn').toContainText('Invented account');
   await expect(page.locator('#askBody form input[type="text"]'), 'and what was being typed in Ask stays').toHaveValue('Half a question');
   await page.evaluate(() => { DESK.authed = false; deskShowLockScreen(); wireDeskLock(); addEventListener('pagehide', () => sessionStorage.setItem('bye', '1')); });
@@ -1159,7 +1159,10 @@ test('S107: an act that went through with its answer lost is said to be done whe
   // the lost answer has the very words of one already drawn: still found, and not asked again
   await page.evaluate(() => { window.__net.acts['desk-ask'] = (b) => { window.__sent.push('ask'); window.__net.answers.desk_chat_history.push({ question: b.question, answer: 'The first answer.', created_at: new Date().toISOString() }); }; });
   await input.fill('How is it going?');
+  const verify = page.locator('#askBody button[aria-pressed]', { hasText: 'Verify' });
+  await verify.click();
   await again({ what: 'Ask, the same answer twice', sel: '#askBody form button[type="submit"]', name: 'desk-ask', err: askErr, state: sent, mute: false });
+  await expect(verify, 'armed for one answer, and that one is here').toHaveAttribute('aria-pressed', 'false');
 
   // the Ask model: read back after the lost answer, it is said to be saved
   await page.evaluate(() => { window.__net.answers.desk_get_ask_model = { ok: true, model: ASK_MODELS[0].id }; });

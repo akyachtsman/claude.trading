@@ -975,7 +975,7 @@ function askWireClear(ui, pinNow) {
    where the text came from and whether the question line is marked, so
    sharing this keeps a scheduled answer identical to a typed one in the
    thread, in desk_chat_memory, and in how failures surface. */
-let askLost = null;   /* { q, at, ran, el, told }: the last question whose answer was lost, when it went out, how long it was out, its line in the thread, and whether he was told that it may still be running */
+let askLost = null;   /* { q, at, ran, el, verify, told }: the last question whose answer was lost, when it went out, how long it was out, its line in the thread, and whether he was told that it may still be running */
 /* A lost question may still be running: `most` is the desk's own limit on one (350 s), and a little; one that failed within `quick` never got there. */
 const ASK_RUN = { quick: 3_000, most: 360_000 };
 /* as the desk stores it: without the typed "check this one" mark (VERIFY_MARK, supabase/functions/desk-ask) */
@@ -1028,6 +1028,7 @@ function askSender(ui, write, authed, pinNow) {
         askLost = null;
         if (again.el.isConnected) again.el.remove();   /* asked once: one line, with its answer under it */
         answered(had, had.created_at);
+        if (again.verify) setVerify(false);   /* it was armed for that one answer */
         if (!scheduled) input.value = '';
         deskErr(err, 'Done: the desk had answered this the first time.', btn, true);
         thread.scrollTop = thread.scrollHeight;
@@ -1042,7 +1043,7 @@ function askSender(ui, write, authed, pinNow) {
           ? 'No answer came. The desk may still finish this one: ask it again and the page checks first.'
           : 'No answer came. The desk may still finish this one, and it counts toward today’s open questions either way.') });
     const arrivedAt = new Date().toISOString();   // when the reply landed, read before anything is drawn
-    askLost = res && res.lost ? { q: askWords(q), at: askedAt, ran: Date.now() - askedAt, el: qEl } : null;
+    askLost = res && res.lost ? { q: askWords(q), at: askedAt, ran: Date.now() - askedAt, el: qEl, verify: verifyThis } : null;
     free(); input.disabled = btn.disabled = !!ui.loading;   /* the history's load gives them back if it is still out */
     stopBtn.hidden = true;
     askAbort = null;
