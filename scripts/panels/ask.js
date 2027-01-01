@@ -978,7 +978,8 @@ function askWireClear(ui, pinNow) {
 let askLost = null;   /* { q, at, ran, el, told }: the last question whose answer was lost, when it went out, how long it was out, its line in the thread, and whether he was told that it may still be running */
 /* A lost question may still be running: `most` is the desk's own limit on one (350 s), and a little; one that failed within `quick` never got there. */
 const ASK_RUN = { quick: 3_000, most: 360_000 };
-const askWords = q => String(q || '').replace(/\s+/g, ' ').trim();   /* as the desk stores it */
+/* as the desk stores it: without the typed "check this one" mark (VERIFY_MARK, supabase/functions/desk-ask) */
+const askWords = q => String(q || '').replace(/(?:^|\s)[/!]?ask[_-]?verify\b|(?:^|\s)[/!]verify\b/i, ' ').replace(/\s+/g, ' ').trim();
 function askSender(ui, write, authed, pinNow) {
   const { thread, input, btn, stopBtn, clearBtn, err, setVerify } = ui;
   const { appendSources, appendModelProof, appendWhen, askedModelTag } = write;

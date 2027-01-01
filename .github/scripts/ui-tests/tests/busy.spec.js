@@ -709,7 +709,10 @@ test('S106: with no answer until the time limit every button comes back and says
     await expect(btn).not.toHaveAttribute('aria-busy', 'true');
     await expect(btn, `${what}: with its own label`).toHaveText(was);
     await release(page);
-    if (then) await expect(page.locator(error), `${what}: the late answer puts the line right`).toContainText(then);
+    if (!then) { if (after) await after(); return; }
+    await expect(page.locator(error), `${what}: the late answer puts the line right`).toContainText(then);
+    const red = await page.locator(error).evaluate((p) => { const c = getComputedStyle(p).color, was = p.className; p.classList.remove('is-done'); const r = getComputedStyle(p).color; p.className = was; return c === r; });
+    expect(red, `${what}: drawn as an error only when it was refused`).toBe(/refused/.test(await page.locator(error).textContent()));
     if (after) await after();
   };
 
@@ -864,8 +867,10 @@ test('S106: with no answer until the time limit every button comes back and says
   await expect(owed).toContainText('No answer came for some panels', { timeout: 15000 });
   await expect(owed).toBeInViewport({ ratio: 0.9 });
   await expect(refresh).toBeEnabled();
-  await release(page);
+  await page.evaluate(() => window.__net.waiting.splice(0).forEach((r) => r()));   // still held: a second request would find no answer either
   await expect(owed, 'answered after all').toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => DESK.liveStamp && DESK.liveStamp.generatedAt === window.__net.answers['desk-market'].generatedAt), { message: 'that very answer is drawn' }).toBe(true);
+  expect(await asked(page), 'and the slow server is not asked again').toBe(1);
   await page.evaluate(() => { window.__net.answers['desk-market'] = { ok: false }; });
   await stall('desk-market');
   await refresh.click();
@@ -992,6 +997,9 @@ test('S107: an act that went through with its answer lost is said to be done whe
   await page.locator('#wlStrip .mkt-group[aria-label="Spare"] .wl-del').first().click();
   await again({ what: 'Delete one of two lists of one name', sel: '#wlDelConfirmBtn', name: SET, err: '#wlDelErr', say: band('Spare') });
   expect(await roster()).toBe('Macro:TLT Spare:XLF');
+  await page.locator('#wlStrip .mkt-group[aria-label="Spare"] .wl-del').click();
+  await page.locator('#wlDelConfirmBtn').click();
+  await expect.poll(roster, { message: 'the second one, chosen in a window of its own, is a new act' }).toBe('Macro:TLT');
   await lists([{ title: 'Radar', symbols: ['NVDA', 'AMD', 'TSLA'] }, { title: 'Macro', symbols: ['TLT', 'GLD'] }, { title: 'Spare', symbols: ['XLE'] }]);
   // a move is read back at once: once the list shows it, the line says so, and pressing again is a new move
   const down = page.locator('#wlStrip .mkt-group[aria-label="Radar"] .wl-move:not([disabled])').first();
@@ -1068,7 +1076,7 @@ test('S107: an act that went through with its answer lost is said to be done whe
       desk_sim_remove: (b) => { window.__sent.push('remove'); list.trades = list.trades.filter((x) => x.id !== b.p_id); },
       desk_change_pin: () => { window.__sent.push('pin'); window.__net.answers.desk_login = { forBody: 'an invented passphrase', ok: true }; },
       desk_set_ask_model: (b) => { window.__sent.push('model'); window.__net.answers.desk_get_ask_model = { ok: true, model: b.new_model }; },
-      'desk-ask': (b) => { window.__sent.push('ask'); window.__net.answers.desk_chat_history = [{ question: b.question, answer: 'The first answer.', created_at: new Date().toISOString() }]; },
+      'desk-ask': (b) => { window.__sent.push('ask'); window.__net.answers.desk_chat_history = [{ question: b.question.replace(' /verify', ''), answer: 'The first answer.', created_at: new Date().toISOString() }]; },
     };
   }, ROW);
   const sent = () => page.evaluate(() => window.__sent.join());
@@ -1099,9 +1107,9 @@ test('S107: an act that went through with its answer lost is said to be done whe
 
   // the same question again: its answer is taken from the saved conversation, and it is not asked twice
   const input = page.locator('#askBody form input[type="text"]'), askErr = '#askBody .lock-error';
-  await input.fill('How is it going?');
+  await input.fill('How is it going? /verify');   // stored without that mark
   await again({ what: 'Ask', sel: '#askBody form button[type="submit"]', name: 'desk-ask', err: askErr, state: sent });
-  expect(await page.locator('#askBody .ask-q, #askBody .ask-a').allTextContents()).toEqual(['How is it going?', 'The first answer.']);
+  expect(await page.locator('#askBody .ask-q, #askBody .ask-a').allTextContents()).toEqual(['How is it going? /verify', 'The first answer.']);
   await input.fill('How is it going?');
   await page.locator('#askBody form button[type="submit"]').click();
   await expect(page.locator('#askBody .ask-a').last(), 'asked once more after that, it is a new question').toHaveText('Asked twice.');
