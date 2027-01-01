@@ -873,6 +873,15 @@ test('S106: with no answer until the time limit every button comes back and says
   await release(page);
   await expect(owed, 'an answer that is a refusal is an answer too: the panel says Stale').toHaveCount(0);
 
+  // a PIN check that ran out during a refresh is not the refresh's: its line goes with the panels' own answers
+  await stall('desk-market desk_login');
+  await refresh.click();
+  await page.evaluate(() => { deskLogin('an invented try').catch(() => {}); });
+  await expect(owed).toBeVisible({ timeout: 15000 });
+  await page.evaluate(() => { const n = window.__net; n.hold = ''; n.waiting.forEach((r, k) => n.asked[k] === 'desk-market' && r()); });
+  await expect(owed, 'the PIN check is still owed').toHaveCount(0);
+  await release(page);
+
   // the passphrase: changed after all, so this tab holds the new one; no reload and no second press needed
   const changed = 'an invented passphrase';
   await page.locator('#pinChangeBtn').click();
@@ -893,8 +902,6 @@ test('S106: with no answer until the time limit every button comes back and says
   await pinBox.fill('stub-pin'); await unlock.click();
   await expect(unlock).toBeDisabled();
   await expect(lockErr).toContainText('No answer came');
-  await page.evaluate(() => renderMasthead());
-  await expect(owed, 'a PIN check that is owed is not Refresh now’s').toHaveCount(0);
   await letGo('early');
   await page.waitForTimeout(150);
   expect(await page.evaluate(() => [DESK.authed, sessionStorage.getItem('desk_pin')]), 'still locked').toEqual([false, changed]);
@@ -980,6 +987,12 @@ test('S107: an act that went through with its answer lost is said to be done whe
   }
 
   await lists([{ title: 'Radar', symbols: ['NVDA', 'AMD', 'TSLA'] }, { title: 'Macro', symbols: ['TLT', 'GLD'] }, { title: 'Spare', symbols: ['XLE'] }]);
+  // two lists of one name: pressed again, the second one stays
+  await lists([{ title: 'Spare', symbols: ['XLE'] }, { title: 'Macro', symbols: ['TLT'] }, { title: 'Spare', symbols: ['XLF'] }]);
+  await page.locator('#wlStrip .mkt-group[aria-label="Spare"] .wl-del').first().click();
+  await again({ what: 'Delete one of two lists of one name', sel: '#wlDelConfirmBtn', name: SET, err: '#wlDelErr', say: band('Spare') });
+  expect(await roster()).toBe('Macro:TLT Spare:XLF');
+  await lists([{ title: 'Radar', symbols: ['NVDA', 'AMD', 'TSLA'] }, { title: 'Macro', symbols: ['TLT', 'GLD'] }, { title: 'Spare', symbols: ['XLE'] }]);
   // a move is read back at once: once the list shows it, the line says so, and pressing again is a new move
   const down = page.locator('#wlStrip .mkt-group[aria-label="Radar"] .wl-move:not([disabled])').first();
   const names = async () => (await roster()).replace(/:\S*/g, '');
@@ -1028,6 +1041,7 @@ test('S107: an act that went through with its answer lost is said to be done whe
   await save.click();
   await expect(page.locator('#wlEditErr')).toContainText('No answer came');
   await title.fill('Gas');
+  await page.evaluate((n) => { DESK_WAIT['rpc:' + n] = 30_000; }, SET);
   await hold(page, SET, true);   // the next one does not even reach the desk
   await save.click();
   await expect.poll(() => page.evaluate(() => window.__net.waiting.length)).toBe(1);
@@ -1069,6 +1083,16 @@ test('S107: an act that went through with its answer lost is said to be done whe
   await row('ZZQB').click();
   await page.locator('#simRemoveBtn').click();
   await expect(page.locator('#simRemoveBtn')).toHaveText('Remove for good?');
+  await page.evaluate(() => { simUnsure = 'remove 8'; });   // lost before: the list cannot be read, so nothing is sent
+  await hold(page, 'desk_sim_list', true);
+  const sent0 = await sent();
+  await page.locator('#simRemoveBtn').click();
+  await expect.poll(() => page.evaluate(() => window.__net.waiting.length)).toBe(1);
+  await release(page);
+  await expect(page.locator('#simDetailErr')).toContainText('Could not check whether it went through the first time');
+  expect(await sent()).toBe(sent0);
+  await hold(page, '');
+  await page.evaluate(() => { simUnsure = ''; });
   await again({ what: 'Remove for good?', sel: '#simRemoveBtn', name: 'desk_sim_remove', err: '#simDetailErr', state: sent });
   await page.keyboard.press('Escape');
   await expect(row('ZZQB')).toHaveCount(0);
@@ -1089,6 +1113,17 @@ test('S107: an act that went through with its answer lost is said to be done whe
   const n0 = await asks(), a0 = await page.locator('#askBody .ask-a').count();
   await askBtn.click();
   await expect(page.locator(askErr)).toContainText('Could not reach');
+  expect(await asks()).toBe(n0 + 1);
+  await hold(page, 'desk_chat_history', true);
+  await askBtn.click();
+  await page.locator('#askBody button', { hasText: 'Stop' }).click();
+  await release(page);
+  await expect(page.locator(askErr), 'stopped while it only looked').toHaveText('Stopped before it was asked again.');
+  await hold(page, 'desk_chat_history', true);
+  await askBtn.click();
+  await release(page);
+  await expect(page.locator(askErr), 'it could not look, so it asks nothing').toContainText('Could not check whether the desk has already answered this');
+  await hold(page, '');
   expect(await asks()).toBe(n0 + 1);
   await askBtn.click();
   await expect(page.locator(askErr)).toContainText('the desk may still be working on it');

@@ -1009,12 +1009,13 @@ function askSender(ui, write, authed, pinNow) {
     const again = authed && askLost && askLost.q === askWords(q) && Date.now() - askLost.at < 3_600_000 ? askLost : null;   /* an hour on, he wants a new answer */
     if (again) {
       /* the same question again after its answer was lost: the desk may have it, and asking twice costs twice */
-      const rows = await deskChatHistory(pinNow());
+      const rows = await deskChatHistory(pinNow()), stopped = askAbort.signal.aborted;   /* Stop, pressed while it only looked: nothing has been asked */
       const drawn = new Set([...thread.querySelectorAll('.ask-a')].map(a => a.textContent));   /* an answer already on the screen is not the lost one */
       const had = (rows || []).filter(r => askWords(r.question) === again.q && Date.parse(r.created_at) > again.at - 600_000 && !drawn.has(r.answer)).pop();
       const running = rows && !had && !again.told && again.ran >= ASK_RUN.quick && Date.now() - again.at < ASK_RUN.most;
-      if (!rows || had || running) {
+      if (stopped || !rows || had || running) {
         free(); input.disabled = btn.disabled = !!ui.loading; stopBtn.hidden = true; askAbort = null; askBusy = false;
+        if (stopped) { qEl.remove(); deskErr(err, 'Stopped before it was asked again.', btn, true); return { ok: false, stopped: true }; }
         if (!rows) { qEl.remove(); deskErr(err, 'Could not check whether the desk has already answered this. Try again in a moment.', btn); return { ok: false }; }
         if (running) { again.told = true; qEl.remove(); deskErr(err, 'No answer is saved yet: the desk may still be working on it. Wait a little and press again to look; if there is still none, it is asked a second time.', btn); return { ok: false }; }
         askLost = null;
