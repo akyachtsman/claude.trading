@@ -236,8 +236,11 @@ async function submitWlQuickAdd() {
   wlBusy = true;
   /* the Enter path has to be shut too, not just the button; and Close would be refused until the write is done */
   const free = deskBusy(btn, 'Adding…', [input, document.getElementById('wlQuickCloseBtn')]);
-  let already = [], found = true;
+  let already = [], found = true, had = 0;
+  const named = l => (idx === null ? (l.title || '').trim().toLowerCase() === title.toLowerCase() : l.title === title);
+  const held = lists => lists.filter(l => named(l) && syms.every(s => l.symbols.includes(s))).length;   /* two lists can have one name */
   const res = await wlMutate(lists => {
+    had = held(lists);
     const l = wlPick(lists, idx, title);
     if (!l) { found = false; return false; }
     const have = new Set(l.symbols);
@@ -246,7 +249,7 @@ async function submitWlQuickAdd() {
     if (!fresh.length) return false;
     l.symbols.push(...fresh);
     return true;
-  }, 'add ' + title + ' ' + syms, lists => lists.some(l => (idx === null ? (l.title || '').trim().toLowerCase() === title.toLowerCase() : l.title === title) && syms.every(s => l.symbols.includes(s))));
+  }, 'add ' + [idx, title, syms], lists => held(lists) > had);
   wlBusy = false;
   free();
   if (res.ok) { closeWlQuickAdd(); wlSaid(title, res); return; }

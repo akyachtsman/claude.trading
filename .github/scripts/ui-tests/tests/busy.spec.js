@@ -994,6 +994,16 @@ test('S107: an act that went through with its answer lost is said to be done whe
   await lists([{ title: 'Radar', symbols: ['NVDA', 'AMD', 'TSLA'] }, { title: 'Macro', symbols: ['TLT', 'GLD'] }, { title: 'Spare', symbols: ['XLE'] }]);
   // two lists of one name: pressed again, the second one stays
   await lists([{ title: 'Spare', symbols: ['XLE'] }, { title: 'Macro', symbols: ['TLT'] }, { title: 'Spare', symbols: ['XLF'] }]);
+  await page.evaluate(() => openWlQuickAdd(0, 'Spare', null));
+  await page.locator('#wlQuickInput').fill('XLF');   // the other Spare has it already
+  await hold(page, SET, true);
+  await page.locator('#wlQuickSaveBtn').click();
+  await expect.poll(() => page.evaluate(() => window.__net.waiting.length)).toBe(1);
+  await release(page);
+  await expect(page.locator('#wlQuickErr')).not.toHaveText('');
+  await page.locator('#wlQuickSaveBtn').click();
+  await expect.poll(roster, { message: 'it never got there, so it is done now' }).toBe('Spare:XLE,XLF Macro:TLT Spare:XLF');
+  await expect(page.locator('#wlQuickBackdrop')).toBeHidden();
   await page.locator('#wlStrip .mkt-group[aria-label="Spare"] .wl-del').first().click();
   await again({ what: 'Delete one of two lists of one name', sel: '#wlDelConfirmBtn', name: SET, err: '#wlDelErr', say: band('Spare') });
   expect(await roster()).toBe('Macro:TLT Spare:XLF');
@@ -1146,6 +1156,10 @@ test('S107: an act that went through with its answer lost is said to be done whe
   await expect(page.locator(askErr)).toContainText('Could not reach');
   await askBtn.click();
   await expect(page.locator('#askBody .ask-a')).toHaveCount(a0 + 2);
+  // the lost answer has the very words of one already drawn: still found, and not asked again
+  await page.evaluate(() => { window.__net.acts['desk-ask'] = (b) => { window.__sent.push('ask'); window.__net.answers.desk_chat_history.push({ question: b.question, answer: 'The first answer.', created_at: new Date().toISOString() }); }; });
+  await input.fill('How is it going?');
+  await again({ what: 'Ask, the same answer twice', sel: '#askBody form button[type="submit"]', name: 'desk-ask', err: askErr, state: sent, mute: false });
 
   // the Ask model: read back after the lost answer, it is said to be saved
   await page.evaluate(() => { window.__net.answers.desk_get_ask_model = { ok: true, model: ASK_MODELS[0].id }; });

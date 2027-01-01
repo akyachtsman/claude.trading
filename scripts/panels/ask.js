@@ -1011,8 +1011,14 @@ function askSender(ui, write, authed, pinNow) {
     if (again) {
       /* the same question again after its answer was lost: the desk may have it, and asking twice costs twice */
       const rows = await deskChatHistory(pinNow()), stopped = askAbort.signal.aborted;   /* Stop, pressed while it only looked: nothing has been asked */
-      const drawn = new Set([...thread.querySelectorAll('.ask-a')].map(a => a.textContent));   /* an answer already on the screen is not the lost one */
-      const had = (rows || []).filter(r => askWords(r.question) === again.q && Date.parse(r.created_at) > again.at - 600_000 && !drawn.has(r.answer)).pop();
+      /* an answer already on the screen is not the lost one; the same words can be the answer twice, so each one drawn stands for one stored */
+      const drawn = [...thread.querySelectorAll('.ask-q + .ask-a')].filter(a => askWords(a.previousElementSibling.textContent) === again.q).map(a => a.textContent);
+      const had = (rows || []).filter(r => {
+        if (askWords(r.question) !== again.q) return false;
+        const k = drawn.indexOf(r.answer);
+        if (k >= 0) drawn.splice(k, 1);
+        return k < 0 && Date.parse(r.created_at) > again.at - 600_000;
+      }).pop();
       const running = rows && !had && !again.told && again.ran >= ASK_RUN.quick && Date.now() - again.at < ASK_RUN.most;
       if (stopped || !rows || had || running) {
         free(); input.disabled = btn.disabled = !!ui.loading; stopBtn.hidden = true; askAbort = null; askBusy = false;
