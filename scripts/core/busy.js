@@ -57,7 +57,9 @@ function deskLate(out, line, done, land) {
   out.late.then(async v => {
     const ok = !!(v && v.ok), stands = stood();
     if (land) await land(v, ok, stands);
-    if (stands && stood()) line.textContent = typeof done === 'function' ? done(v, ok) : ok ? done : 'The answer came late: it was refused, and nothing was changed.';
+    if (!stands || !stood()) return;
+    line.classList.toggle('is-done', ok);   /* it worked after all: no longer an error */
+    line.textContent = typeof done === 'function' ? done(v, ok) : ok ? done : 'The answer came late: it was refused, and nothing was changed.';
   }).catch(e => console.warn('Late answer', e && e.message));   /* a late failure says nothing new: the line stands */
 }
 /* Safari on an iPhone draws `:active` (the pressed look) only on a page that listens for touches. */

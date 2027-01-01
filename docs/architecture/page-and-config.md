@@ -50,13 +50,14 @@ The rule is the shared one (design.md → "Every press answers at once"); this i
   the request is not aborted, because the server may be doing the work.
   - **What the line says:** `deskWhy(error, otherwise, noAnswerWords)`. A read says "No answer came"; a write says that it may have gone through and what
     pressing again does, and the roster panel or the trades are read again at once.
-  - **The answer that comes after that:** a panel's read is made again through the table `DESK_LATE` (`scripts/shell/poller.js`; at most once in two
-    minutes a call); an act with something of its own to put right uses `deskLate(out, line, done, land)` (`core/busy.js`): the editor, the schedule and the system
+  - **The answer that comes after that:** a panel's read is made again through the table `DESK_LATE` (`scripts/shell/poller.js`), and a feed's late answer is handed
+    to that read (`deskKept`), so a slow server is not asked twice; another read goes out at most once in two minutes; an act with something of its own to put right uses `deskLate(out, line, done, land)` (`core/busy.js`): the editor, the schedule and the system
     prompt fill in, a looked-up symbol is charted, an Ask answer goes under its own question, a late yes unlocks if nothing has been pressed since, and a
     passphrase changed after all is the one this tab then holds.
   - **Pressed again:** a write whose answer was lost (`lost`: no answer, or a dropped connection) is remembered, and the same act pressed again looks first:
     done already, it says "Done" (`deskErr(…, done)`) and does nothing. Roster: `wlUnsure`, by the `key` and `done(lists)` each act hands `wlMutate`; a move or a
-    split counts as the same act only until the panel has shown it. Editor: `wlEditSend`, which knows a conflict with his own first save. Trades: `simRepeat` (Close,
+    split counts as the same act only until the panel has shown it, a Delete or Remove then only
+    in the window it was pressed in. Editor: `wlEditSend`, which knows a conflict with his own first save. Trades: `simRepeat` (Close,
     Remove). Ask: `askLost`, read from the saved conversation; with none there yet it may still be running (`ASK_RUN`), so that press only looks and the next one asks again. Passphrase: `pinChangeSent`. A new write needs the same.
   - **Refresh now** then has a line of its own beside it (`refreshNowOwed`), which goes when the answers come.
   - **A press id:** Open trade and a part sale send an id of their own (`simPressId`): the same act pressed again after a lost answer carries the same id, and

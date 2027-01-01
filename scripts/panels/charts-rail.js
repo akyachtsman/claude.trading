@@ -493,17 +493,19 @@ async function wbRosterWrite(change, noopMsg, key, done) {   /* `key`, `done(sym
   if (wlWriting()) { wbRosterNote(WL_SAVING); return false; }
   const lists = (wlState.payload && wlState.payload.lists) || [];
   const idx = lists.findIndex(l => l.title === title);
-  let found = true;
+  let found = true, had = 0;
+  const held = ls => ls.filter(l => l.title === title && done(l.symbols)).length;   /* two lists can have one name */
   wbRosterSaving++;
   wbRepaintRail();
   let res;
   try {
     /* by index AND title, inside the authoritative read (wlPick): a list renamed or moved meanwhile is refused, never written into another */
     res = await wlMutate(ls => {
+      had = held(ls);
       const l = wlPick(ls, idx, title);
       if (!l) { found = false; return false; }
       return change(l);
-    }, 'rail ' + title + ' ' + key, ls => ls.some(l => l.title === title && done(l.symbols)));
+    }, 'rail ' + [idx, title, key], ls => held(ls) > had);
   } finally { wbRosterSaving--; }
   if (res.ok) { if (res.done) wbRosterNote(WL_DONE); else wbRepaintRail(); return true; }
   const msg = res.err || (!found ? 'That list moved or was renamed — reload and try again.' : noopMsg);

@@ -1046,7 +1046,7 @@ function askWireClear(ui, pinNow) {
 let askLost = null;   /* { q, at, ran, el, told }: the last question whose answer was lost, when it went out, how long it was out, its line in the thread, and whether he was told that it may still be running */
 /* A lost question may still be running: `most` is the desk's own limit on one (350 s), and a little; one that failed within `quick` never got there. */
 const ASK_RUN = { quick: 3_000, most: 360_000 };
-/* As the desk stores it: without the typed "/verify" (desk-ask's VERIFY_MARK), its spaces single. */
+/* as the desk stores it: without the typed "check this one" mark (VERIFY_MARK, supabase/functions/desk-ask) */
 const askWords = q => String(q || '').replace(/(?:^|\s)[/!]?ask[_-]?verify\b|(?:^|\s)[/!]verify\b/i, ' ').replace(/\s+/g, ' ').trim();
 function askSender(ui, write, authed, pinNow) {
   const { thread, input, btn, stopBtn, clearBtn, err, setVerify } = ui;
@@ -1079,12 +1079,19 @@ function askSender(ui, write, authed, pinNow) {
     const again = authed && askLost && askLost.q === askWords(q) && Date.now() - askLost.at < 3_600_000 ? askLost : null;   /* an hour on, he wants a new answer */
     if (again) {
       /* the same question again after its answer was lost: the desk may have it, and asking twice costs twice */
-      const rows = await deskChatHistory(pinNow());
-      const drawn = new Set([...thread.querySelectorAll('.ask-a')].map(a => a.textContent));   /* an answer already on the screen is not the lost one */
-      const had = (rows || []).filter(r => askWords(r.question) === again.q && Date.parse(r.created_at) > again.at - 600_000 && !drawn.has(r.answer)).pop();
+      const rows = await deskChatHistory(pinNow()), stopped = askAbort.signal.aborted;   /* Stop, pressed while it only looked: nothing has been asked */
+      /* an answer already on the screen is not the lost one; the same words can be the answer twice, so each one drawn stands for one stored */
+      const drawn = [...thread.querySelectorAll('.ask-q + .ask-a')].filter(a => askWords(a.previousElementSibling.textContent) === again.q).map(a => a.textContent);
+      const had = (rows || []).filter(r => {
+        if (askWords(r.question) !== again.q) return false;
+        const k = drawn.indexOf(r.answer);
+        if (k >= 0) drawn.splice(k, 1);
+        return k < 0 && Date.parse(r.created_at) > again.at - 600_000;
+      }).pop();
       const running = rows && !had && !again.told && again.ran >= ASK_RUN.quick && Date.now() - again.at < ASK_RUN.most;
-      if (!rows || had || running) {
+      if (stopped || !rows || had || running) {
         free(); input.disabled = btn.disabled = !!ui.loading; stopBtn.hidden = true; askAbort = null; askBusy = false;
+        if (stopped) { qEl.remove(); deskErr(err, 'Stopped before it was asked again.', btn, true); return { ok: false, stopped: true }; }
         if (!rows) { qEl.remove(); deskErr(err, 'Could not check whether the desk has already answered this. Try again in a moment.', btn); return { ok: false }; }
         if (running) { again.told = true; qEl.remove(); deskErr(err, 'No answer is saved yet: the desk may still be working on it. Wait a little and press again to look; if there is still none, it is asked a second time.', btn); return { ok: false }; }
         askLost = null;

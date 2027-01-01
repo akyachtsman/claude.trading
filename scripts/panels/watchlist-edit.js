@@ -71,10 +71,14 @@ const WL_UNSURE = 'No answer came. It may have been saved all the same: press ag
 const WL_DONE = 'Done: it had gone through the first time.';
 /* The last roster write whose answer was lost: `key` names the act, `done(lists)` tells from the desk's own lists whether it went through. Pressed
    again, the same act looks there first, so it is never done twice, nor refused as a list that exists or a change made elsewhere. `once` (a move, a
-   split): pressed again after the panel has SHOWN it, it is a new act, so loadWatchlist forgets it then. */
+   split): pressed again after the panel has SHOWN it, it is a new act, so loadWatchlist forgets it then. `from` (Delete, Remove): the window it was
+   pressed in; once shown, another window means another list of the same name. */
 let wlUnsure = null;
 const wlSame = lists => JSON.stringify(lists.map(l => [String(l.title || '').trim().slice(0, 60), [...new Set((l.symbols || []).map(s => String(s).trim().toUpperCase()))]]).filter(l => l[0]));
-function wlSeen(lists) { if (wlUnsure && wlUnsure.once && wlUnsure.done(lists)) wlUnsure = null; }
+function wlSeen(lists) {
+  if (!wlUnsure || !wlUnsure.done(lists)) return;
+  if (wlUnsure.once) wlUnsure = null; else wlUnsure.seen = true;
+}
 const WL_LATE = 'The answer came late: it was saved, and the panel shows it.';
 const WL_SAVING = 'Another roster change is being saved — try again in a moment';
 
@@ -112,7 +116,7 @@ function wlPick(lists, idx, title) {
 }
 
 /* `key`: this very act (what is pressed, and on what); `done(lists)`: it is true of the lists once done (left out: they are exactly the ones sent). */
-async function wlMutate(mutate, key, done) {
+async function wlMutate(mutate, key, done, from) {
   wlInFlight++;
   /* NEVER rejects. The four roster dialogs reset `wlBusy` in straight-line code
      after this await, and their close functions refuse while it is set, so one
@@ -120,11 +124,11 @@ async function wlMutate(mutate, key, done) {
      leave the dialog unclosable, the page behind it inert and every later
      write refused in silence (audit I10). The save may or may not have landed
      before the throw, so the message says to check. */
-  try { return await wlMutateRun(mutate, key, done); }
+  try { return await wlMutateRun(mutate, key, done, from); }
   catch { return { ok: false, err: 'Something went wrong saving that — reload the page and check the list.' }; }
   finally { wlInFlight--; }
 }
-async function wlMutateRun(mutate, key, done) {
+async function wlMutateRun(mutate, key, done, from) {
   /* The PIN is the tab's own (deskGetWatchlists / deskSetWatchlists read it when handed null; desk_029, 2026-11-16).
      Still a read-modify-write against the AUTHORITATIVE roster, never a patch of the rendered payload: that omits
      unresolved symbols and can be an hour stale. */
@@ -138,7 +142,7 @@ async function wlMutateRun(mutate, key, done) {
   } catch (e) {
     return { ok: false, err: deskWhy(e, 'Could not reach the desk.', 'No answer came, so nothing was changed. Try again.') };
   }
-  const again = wlUnsure && wlUnsure.key === key ? wlUnsure : null;
+  const again = wlUnsure && wlUnsure.key === key && !(wlUnsure.seen && wlUnsure.from !== from) ? wlUnsure : null;
   const wasDone = async () => { if (again.once) wlUnsure = null; await loadWatchlist(true); return { ok: true, done: true, err: null }; };
   if (again && again.done(lists)) return wasDone();
   if (!mutate(lists)) return { ok: false, err: null };   /* no-op, not a failure */
@@ -164,7 +168,7 @@ async function wlMutateRun(mutate, key, done) {
     }
   } catch (e) {
     /* it may have been saved: the panel is read again meanwhile, so that it shows the desk's own list (`again`: true when it shows this done) */
-    const mine = wlUnsure = { key, done: done || (l => wlSame(l) === want), once: !done };
+    const mine = wlUnsure = { key, done: done || (l => wlSame(l) === want), once: !done, from };
     return { ok: false, err: deskWhy(e, 'Could not reach the desk to save. Press again: the page checks first whether it was saved.', WL_UNSURE), late: e && e.late,
       again: loadWatchlist(true).then(() => mine.once && wlUnsure !== mine) };
   }
@@ -232,8 +236,11 @@ async function submitWlQuickAdd() {
   wlBusy = true;
   /* the Enter path has to be shut too, not just the button; and Close would be refused until the write is done */
   const free = deskBusy(btn, 'Adding…', [input, document.getElementById('wlQuickCloseBtn')]);
-  let already = [], found = true;
+  let already = [], found = true, had = 0;
+  const named = l => (idx === null ? (l.title || '').trim().toLowerCase() === title.toLowerCase() : l.title === title);
+  const held = lists => lists.filter(l => named(l) && syms.every(s => l.symbols.includes(s))).length;   /* two lists can have one name */
   const res = await wlMutate(lists => {
+    had = held(lists);
     const l = wlPick(lists, idx, title);
     if (!l) { found = false; return false; }
     const have = new Set(l.symbols);
@@ -242,7 +249,7 @@ async function submitWlQuickAdd() {
     if (!fresh.length) return false;
     l.symbols.push(...fresh);
     return true;
-  }, 'add ' + title + ' ' + syms, lists => lists.some(l => (idx === null ? (l.title || '').trim().toLowerCase() === title.toLowerCase() : l.title === title) && syms.every(s => l.symbols.includes(s))));
+  }, 'add ' + [idx, title, syms], lists => held(lists) > had);
   wlBusy = false;
   free();
   if (res.ok) { closeWlQuickAdd(); wlSaid(title, res); return; }
@@ -285,15 +292,17 @@ async function confirmWlRemove() {
   const btn = document.getElementById('wlRmConfirmBtn');
   wlBusy = true;
   const free = deskBusy(btn, 'Removing…', [document.getElementById('wlRmCancelBtn')]);
-  let found = true;
+  let found = true, had = 0;
+  const held = lists => lists.filter(l => l.title === title && l.symbols.includes(sym)).length;   /* two lists can have one name */
   const res = await wlMutate(lists => {
+    had = held(lists);
     const l = wlPick(lists, idx, title);
     if (!l) { found = false; return false; }
     const i = l.symbols.indexOf(sym);
     if (i < 0) return false;
     l.symbols.splice(i, 1);
     return true;
-  }, 'remove ' + title + ' ' + sym, lists => lists.some(l => l.title === title && !l.symbols.includes(sym)));
+  }, 'remove ' + [idx, title, sym], lists => held(lists) < had, wlRmTarget);
   wlBusy = false;
   free();
   if (res.ok) { closeWlRemove(); wlSaid(title, res); return; }
@@ -414,7 +423,7 @@ async function confirmWlDelList() {
     if (at < 0) { found = false; return false; }
     lists.splice(at, 1);
     return true;
-  }, 'delete ' + title, lists => lists.filter(l => l.title === title).length < had);
+  }, 'delete ' + [idx, title], lists => lists.filter(l => l.title === title).length < had, wlDelTarget);
   wlBusy = false;
   free();
   if (res.ok) { closeWlDelList(); wlSaid(title, res); return; }
