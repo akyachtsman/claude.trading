@@ -958,6 +958,7 @@ const ASK_KEPT_MAX = 40;   /* the saved conversation hands back its last 40 */
 function askHistoryShow(rows) {
   const { ui, write } = askOn, { thread, clearBtn, err } = ui;
   const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 4, at = thread.scrollTop;
+  const top = [...thread.children].find(n => n.offsetTop + n.offsetHeight > thread.offsetTop + at), topAt = top ? top.offsetTop : 0;
   const groups = [];
   for (const n of thread.children) {
     if (n.classList.contains('ask-q')) groups.push({ q: n, nodes: [n], a: null });
@@ -969,12 +970,16 @@ function askHistoryShow(rows) {
   }
   const same = (g, r) => !g.row && askWords(g.q.textContent) === askWords(r.question) && (g.a ? g.a.textContent === r.answer : null);
   const left = rows.filter(r => { const g = groups.find(x => same(x, r)); if (g) { g.row = r; g.q.dataset.kept = '1'; } return !g; });
+  for (const r of left) { const g = groups.find(x => same(x, r) === null); if (g) g.row = r; }   /* asked here, and never answered here */
   for (const g of groups) if (!g.row && g.q.dataset.kept && rows.length < ASK_KEPT_MAX) for (const n of g.nodes) n.remove();
   for (const r of left) {
-    const g = groups.find(x => same(x, r) === null), n = thread.childNodes.length;   /* asked here, and never answered here */
+    const g = groups.find(x => x.row === r), n = thread.childNodes.length;
     askRowDraw(ui, write, r);
-    if (!g) continue;
-    g.row = r;
+    if (!g) {   /* in its place: before the next saved one that is on the screen */
+      const next = rows.slice(rows.indexOf(r) + 1).map(x => groups.find(y => y.row === x)).find(Boolean);
+      if (next) next.q.before(...[...thread.childNodes].slice(n));
+      continue;
+    }
     g.q.after(...[...thread.childNodes].slice(n + 1));
     thread.lastChild.remove();   /* the question is on the screen already */
     for (const x of g.nodes) if (x !== g.q) x.remove();
@@ -986,7 +991,7 @@ function askHistoryShow(rows) {
   }
   if (err.textContent === ASK_UNREAD) err.hidden = true;
   clearBtn.hidden = !thread.firstChild;
-  thread.scrollTop = atEnd ? thread.scrollHeight : at;
+  thread.scrollTop = atEnd ? thread.scrollHeight : at + (top && top.isConnected ? top.offsetTop - topAt : 0);
 }
 liveJoin({
   data: ['chat'], area: '#askBody', open: () => !!askOn, held: () => (askInUse() && (askBusy || askOn.ui.input.value.trim() !== askOn.ui.sent)) || askOn.ui.loading,   /* a question sent and left in the box is not being typed */

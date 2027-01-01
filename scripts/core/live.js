@@ -25,12 +25,12 @@ function liveDue(names) {
   liveRound(!names);
 }
 const livePressIn = area => [livePressed, liveDragged].some(n => !!n && !!n.closest && !!n.closest(area));
-/* Is the person at work in `area`: a press held or waiting for its answer, something typed there and not sent, or a
+/* Is the person at work in `area`: a press held or waiting for its answer, something typed there and not sent (not in a window since shut), or a
    form or a question open over the page (every dialog that is not opened as a plain `view`, core/modal.js)? */
 function liveHands(area) {
   if (modalStack.some(m => !m.view)) return true;
   for (const f of liveTyped) if (!f.isConnected || !f.value) liveTyped.delete(f);
-  return livePressIn(area) || [...liveTyped].some(f => f.closest(area)) || [...document.querySelectorAll('[aria-busy="true"]')].some(b => b.closest(area));
+  return livePressIn(area) || [...liveTyped].some(f => f.closest(area) && !f.closest('[hidden]')) || [...document.querySelectorAll('[aria-busy="true"]')].some(b => b.closest(area));
 }
 const liveHeld = s => liveHands(s.area) || !!(s.held && s.held());
 /* One question at a time, however many rounds start while it is out: a PIN that is no longer right is one counted miss, not three. */

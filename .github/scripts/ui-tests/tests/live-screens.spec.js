@@ -199,6 +199,13 @@ test('S108: a trade opened, part sold or closed on another device shows without 
   await sell(page, 2);
   await expect(page.locator('#simDetailBackdrop')).toBeHidden();
   expect(desk.trades.filter((t) => t.part_of === 1).map((t) => t.qty)).toEqual([5, 5, 4, 2, 2]);
+  // what was typed in that window holds nothing back once it is shut
+  desk.trades = [...desk.trades, trade(90, 'ZZAFTER')];
+  await minute(page);
+  await expect(page.locator('#simList')).toContainText('ZZAFTER');
+  desk.trades = desk.trades.filter((t) => t.id !== 90);
+  await minute(page);
+  await expect(page.locator('#simList')).not.toContainText('ZZAFTER');
 
   // the same for a trade opened: one press, one trade; the form filled in again, another
   const open = async () => { await page.locator('#simSym').fill('ZZTWICE'); await page.locator('#simQty').fill('3'); await page.locator('#simEntry').fill('9'); await page.locator('#simTradeSubmit').click(); };
@@ -317,12 +324,14 @@ test('S110: the watchlists, the conversation, the model switch and an open symbo
 
   // asked here with the typed mark and spaces the desk does not store: still one question once it is read back
   const q = page.locator('#askBody form input[type="text"]');
+  desk.chat = [...desk.chat, { question: 'Meanwhile', answer: 'Elsewhere.', created_at: NOW, model: null, sources: [] }];   // saved over there just before this one
   await q.fill('And  tomorrow? /verify'); await q.press('Enter');
   await expect(page.locator('#askBody .ask-a')).toHaveCount(3);
   await minute(page);
   await expect.poll(() => desk.asked.filter((n) => n === 'desk_chat_history').length).toBeGreaterThan(1);
   await page.clock.runFor(300);
-  await expect(page.locator('#askBody .ask-q'), 'not drawn twice').toHaveCount(3);
+  await expect(page.locator('#askBody .ask-q'), 'not drawn twice, and each in its place').toHaveText(['What moved?', 'Summarise the day', 'Meanwhile', /^And\s+tomorrow/]);
+  await expect(page.locator('#askBody .ask-a').nth(2)).toHaveText('Elsewhere.');
   // one this tab stopped waiting for: its answer takes the note's place, with the question still in the box
   desk.lose = 'desk-ask';
   await q.fill('Slow one'); await q.press('Enter');
@@ -332,7 +341,7 @@ test('S110: the watchlists, the conversation, the model switch and an open symbo
   await minute(page);
   await expect(page.locator('#askBody .ask-a').last()).toHaveText('Re: Slow one');
   await expect(page.locator('#askBody .ask-a--stopped')).toHaveCount(0);
-  await expect(page.locator('#askBody .ask-q')).toHaveCount(4);
+  await expect(page.locator('#askBody .ask-q')).toHaveCount(5);
   // and one whose answer comes after the saved conversation has shown it: once, under its question
   await page.evaluate(() => { DESK_WAIT['desk-ask'] = 500; });
   desk.slow = 'desk-ask';
