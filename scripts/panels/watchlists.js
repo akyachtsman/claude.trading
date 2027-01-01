@@ -537,7 +537,7 @@ async function wlMoveBand(idx, delta, btn) {
     const [moved] = lists.splice(at, 1);
     lists.splice(to, 0, moved);
     return true;
-  }, 'move ' + title + ' ' + delta);
+  }, 'move ' + [idx, title, delta]);
   free();
   if (!res.ok) wlFail(title, res.err || WL_CHANGED, res); else wlSaid(title, res);
 }
@@ -620,7 +620,7 @@ async function wlCommitMove(from, to, sym) {
       dst.symbols.splice(pos, 0, sym);
     }
     return true;
-  }, ['tile', from.title, sym, to.band === 'trash' ? '' : to.title, to.band, to.idx].join(' '));
+  }, ['tile', from.band, from.title, sym, to.band === 'trash' ? '' : to.title, to.band, to.idx].join(' '));
   if (tile) tile.removeAttribute('aria-busy');
   wlNote('');
   if (!res.ok) wlFail(from.title, res.err || WL_CHANGED, res); else wlSaid(from.title, res);
@@ -749,7 +749,7 @@ async function wlSplitBand(idx, title, btn) {
       lists.splice(lists.indexOf(src) + 1, 0, { title: made, symbols: mv });
       moved = mv.length;
       return true;
-    }, 'split ' + title);
+    }, 'split ' + [idx, title]);
     if (res.done) wlSaid(title, res);
     else if (res.ok) wlNote('Moved ' + moved + ' to “' + made + '”');
     else wlFail(title, res.err || why || WL_CHANGED, res);

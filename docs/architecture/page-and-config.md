@@ -51,7 +51,7 @@ The rule is the shared one (design.md → "Every press answers at once"); this i
   - **What the line says:** `deskWhy(error, otherwise, noAnswerWords)`. A read says "No answer came"; a write says that it may have gone through and what
     pressing again does, and the roster panel or the trades are read again at once.
   - **The answer that comes after that:** a panel's read is made again through the table `DESK_LATE` (`scripts/shell/poller.js`), and a read's late answer is handed
-    to that read (`deskKept`), so a slow server is not asked twice; another read goes out at most once in two minutes; an act with something of its own to put right uses `deskLate(out, line, done, land)` (`core/busy.js`): the editor, the schedule and the system
+    to that read (`deskKept`), so a slow server is not asked twice, and one older than what is shown is left alone (`deskNewest`); an act with something of its own to put right uses `deskLate(out, line, done, land)` (`core/busy.js`): the editor, the schedule and the system
     prompt fill in, a looked-up symbol is charted, an Ask answer goes under its own question, a late yes unlocks if nothing has been pressed since, and a
     passphrase changed after all is the one this tab then holds.
   - **Pressed again:** a write whose answer was lost (`lost`: no answer, or a dropped connection) is remembered, and the same act pressed again looks first:

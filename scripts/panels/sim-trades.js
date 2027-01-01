@@ -183,17 +183,21 @@ async function simSave(trade) {
 }
 /* A trade is stored in the units it was opened in: after a split, what the panel shows is turned back before it is saved. */
 const simFacOf = id => { const t = simTrades.find(x => x.id === id); return (t && t.fac) || 1; };
-/* The last Close or Remove whose answer was lost ('close 7'). Pressed again, the list is read first: done already, it is said to be done;
+/* Each Close and Remove whose answer was lost ('close 7'). Pressed again, the list is read first: done already, it is said to be done;
    null = it was not, so it is done now. */
-let simUnsure = '';
-function simWrote(act, out) { simUnsure = out.lost ? act : ''; return out; }
+const simUnsure = new Set();
+async function simWrote(act, id, out) {
+  const key = act + ' ' + id, again = simUnsure.has(key);
+  if (out.lost || (again && !out.ok)) simUnsure.add(key); else simUnsure.delete(key);
+  return again && !out.ok && !out.lost ? await simRepeat(act, id) || out : out;   /* refused, because the first press landed meanwhile? */
+}
 async function simRepeat(act, id) {
-  if (simUnsure !== act + ' ' + id) return null;
+  if (!simUnsure.has(act + ' ' + id)) return null;
   await simLoad();
   if (simErr) return { ok: false, error: 'Could not check whether it went through the first time. Try again in a moment.' };
   const t = simTrades.find(x => x.id === id);
   if (act === 'close' ? !(t && t.closedAt) : !!t) return null;
-  simUnsure = '';
+  simUnsure.delete(act + ' ' + id);
   return { ok: true, done: true };
 }
 async function simCloseTrade(id, exit, exitSnap) {
@@ -204,7 +208,7 @@ async function simCloseTrade(id, exit, exitSnap) {
   }
   const out = await deskSimClose(simPin(), id, exit * simFacOf(id), simExitUnits(exitSnap, simFacOf(id)));
   if (out.ok) await simLoad();
-  return simWrote('close ' + id, out);
+  return simWrote('close', id, out);
 }
 /* Sell `qty` of an open trade and keep the rest open (desk_030, owner 2026-12-25): the part is a closed row of its own,
    `partOf` its trade. The demo does the same in the page. */
@@ -253,7 +257,7 @@ async function simRemoveTrade(id) {
   if (DESK.mode === 'demo') { simTrades = simTrades.filter(x => x.id !== id); return { ok: true }; }
   const out = await deskSimRemove(simPin(), id);
   if (out.ok) await simLoad();
-  return simWrote('remove ' + id, out);
+  return simWrote('remove', id, out);
 }
 
 /* Made-up trades for ?demo=1, opened on demo stocks at their demo prices of a few sessions ago. */
@@ -698,7 +702,7 @@ function openSimDetail(id, opener) {
       if (qin && !(Number.isInteger(k) && k >= 1 && k <= t.qty)) { simDetailErr('Sell a whole number from 1 to ' + t.qty + '.'); qin.focus(); return; }
       const free = deskBusy(cb, k < t.qty ? 'Selling…' : 'Closing…', [inp, qin, rm]);
       simDetailErr('');
-      const first = simUnsure ? await simRepeat('close', t.id) : null;
+      const first = simUnsure.size ? await simRepeat('close', t.id) : null;
       if (first) {
         free();
         if (!first.ok) { simDetailErr(first.error); return; }

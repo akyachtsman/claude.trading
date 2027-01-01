@@ -751,6 +751,7 @@ function askComposer(pinNow) {
   verifyBtn.title = 'Check the next answer against the quotes and technicals behind it. Costs extra; turns itself off afterwards.';
   const setVerify = (on) => {
     askVerify = on;
+    if (on) askArmed++;
     verifyBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
   };
   verifyBtn.addEventListener('click', () => setVerify(!askVerify));
@@ -975,7 +976,10 @@ function askWireClear(ui, pinNow) {
    where the text came from and whether the question line is marked, so
    sharing this keeps a scheduled answer identical to a typed one in the
    thread, in desk_chat_memory, and in how failures surface. */
-let askLost = null;   /* { q, at, ran, el, verify, told }: the last question whose answer was lost, when it went out, how long it was out, its line in the thread, and whether he was told that it may still be running */
+/* The questions whose answer was lost, by their words: { at, ran, el, verify, told } = when it went out, how long it was out, its line in the thread, the Verify arm it used up, and whether
+   he was told that it may still be running. */
+const askLost = new Map();
+let askArmed = 0;   /* which press of Verify is armed: an answer disarms only its own */
 /* A lost question may still be running: `most` is the desk's own limit on one (350 s), and a little; one that failed within `quick` never got there. */
 const ASK_RUN = { quick: 3_000, most: 360_000 };
 /* as the desk stores it: without the typed "check this one" mark (VERIFY_MARK, supabase/functions/desk-ask) */
@@ -1007,35 +1011,44 @@ function askSender(ui, write, authed, pinNow) {
        that applies to the answer they get back. */
     const verifyThis = ui.verifyArmed();
     const answered = (r, at) => { thread.appendChild(el('p', 'ask-a', r.answer)); appendWhen(at); appendModelProof(r); appendSources(r.sources); clearBtn.hidden = false; };
-    const again = authed && askLost && askLost.q === askWords(q) && Date.now() - askLost.at < 3_600_000 ? askLost : null;   /* an hour on, he wants a new answer */
+    const words = askWords(q), last = askLost.get(words), disarm = arm => { if (arm && arm === askArmed) setVerify(false); };
+    const again = authed && last && Date.now() - last.at < 3_600_000 ? last : null;   /* an hour on, he wants a new answer */
     if (again) {
       /* the same question again after its answer was lost: the desk may have it, and asking twice costs twice */
-      const rows = await deskChatHistory(pinNow()), stopped = askAbort.signal.aborted;   /* Stop, pressed while it only looked: nothing has been asked */
+      const rows = await Promise.race([deskChatHistory(pinNow()), new Promise(r => askAbort.signal.addEventListener('abort', () => r(null)))]);
+      const stopped = askAbort.signal.aborted;   /* Stop, pressed while it only looked: nothing has been asked */
       /* an answer already on the screen is not the lost one; the same words can be the answer twice, so each one drawn stands for one stored */
-      const drawn = [...thread.querySelectorAll('.ask-q + .ask-a')].filter(a => askWords(a.previousElementSibling.textContent) === again.q).map(a => a.textContent);
+      const drawn = [...thread.querySelectorAll('.ask-q + .ask-a')].filter(a => askWords(a.previousElementSibling.textContent) === words).map(a => a.textContent);
       const had = (rows || []).filter(r => {
-        if (askWords(r.question) !== again.q) return false;
+        if (askWords(r.question) !== words) return false;
         const k = drawn.indexOf(r.answer);
         if (k >= 0) drawn.splice(k, 1);
         return k < 0 && Date.parse(r.created_at) > again.at - 600_000;
       }).pop();
+      const landed = askLost.get(words) !== again;   /* its late answer came while this looked: it is drawn under its own line */
       const running = rows && !had && !again.told && again.ran >= ASK_RUN.quick && Date.now() - again.at < ASK_RUN.most;
-      if (stopped || !rows || had || running) {
+      if (landed || stopped || !rows || had || running) {
         free(); input.disabled = btn.disabled = !!ui.loading; stopBtn.hidden = true; askAbort = null; askBusy = false;
+        if (landed) {
+          qEl.remove();
+          if (!scheduled) input.value = '';
+          deskErr(err, 'Done: the answer has just come. It is under its question.', btn, true);
+          return { ok: true };
+        }
         if (stopped) { qEl.remove(); deskErr(err, 'Stopped before it was asked again.', btn, true); return { ok: false, stopped: true }; }
         if (!rows) { qEl.remove(); deskErr(err, 'Could not check whether the desk has already answered this. Try again in a moment.', btn); return { ok: false }; }
         if (running) { again.told = true; qEl.remove(); deskErr(err, 'No answer is saved yet: the desk may still be working on it. Wait a little and press again to look; if there is still none, it is asked a second time.', btn); return { ok: false }; }
-        askLost = null;
+        askLost.delete(words);
         if (again.el.isConnected) again.el.remove();   /* asked once: one line, with its answer under it */
         answered(had, had.created_at);
-        if (again.verify) setVerify(false);   /* it was armed for that one answer */
+        disarm(again.verify);
         if (!scheduled) input.value = '';
         deskErr(err, 'Done: the desk had answered this the first time.', btn, true);
         thread.scrollTop = thread.scrollHeight;
         return { ok: true, ...had };
       }
     }
-    const askedAt = Date.now();
+    const askedAt = Date.now(), arm = verifyThis ? askArmed : 0;
     const res = await deskAsk(pinNow(), q, buildAskContext(), askAbort.signal, verifyThis)
       .catch(e => (e && e.name === 'AbortError')
         ? { ok: false, stopped: true }
@@ -1043,7 +1056,7 @@ function askSender(ui, write, authed, pinNow) {
           ? 'No answer came. The desk may still finish this one: ask it again and the page checks first.'
           : 'No answer came. The desk may still finish this one, and it counts toward today’s open questions either way.') });
     const arrivedAt = new Date().toISOString();   // when the reply landed, read before anything is drawn
-    askLost = res && res.lost ? { q: askWords(q), at: askedAt, ran: Date.now() - askedAt, el: qEl, verify: verifyThis } : null;
+    if (res && res.lost) askLost.set(words, { at: askedAt, ran: Date.now() - askedAt, el: qEl, verify: arm }); else askLost.delete(words);
     free(); input.disabled = btn.disabled = !!ui.loading;   /* the history's load gives them back if it is still out */
     stopBtn.hidden = true;
     askAbort = null;
@@ -1051,7 +1064,7 @@ function askSender(ui, write, authed, pinNow) {
     if (res && res.ok) {
       answered(res, arrivedAt);
       /* Disarm on a delivered answer — see the note where the button is built. */
-      if (verifyThis) setVerify(false);
+      disarm(arm);
       if (!scheduled) input.value = '';
     } else if (res && res.stopped) {
       /* Not an error line — the owner did this on purpose, and a red error for
@@ -1069,8 +1082,10 @@ function askSender(ui, write, authed, pinNow) {
       deskErr(err, ((res && res.error) || 'Something went wrong — try again.') + askedModelTag(res), btn);
       /* late, it goes under its own question, whatever has been asked since */
       deskLate(res, err, (v, ok) => (ok ? 'The answer came late: it is under its question.' : 'The answer came late: ' + ((v && v.error) || 'something went wrong — try again.')), (v, ok) => {
-        if (ok && askLost && askLost.el === qEl) askLost = null;
-        if (!ok || !qEl.isConnected) return;
+        if (!ok) return;
+        disarm(arm);
+        if (!qEl.isConnected) { if (authed && !askInUse()) renderAsk(); return; }   /* the panel was drawn again meanwhile: the saved conversation has it */
+        if (askLost.has(words) && askLost.get(words).el === qEl) askLost.delete(words);
         const n = thread.childNodes.length;
         answered(v, new Date().toISOString());
         qEl.after(...[...thread.childNodes].slice(n));
