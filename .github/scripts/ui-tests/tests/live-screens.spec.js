@@ -50,7 +50,7 @@ const DOORS = {
   'desk-ask'(d, b) {   // stores the question as the real one does: without its /verify, its spaces single
     const question = b.question.replace(/\/verify/, ' ').replace(/\s+/g, ' ').trim(), row = { question, answer: 'Re: ' + question, created_at: NOW, model: null, sources: [] };
     d.chat = [...d.chat, row];
-    return { ok: true, answer: row.answer, sources: [] };
+    return { ok: true, answer: row.answer, sources: [], memoryStored: true };
   },
   desk_get_ask_model: (d) => ({ ok: true, model: d.model }),
   desk_set_ask_model(d, b) { d.model = b.new_model; return { ok: true, model: d.model }; },
@@ -366,7 +366,28 @@ test('S110: the watchlists, the conversation, the model switch and an open symbo
   await page.evaluate(() => fetch(location.href).then(() => 0));   // one more trip, by which time a feed request would have been counted
   expect(desk.asked).not.toContain('desk-watchlist');
 
-  // cleared over there: gone here
+  // the feed falls back to an older list: not asked every minute, but asked again a while later
+  const before = desk.lists, feed = () => desk.asked.filter((n) => n === 'desk-watchlist').length, strip = page.locator('#wlStrip');
+  desk.says = { 'desk-watchlist': DOORS['desk-watchlist'](desk, { range: await page.evaluate(() => wlTf) }) };
+  desk.lists = [...before, { title: 'Third', symbols: ['ZZWE'] }]; desk.v++;
+  await page.evaluate(() => clearTimeout(feedPollTimer));   // the quotes' own round would put it right by itself, in the session
+  desk.asked.length = 0;
+  await minute(page);
+  await expect.poll(feed).toBe(1);
+  await settled(page);
+  desk.says = {};
+  await minute(page);
+  await settled(page);
+  expect(feed()).toBe(1);
+  for (let i = 0; i < 6; i++) { await minute(page); await settled(page); }
+  await expect(strip).toContainText('ZZWE');
+  desk.lists = before; desk.v++;
+  await minute(page);
+  await expect(strip).not.toContainText('ZZWE');
+
+  // cleared over there, one just answered here included: gone here
+  await q.fill('One more'); await q.press('Enter');
+  await expect(page.locator('#askBody .ask-a').last()).toHaveText('Re: One more');
   desk.chat = [];
   await minute(page);
   await expect(page.locator('#askBody .ask-q')).toHaveCount(0);

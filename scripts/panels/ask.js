@@ -1087,7 +1087,9 @@ function askSender(ui, write, authed, pinNow) {
        was sent with — the arm the owner set when they pressed Ask is the arm
        that applies to the answer they get back. */
     const verifyThis = ui.verifyArmed();
-    const answered = (r, at) => { thread.appendChild(el('p', 'ask-a', r.answer)); appendWhen(at); appendModelProof(r); appendSources(r.sources); clearBtn.hidden = false; };
+    const answered = (r, at) => { thread.appendChild(el('p', 'ask-a', r.answer)); appendWhen(at); appendModelProof(r); appendSources(r.sources); clearBtn.hidden = false;
+      if (r.memoryStored || r.created_at) qEl.dataset.kept = '1';   /* it is in the saved conversation: cleared there, it goes here too (askHistoryShow) */
+    };
     const words = askWords(q), last = askLost.get(words), disarm = arm => { if (arm && arm === askArmed) setVerify(false); };
     const again = authed && last && Date.now() - last.at < 3_600_000 ? last : null;   /* an hour on, he wants a new answer */
     if (again) {

@@ -1155,16 +1155,17 @@ function wlShow(out, asked) {
 }
 /* The lists as another device left them (core/live.js): the first question of every round has just read them, and the tiles
    are asked for again only when they are not the lists on the screen. The charts' ROSTER column is drawn with them. */
-const wlAsked = { lists: '', got: '' };   /* what the feed made of the lists it was last asked for: asked once, should it differ */
+const wlAsked = { lists: '', got: '', at: 0 };   /* what the feed made of the lists it was last asked for: should it differ (it falls back to its own list when its read fails), it is asked again only after WL_DIFFER_MS */
+const WL_DIFFER_MS = 300_000;
 const wlNamed = lists => JSON.stringify((lists || []).map(l => [l.title, l.symbols || []]));
 liveJoin({
   data: ['watchlists'], area: '.area-watchlist', held: () => wlWriting() || livePressIn('#wbSidebar'), now: () => wlState.payload,
   read: async first => {
     const lists = wlNamed(first.lists), shown = wlNamed(wlState.payload && wlState.payload.lists), range = wlTf;
-    if (lists === shown || (wlAsked.lists === lists && wlAsked.got === shown)) return {};
+    if (lists === shown || (wlAsked.lists === lists && wlAsked.got === shown && Date.now() - wlAsked.at < WL_DIFFER_MS)) return {};
     const out = await deskWatchlist(true, range);
     if (!out || !out.ok) return null;
-    Object.assign(wlAsked, { lists, got: wlNamed(out.lists) });
+    Object.assign(wlAsked, { lists, got: wlNamed(out.lists), at: Date.now() });
     return { out, range };
   },
   show: ({ out, range }) => {
