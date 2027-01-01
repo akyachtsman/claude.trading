@@ -56,6 +56,15 @@ async function submitPinChange() {
         'No answer came, and the new passphrase is not in force yet. Wait a minute before you try again: this window says so if it changes after all.') }
       : { ...res, error: deskWhy(res, refused ? 'The current PIN was refused,' : 'The connection dropped', 'No answer came') + ' and the desk could not be asked whether the passphrase changed. This tab keeps the old one; if the desk later refuses it, unlock with the new passphrase.' };
   }
+  else if (!res.ok && !res.locked && pinChangeSent) {
+    /* refused as it stands, after another new passphrase whose answer was lost: that one may be in force. Asked once, for the same price */
+    const first = pinChangeSent, chk = await deskLogin(first).catch(() => null);
+    if (chk) pinChangeSent = null;
+    if (chk && chk.ok) {
+      if (deskTabPin() === cur) { try { sessionStorage.setItem('desk_pin', first); } catch { /* storage blocked */ } }
+      res = { ok: false, error: 'Your first change went through after all: the passphrase is now the first new one you typed, and this tab holds it. To change it again, enter that one as the current one.' };
+    }
+  }
   pinChangeBusy = false;
   free();
   if (res.ok) {

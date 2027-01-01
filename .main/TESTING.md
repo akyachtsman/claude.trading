@@ -161,6 +161,7 @@ Every sandbox's facts, the browser ladder and the wrapper config: the shared `.m
 | S110 | Watchlists, the Ask conversation, its model and an open symbol window follow another device by themselves |
 | S111 | The scheduled questions and the assistant's instructions refuse a save from an older window, and know their own lost one |
 | S112 | An update waits for the hands on the screen, gives way to the person's own request, survives failures, and locks when access ends |
+| S113 | A lost act is still known after another one, and a late answer never undoes or repeats anything |
 
 ## AI answer check
 `tools/ai-answers/` asks the app's own committed AI code (desk-ask, desk-news) a fixed set of questions with the real models,

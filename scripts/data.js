@@ -533,16 +533,17 @@ const DESK_WAIT = { usual: 30_000, 'desk-ask': 400_000 };
    filled by shell/poller.js. An act that must do more than read its panel again does it itself (deskLate, core/busy.js). */
 const DESK_LATE = {};
 const deskLateRan = {};
-/* A feed's late answer, kept a moment for the panel that reads again (DESK_LATE): it gets this one instead of asking a slow server
-   once more. Never one asked for before the last change to the roster (`deskWrote`). Key: the call and its body, less `force`. */
-const deskKept = new Map();
+/* A late answer to a read, kept a moment for the panel that reads again (DESK_LATE): it gets this one instead of asking a slow server
+   once more. Never one asked for before the last thing that changes what the desk holds (`deskWrote`). Key: the call and its body, less `force`. */
+const deskKept = new Map(), deskNewest = new Map();   /* deskNewest: when the newest answer drawn to each read was asked for; an older one that comes late is left alone */
 let deskWrote = 0;
-const deskKeptKey = (key, body) => key + ' ' + JSON.stringify({ ...body, force: undefined });
+const DESK_READS = /^rpc:desk_(get_|sim_list|chat_history|login)|^(?!rpc:|desk-ask)/;
+const deskKeptKey = (key, body) => key + ' ' + JSON.stringify({ ...body, force: undefined, pin: body.pin ? 1 : undefined });
 const deskOwed = new Set();   /* { key, at } for each call past its limit whose answer has still not come */
 /* `work` within its limit. Past it this rejects with `noAnswer: true` and `late`, the promise of the answer. The request
    itself is NOT aborted: the server may be doing what it was asked, and the answer is still wanted. */
 function deskWithin(key, work, body) {
-  const name = key.split(':')[0], asked = Date.now();
+  const name = key.split(':')[0], asked = Date.now(), read = body && DESK_READS.test(key) ? deskKeptKey(key, body) : '';
   return new Promise((resolve, reject) => {
     let over = null;
     const settled = () => { deskOwed.delete(over); if (DESK_LATE['*']) DESK_LATE['*'](); };
@@ -553,16 +554,20 @@ function deskWithin(key, work, body) {
     }, DESK_WAIT[key] || DESK_WAIT[name] || DESK_WAIT.usual);
     work.then(out => {
       clearTimeout(timer);
+      if (over) settled();
+      const good = !!out && out.ok !== false, old = asked < (deskNewest.get(read) || 0);
+      if (read && good && !old) deskNewest.set(read, asked);
       if (!over) { resolve(out); return; }
-      settled();
-      if (!out || out.ok === false) return;
+      if (!good || old) return;
       const land = DESK_LATE[key] || DESK_LATE[name];
       if (!land) return;
-      /* reading again can be late again: once in two minutes a read, so a slow server is not asked without end */
-      const read = key + ' ' + ((body && body.symbol) || '');
-      if (!key.startsWith('rpc:desk_set_') && Date.now() - (deskLateRan[read] || 0) < 120_000) return;
-      deskLateRan[read] = Date.now();
-      if (body && !key.startsWith('rpc:') && asked > deskWrote) deskKept.set(deskKeptKey(key, body), { out, read, at: Date.now() });
+      if (read && asked > deskWrote) {
+        /* drawn from `deskKept`. Only the charts' bars can go round: a symbol's window reads two kinds at once, each late one asking for both */
+        if (name === 'quote-proxy' && Date.now() - (deskLateRan[read] || 0) < 120_000) return;
+        deskLateRan[read] = Date.now();
+        deskKept.set(read, out);
+        setTimeout(() => { if (deskKept.get(read) === out) deskKept.delete(read); }, 10_000);
+      }
       Promise.resolve().then(() => land(out, body || {})).catch(e => console.warn('Late answer: ' + key, e && e.message));
     }, e => { clearTimeout(timer); if (over) settled(); else reject(e); });
   });
@@ -571,11 +576,10 @@ function deskWithin(key, work, body) {
 function deskCall(path, body, read, extra) {
   const name = path.split('/').pop(), sub = body.action || body.universe;
   const key = path.includes('/rpc/') ? 'rpc:' + name : name + (sub ? ':' + sub : '');
-  const kept = deskKept.get(deskKeptKey(key, body));
-  deskKept.delete(deskKeptKey(key, body));
-  if (kept && !body.force && Date.now() - kept.at < 10_000) { deskLateRan[kept.read] = 0; return Promise.resolve(kept.out); }
-  const work = deskPost(path, body, extra).then(read), wrote = () => { deskWrote = Date.now(); deskKept.clear(); };
-  if (key.startsWith('rpc:desk_set_')) { wrote(); work.then(wrote, wrote); }
+  const kept = body.force ? null : deskKept.get(deskKeptKey(key, body));
+  if (kept) return Promise.resolve(kept);
+  const work = deskPost(path, body, extra).then(read), wrote = () => { deskWrote = Date.now(); deskKept.clear(); };   /* a read still out may have been answered before it */
+  if (!DESK_READS.test(key)) { wrote(); work.then(wrote, wrote); }
   return deskWithin(key, work, body);
 }
 /* The one request every desk backend call shares (RPC and edge function alike):

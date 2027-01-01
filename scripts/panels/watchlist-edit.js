@@ -69,15 +69,18 @@ let wlInFlight = 0;
 const wlWriting = () => wlBusy || wlInFlight > 0;
 const WL_UNSURE = 'No answer came. It may have been saved all the same: press again and the page checks first.';
 const WL_DONE = 'Done: it had gone through the first time.';
-/* The last roster write whose answer was lost: `key` names the act, `done(lists)` tells from the desk's own lists whether it went through. Pressed
+/* The roster writes whose answer was lost: `key` names the act, `done(lists)` tells from the desk's own lists whether it went through. Pressed
    again, the same act looks there first, so it is never done twice, nor refused as a list that exists or a change made elsewhere. `once` (a move, a
    split): pressed again after the panel has SHOWN it, it is a new act, so loadWatchlist forgets it then. `from` (Delete, Remove): the window it was
    pressed in; once shown, another window means another list of the same name. */
-let wlUnsure = null;
+const wlUnsure = new Map();   /* by `key` */
 const wlSame = lists => JSON.stringify(lists.map(l => [String(l.title || '').trim().slice(0, 60), [...new Set((l.symbols || []).map(s => String(s).trim().toUpperCase()))]]).filter(l => l[0]));
 function wlSeen(lists) {
-  if (!wlUnsure || !wlUnsure.done(lists)) return;
-  if (wlUnsure.once) wlUnsure = null; else wlUnsure.seen = true;
+  for (const [key, u] of wlUnsure) {
+    if (!u.went && !u.done(lists)) continue;
+    u.seen = true;
+    if (u.once) wlUnsure.delete(key);
+  }
 }
 const WL_LATE = 'The answer came late: it was saved, and the panel shows it.';
 const WL_SAVING = 'Another roster change is being saved — try again in a moment';
@@ -142,9 +145,10 @@ async function wlMutateRun(mutate, key, done, from) {
   } catch (e) {
     return { ok: false, err: deskWhy(e, 'Could not reach the desk.', 'No answer came, so nothing was changed. Try again.') };
   }
-  const again = wlUnsure && wlUnsure.key === key && !(wlUnsure.seen && wlUnsure.from !== from) ? wlUnsure : null;
-  const wasDone = async () => { if (again.once) wlUnsure = null; await loadWatchlist(true); return { ok: true, done: true, err: null }; };
-  if (again && again.done(lists)) return wasDone();
+  for (const u of wlUnsure.values()) if (u.once && u.done(lists)) u.went = true;   /* seen done here, before anything else changes the lists */
+  const last = wlUnsure.get(key), again = last && !(last.seen && last.from !== from) ? last : null;
+  const wasDone = async () => { if (again.once) wlUnsure.delete(key); await loadWatchlist(true); return { ok: true, done: true, err: null }; };
+  if (again && (again.went || again.done(lists))) return wasDone();
   if (!mutate(lists)) return { ok: false, err: null };   /* no-op, not a failure */
   const want = wlSame(lists);
   try {
@@ -168,11 +172,12 @@ async function wlMutateRun(mutate, key, done, from) {
     }
   } catch (e) {
     /* it may have been saved: the panel is read again meanwhile, so that it shows the desk's own list (`again`: true when it shows this done) */
-    const mine = wlUnsure = { key, done: done || (l => wlSame(l) === want), once: !done, from };
+    const mine = { done: done || (l => wlSame(l) === want), once: !done, from };
+    wlUnsure.set(key, mine);
     return { ok: false, err: deskWhy(e, 'Could not reach the desk to save. Press again: the page checks first whether it was saved.', WL_UNSURE), late: e && e.late,
-      again: loadWatchlist(true).then(() => mine.once && wlUnsure !== mine) };
+      again: loadWatchlist(true).then(() => mine.once && mine.seen) };
   }
-  wlUnsure = null;
+  wlUnsure.delete(key);
   /* force: past the feed cache AND every timeframe's slot, since the roster
      just changed for all of them */
   await loadWatchlist(true);
@@ -647,19 +652,20 @@ function closeWlEditor() {
   wlEditVersion = null;
 }
 
-/* The lists of every save of this opening (`gen`) of the editor whose answer was lost, in wlSame's words: any of them can be what the desk holds. */
-let wlEditSent = null;
+/* Every save of the editor whose answer was lost: its lists (wlSame's words) and the opening it was made in (`gen`). Any of them can be what the desk holds. */
+let wlEditSent = [];
 /* Send the draft. A conflict with the very lists he sent himself is that save having gone through: the same draft is done, and one edited since
    is sent again on top of it. */
 async function wlEditSend(lists, gen) {
   const out = await deskSetWatchlists(null, lists, wlEditVersion);
-  if (!out || out.error !== 'conflict' || !wlEditSent || wlEditSent.gen !== gen) return out;
-  const now = await deskGetWatchlists(null);   /* unreadable: it throws, and the draft stays as it is */
+  if (!out || out.error !== 'conflict' || !wlEditSent.length) return out;
+  const now = await deskGetWatchlists(null).catch(() => null);
+  if (!now) throw new Error('the lists could not be read');   /* the draft stays as it is. Not the read's own error: its late answer is not a save's */
   if (!now || !now.ok) return { ok: false };
-  const has = wlSame(now.lists || []);
-  if (!wlEditSent.wants.includes(has)) return out;
+  const has = wlSame(now.lists || []), his = wlEditSent.filter(s => s.want === has), same = wlSame(lists) === has;
+  if (!his.length || !(same || his.some(s => s.gen === gen))) return out;   /* a draft begun from older lists is not put over them */
   if (gen === wlEditGen) wlEditVersion = now.version ?? null;
-  return wlSame(lists) === has ? { ok: true, done: true } : deskSetWatchlists(null, lists, now.version ?? null);
+  return same ? { ok: true, done: true } : deskSetWatchlists(null, lists, now.version ?? null);
 }
 async function saveWlEditor() {
   /* wlEditLoaded still gates this: a replace-all built from a draft that never
@@ -703,13 +709,13 @@ async function saveWlEditor() {
       return;
     }
     if (!out || !out.ok) { fail('The desk rejected the save — try again.'); return; }
-    wlEditSent = null;
+    wlEditSent = [];
     if (gen === wlEditGen) closeWlEditor();
     /* force past the feed's cache so the panel shows the roster just saved */
     await loadWatchlist(true);
     if (out.done) wlSaid('', out);
   } catch (e) {
-    wlEditSent = { gen, wants: [...(wlEditSent && wlEditSent.gen === gen ? wlEditSent.wants : []), wlSame(lists)] };
+    wlEditSent.push({ gen, want: wlSame(lists) });
     fail(deskWhy(e, 'Could not reach the desk to save. Press Save again: the page checks first whether it went through.', 'No answer came. Your lists may have been saved all the same: press Save again and the page checks first.'));
     loadWatchlist(true);
     deskLate(e, gen === wlEditGen ? document.getElementById('wlEditErr') : null, 'The answer came late: your lists were saved.',

@@ -798,14 +798,19 @@ test('S106: with no answer until the time limit every button comes back and says
   const letGo = (which) => page.evaluate((k) => window.__net[k].forEach((r) => r()), which);
   const keep = (as) => page.evaluate((k) => { window.__net[k] = window.__net.waiting.splice(0); }, as);
   await stall('desk-ask');
+  const verify = page.locator('#askBody button[aria-pressed]', { hasText: 'Verify' });
+  await verify.click();
   await input.fill('Third?'); await page.locator(ask).click();
   await expect(page.locator(askErr)).toContainText('No answer came');
   await keep('third');
   await input.fill('Fourth?'); await page.locator(ask).click();
   await expect(page.locator(askErr)).toBeHidden();
   await expect(page.locator(askErr)).toContainText('No answer came');
+  await expect(page.locator(ask), 'the fourth has run out too').toBeEnabled();
+  await expect(verify).toHaveAttribute('aria-pressed', 'true');
   await letGo('third');
   await expect(page.locator('#askBody .ask-a')).toHaveCount(3);
+  await expect(verify, 'armed for one answer, and it came late').toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator(askErr), 'the fourth is still owed, and the line still says so').toContainText('No answer came');
   await release(page);
   await expect(page.locator('#askBody .ask-a')).toHaveCount(4);
@@ -919,7 +924,7 @@ test('S106: with no answer until the time limit every button comes back and says
   await expect(page.locator('#accountGrid button', { hasText: 'Retry' })).toBeEnabled();
   await page.locator('#askBody form input[type="text"]').fill('Half a question');
   await page.evaluate(() => { window.__net.answers.desk_get_dashboard = { ok: true, equity: [], accounts: [{ account_key: 'zz', label: 'Invented account', nav: 1000, day_pnl: 0, total_unrl: 0, cash: 1000, positions: [], as_of: '2026-12-30' }] }; });
-  await release(page);
+  await page.evaluate(() => window.__net.waiting.splice(0).forEach((r) => r()));   // still held: it is this answer that is drawn, not a second one
   await expect(page.locator('#accountGrid'), 'the late accounts are drawn').toContainText('Invented account');
   await expect(page.locator('#askBody form input[type="text"]'), 'and what was being typed in Ask stays').toHaveValue('Half a question');
   await page.evaluate(() => { DESK.authed = false; deskShowLockScreen(); wireDeskLock(); addEventListener('pagehide', () => sessionStorage.setItem('bye', '1')); });
@@ -1101,7 +1106,7 @@ test('S107: an act that went through with its answer lost is said to be done whe
   await row('ZZQB').click();
   await page.locator('#simRemoveBtn').click();
   await expect(page.locator('#simRemoveBtn')).toHaveText('Remove for good?');
-  await page.evaluate(() => { simUnsure = 'remove 8'; });   // lost before: the list cannot be read, so nothing is sent
+  await page.evaluate(() => { simUnsure.add('remove 8'); });   // lost before: the list cannot be read, so nothing is sent
   await hold(page, 'desk_sim_list', true);
   const sent0 = await sent();
   await page.locator('#simRemoveBtn').click();
@@ -1110,7 +1115,7 @@ test('S107: an act that went through with its answer lost is said to be done whe
   await expect(page.locator('#simDetailErr')).toContainText('Could not check whether it went through the first time');
   expect(await sent()).toBe(sent0);
   await hold(page, '');
-  await page.evaluate(() => { simUnsure = ''; });
+  await page.evaluate(() => { simUnsure.clear(); });
   await again({ what: 'Remove for good?', sel: '#simRemoveBtn', name: 'desk_sim_remove', err: '#simDetailErr', state: sent });
   await page.keyboard.press('Escape');
   await expect(row('ZZQB')).toHaveCount(0);
@@ -1135,8 +1140,9 @@ test('S107: an act that went through with its answer lost is said to be done whe
   await hold(page, 'desk_chat_history', true);
   await askBtn.click();
   await page.locator('#askBody button', { hasText: 'Stop' }).click();
+  await expect(page.locator(askErr), 'stopped at once, while it only looked').toHaveText('Stopped before it was asked again.');
+  await expect(askBtn).toBeEnabled();
   await release(page);
-  await expect(page.locator(askErr), 'stopped while it only looked').toHaveText('Stopped before it was asked again.');
   await hold(page, 'desk_chat_history', true);
   await askBtn.click();
   await release(page);
@@ -1159,7 +1165,10 @@ test('S107: an act that went through with its answer lost is said to be done whe
   // the lost answer has the very words of one already drawn: still found, and not asked again
   await page.evaluate(() => { window.__net.acts['desk-ask'] = (b) => { window.__sent.push('ask'); window.__net.answers.desk_chat_history.push({ question: b.question, answer: 'The first answer.', created_at: new Date().toISOString() }); }; });
   await input.fill('How is it going?');
+  const verify = page.locator('#askBody button[aria-pressed]', { hasText: 'Verify' });
+  await verify.click();
   await again({ what: 'Ask, the same answer twice', sel: '#askBody form button[type="submit"]', name: 'desk-ask', err: askErr, state: sent, mute: false });
+  await expect(verify, 'armed for one answer, and that one is here').toHaveAttribute('aria-pressed', 'false');
 
   // the Ask model: read back after the lost answer, it is said to be saved
   await page.evaluate(() => { window.__net.answers.desk_get_ask_model = { ok: true, model: ASK_MODELS[0].id }; });
@@ -1180,5 +1189,157 @@ test('S107: an act that went through with its answer lost is said to be done whe
   await page.locator('#pinChangeSaveBtn').click();
   await expect(page.locator('#pinChangeOk')).toContainText('Passphrase changed');
   expect(await page.evaluate(() => sessionStorage.getItem('desk_pin'))).toBe(next);
+  expect(errs, 'no page errors').toEqual([]);
+});
+
+// S113 — Answers that cross: a second act between a lost one and its repeat, a late answer that is older than what is shown,
+// or one that lands while the page is looking. The server here refuses an old version of the lists, as the real one does.
+test('S113: a lost act is still known after another act, and an answer that comes late never undoes or repeats anything', async ({ page, renderWitness }) => {
+  renderWitness();
+  test.setTimeout(120_000);
+  const errs = [];
+  page.on('pageerror', (e) => errs.push(e.message));
+  page.on('dialog', (d) => d.accept());
+  await page.addInitScript(() => { try { localStorage.setItem('sim_kind_v1', 'sim'); } catch {} });
+  await gotoDemo(page, '#simList .sim-row', 20000);
+  await installFakeRoster(page);
+  const ROW = { id: 7, opened_at: new Date().toISOString(), sym: 'ZZQA', side: 'buy', qty: 10, mult: 1, entry: 50, note: '', snap: null, closed_at: null, exit: null, exit_snap: null };
+  await holdable(page, { desk_sim_list: { ok: true, trades: [ROW] }, desk_chat_history: [], 'desk-ask': { ok: true, answer: 'Fine.', sources: [] }, desk_login: { ok: false }, desk_change_pin: { ok: false } });
+  await live(page);
+  const SET = 'desk_set_watchlists_pin', GET = 'desk_get_watchlists_pin';
+  const lists = (n) => page.evaluate(async (l) => { window.__roster = l; await loadWatchlist(true); }, n);
+  await page.evaluate(async () => {
+    window.__net.guard = true; window.__asks = 0; wlSort = { key: 'manual', dir: 1 }; simSplitsKnown = () => true;
+    window.__net.acts = { 'desk-ask': (b) => { window.__asks++; window.__net.answers.desk_chat_history.push({ question: b.question, answer: 'Saved: ' + b.question, created_at: new Date().toISOString() }); } };
+    renderMasthead(); renderAsk(); await simRepaint(); await simLoad(); renderSim();
+  });
+  const roster = () => page.evaluate(() => window.__roster.map((l) => l.title + ':' + l.symbols.join()).join(' '));
+  const limit = (names, ms) => page.evaluate(([l, m]) => { for (const n of l.split(' ')) DESK_WAIT[/^desk_/.test(n) ? 'rpc:' + n : n] = m; }, [names, ms]);
+  const lose = (name) => page.evaluate((n) => { Object.assign(window.__net, { lose: n, mute: false, hold: '' }); }, name);
+  const letGo = () => page.evaluate(() => { for (const r of window.__late.splice(0)) r(); });
+  const keep = () => page.evaluate(() => { window.__late = window.__net.waiting.splice(0); window.__net.hold = ''; });
+
+  // Ask: another question answered between
+  const input = page.locator('#askBody form input[type="text"]'), ask = page.locator('#askBody form button[type="submit"]'), askErr = page.locator('#askBody .lock-error');
+  const say = async (q) => { await input.fill(q); await ask.click(); };
+  const drawn = () => page.locator('#askBody .ask-q, #askBody .ask-a').allTextContents();
+  await lose('desk-ask');
+  await say('First?');
+  await expect(askErr).toContainText('Could not reach');
+  await say('Second?');
+  await expect.poll(drawn).toEqual(['First?', 'Second?', 'Fine.']);
+  await say('First?');
+  await expect(askErr).toHaveText('Done: the desk had answered this the first time.');
+  expect(await drawn()).toEqual(['Second?', 'Fine.', 'First?', 'Saved: First?']);
+  // the late answer lands while the page is looking for it
+  await limit('desk-ask', 600);
+  await hold(page, 'desk-ask');
+  await say('Third?');
+  await expect(askErr).toBeVisible();
+  await expect(askErr).toContainText('No answer came');
+  await expect(ask).toBeEnabled();
+  await keep();
+  await hold(page, 'desk_chat_history');
+  await say('Third?');
+  await expect.poll(() => page.evaluate(() => window.__net.waiting.length)).toBe(1);
+  await letGo();
+  await expect(page.locator('#askBody .ask-a')).toHaveCount(3);
+  await release(page);
+  await expect(askErr).toHaveText('Done: the answer has just come. It is under its question.');
+  expect((await drawn()).filter((t) => t === 'Third?')).toHaveLength(1);
+  expect(await asked(page), 'and it was not asked again').toBe(1);   // the history
+  await limit('desk-ask', 30_000);
+
+  // a feed: the answer to an older request, later than a newer one's, is left alone
+  const stamp = (iso) => page.evaluate((g) => { window.__net.answers['desk-market'] = { ok: true, tiles: [], generatedAt: g, asOf: g.slice(0, 10) }; }, iso);
+  const market = () => page.evaluate(() => DESK.liveStamp && DESK.liveStamp.generatedAt);
+  await limit('desk-market', 400);
+  await hold(page, 'desk-market');
+  await page.evaluate(() => refreshMarket());
+  await keep();
+  await stamp('2026-12-31T20:00:00Z');
+  await page.evaluate(() => refreshMarket());
+  expect(await market()).toBe('2026-12-31T20:00:00Z');
+  await stamp('2026-12-31T10:00:00Z');
+  await letGo();
+  await page.waitForTimeout(200);
+  expect(await market(), 'the newer one stands').toBe('2026-12-31T20:00:00Z');
+
+  // the roster, whose panel cannot be read back: a move lost but done, then another act, then the move again
+  await lists([{ title: 'Radar', symbols: ['NVDA', 'AMD'] }, { title: 'Macro', symbols: ['TLT'] }, { title: 'Spare', symbols: ['XLE'] }]);
+  await page.evaluate(() => { window.__net.answers['desk-watchlist'] = { ok: false }; });
+  const down = page.locator('#wlStrip .mkt-group[aria-label="Radar"] .wl-move:not([disabled])').first(), band = page.locator('#wlStrip .mkt-group[aria-label="Radar"] .wl-band-err');
+  await lose(SET);
+  await down.click();
+  await expect(band).toContainText('Could not reach');
+  await page.evaluate(() => wlMutate((ls) => { ls.find((l) => l.title === 'Spare').symbols.push('XLF'); return true; }, 'another act'));
+  await down.click();
+  await expect(band).toContainText('Done:');
+  expect(await roster(), 'moved once').toBe('Macro:TLT Radar:NVDA,AMD Spare:XLE,XLF');
+  await page.evaluate(() => { window.__net.answers['desk-watchlist'] = undefined; });
+
+  // the editor: the page's own check is the one that gets no answer; its late answer is not taken for a save
+  const title = page.locator('#wlEditLists .wl-edit-title').last(), save = page.locator('#wlSaveBtn'), edErr = page.locator('#wlEditErr');
+  await lists([{ title: 'Radar', symbols: ['NVDA'] }, { title: 'Spare', symbols: ['XLE'] }]);
+  await page.locator('#wlEditBtn').click();
+  await title.fill('Oil');
+  await lose(SET);
+  await save.click();
+  await expect(edErr).toContainText('Could not reach the desk to save');
+  await expect(save).toBeEnabled();
+  await limit(GET, 400);
+  await hold(page, GET);
+  const version = await page.evaluate(() => wlEditVersion);
+  await save.click();
+  await expect.poll(() => page.evaluate(() => window.__net.waiting.length)).toBe(1);
+  await expect(save).toBeEnabled();
+  await release(page);
+  await page.waitForTimeout(200);
+  await expect(edErr).toContainText('Could not reach the desk to save');
+  expect(await page.evaluate(() => wlEditVersion), 'and the draft keeps its own version').toBe(version);
+  await limit(GET, 30_000);
+  await page.locator('#wlEditCloseBtn').click();
+  // closed and opened again before the first save lands: the same edit is done, not "changed elsewhere"
+  await lists([{ title: 'Radar', symbols: ['NVDA'] }, { title: 'Spare', symbols: ['XLE'] }]);
+  await limit(SET, 400);
+  await hold(page, SET);
+  await page.locator('#wlEditBtn').click();
+  await title.fill('Gas');
+  await save.click();
+  await expect(edErr).toContainText('No answer came');
+  await keep();
+  await page.locator('#wlEditCloseBtn').click();
+  await page.locator('#wlEditBtn').click();
+  await expect(title).toHaveValue('Spare');
+  await letGo();
+  await expect.poll(roster).toBe('Radar:NVDA Gas:XLE');
+  await title.fill('Gas');
+  await save.click();
+  await expect(page.locator('#wlEditBackdrop')).toBeHidden();
+  await expect(page.locator('.wl-note')).toContainText('Done:');
+
+  // a trade: the first Close lands after the page has looked, and the second is refused
+  await page.evaluate(() => { simUnsure.add('close 7'); window.__net.answers.desk_sim_close = { ok: false, error: 'No such open trade.' }; });
+  await page.locator('#simList .sim-row', { hasText: 'ZZQA' }).first().click();
+  await page.locator('#simExitPx').fill('55');
+  await hold(page, 'desk_sim_close');
+  await page.locator('#simCloseBtn').click();
+  await expect.poll(() => page.evaluate(() => window.__net.waiting.length)).toBe(1);
+  await page.evaluate(() => { Object.assign(window.__net.answers.desk_sim_list.trades[0], { closed_at: new Date().toISOString(), exit: 55 }); });
+  await release(page);
+  await expect(page.locator('#simDetailBackdrop'), 'closed, and no refusal is shown').toBeHidden();
+
+  // the passphrase: the first one is in force after all, and he tries another
+  const first = 'an invented passphrase', fill = async (v) => { for (const [f, w] of [['Old', 'stub-pin'], ['New', v], ['New2', v]]) await page.locator('#pinChange' + f).fill(w); };
+  await page.locator('#pinChangeBtn').click();
+  await fill(first);
+  await lose('desk_change_pin');
+  await page.locator('#pinChangeSaveBtn').click();
+  await expect(page.locator('#pinChangeErr')).toContainText('not in force');
+  await page.evaluate((p) => { window.__net.answers.desk_login = { forBody: p, ok: true }; }, first);
+  await fill('another invented one');
+  await page.locator('#pinChangeSaveBtn').click();
+  await expect(page.locator('#pinChangeErr')).toContainText('Your first change went through after all');
+  expect(await page.evaluate(() => sessionStorage.getItem('desk_pin')), 'this tab holds the one in force').toBe(first);
   expect(errs, 'no page errors').toEqual([]);
 });
