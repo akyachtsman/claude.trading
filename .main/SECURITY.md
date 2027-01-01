@@ -79,8 +79,8 @@ The dedicated-project and approval rulings are in [RULINGS.md](RULINGS.md).
 - The CI test PIN (`is_test`) is shut out of the user-only doors (`desk_024`: prompt, schedule, legacy
   roster; `desk_login` is unchanged so CI still unlocks); `blockRosterWrites` refuses the prompt's and the schedule's save doors, `desk_save_*` and the older `desk_set_*`, in every sweep.
 - `desk_031`'s four doors (`desk_save_ask_schedule`, `desk_save_system_prompt`, `desk_sim_part_once`, `desk_sim_open_once`) ask
-  `desk_pin_who` BEFORE they compare anything, so a refusal shows what is stored only to the owner's PIN. `desk_032` shuts
-  the four older doors to every API role once the page that calls the new ones is live.
+  `desk_pin_who` BEFORE they compare anything, so a refusal shows what is stored only to the owner's PIN. `desk_032` shut
+  the four older doors to every API role (applied 2027-01-01).
 
 ## Applying a migration
 - The steps, a live run of a `tools/*-verify.sql` probe included: `data.md` → *MCP Configuration* and
