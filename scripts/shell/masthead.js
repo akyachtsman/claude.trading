@@ -32,8 +32,8 @@ function renderMasthead() {
       /* a rebuild while a forced refresh is still in flight (feedPollTick lands before the
          slower Economy request) must keep the pending state, not re-enable a button whose
          clicks would be ignored until the whole refresh finishes (Codex review, PR #294) */
-      const refreshBtn = el('button', 'legacy-btn legacy-btn-secondary', refreshNowPending ? 'Refreshing…' : 'Refresh now');
-      refreshBtn.disabled = refreshNowPending;
+      const refreshBtn = el('button', 'legacy-btn legacy-btn-secondary', 'Refresh now');
+      if (refreshNowPending) deskBusy(refreshBtn, 'Refreshing…');
       refreshBtn.type = 'button';
       refreshBtn.id = 'refreshNowBtn';
       refreshBtn.addEventListener('click', refreshNowClicked);
@@ -47,7 +47,7 @@ function renderMasthead() {
          then silently revert (Codex review, PR #190) */
       /* deskPinForget: the tab's copy (and any retired device copy) — otherwise Lock
          would lock until the next reload and then quietly unlock itself again */
-      lock.addEventListener('click', deskLockNow);   /* the whole desk (owner 2026-11-15) */
+      lock.addEventListener('click', () => deskLockNow('', lock));   /* the whole desk (owner 2026-11-15) */
       /* desk_027 (owner 2026-11-11, PIN hardening fix 2): change the PIN to a passphrase — only while unlocked */
       const pass = el('button', 'legacy-btn legacy-btn-secondary', 'Passphrase');
       pass.type = 'button';

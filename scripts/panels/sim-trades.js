@@ -659,6 +659,7 @@ function openSimDetail(id, opener) {
   body.appendChild(rw);
   /* close / remove */
   const act = el('div', 'sim-close');
+  const rm = el('button', 'legacy-btn legacy-btn-secondary', 'Remove');
   if (!t.closedAt) {
     const lab = el('label', 'sim-field'), inp = el('input');
     inp.type = 'number'; inp.step = '0.01'; inp.min = '0'; inp.id = 'simExitPx';
@@ -682,7 +683,8 @@ function openSimDetail(id, opener) {
       const v = Number(inp.value), k = qin ? Number(qin.value) : t.qty;
       if (!(v > 0)) { simDetailErr('Enter the exit price.'); inp.focus(); return; }
       if (qin && !(Number.isInteger(k) && k >= 1 && k <= t.qty)) { simDetailErr('Sell a whole number from 1 to ' + t.qty + '.'); qin.focus(); return; }
-      cb.disabled = true;
+      const free = deskBusy(cb, k < t.qty ? 'Selling…' : 'Closing…', [inp, qin, rm]);
+      simDetailErr('');
       /* the sale is stored in the units the trade was opened in, so its splits must be known first */
       const asked = cb.dataset.unsplit === '1';
       if (!simSplitsKnown(t) && !asked) {
@@ -698,12 +700,12 @@ function openSimDetail(id, opener) {
         return;
       }
       if (!simSplitsKnown(t) && !asked) {
-        cb.disabled = false; cb.dataset.unsplit = '1';
+        free(); cb.dataset.unsplit = '1';
         simDetailErr('Could not check whether ' + p.under + ' has split since this trade was opened. If it has not, press again to sell.');
         return;
       }
       const part = k < t.qty, out = part ? await simClosePart(t.id, k, v, simExitSnap(t)) : await simCloseTrade(t.id, v, simExitSnap(t));
-      cb.disabled = false;
+      free();
       if (!out.ok) { simDetailErr(out.error || (part ? 'The part was not sold.' : 'The trade was not closed.')); return; }
       closeModal(back); renderSim();
     });
@@ -715,13 +717,14 @@ function openSimDetail(id, opener) {
       act.appendChild(hint);
     }
   }
-  const rm = el('button', 'legacy-btn legacy-btn-secondary', 'Remove'); rm.type = 'button'; rm.id = 'simRemoveBtn';
+  rm.type = 'button'; rm.id = 'simRemoveBtn';
   rm.title = 'Delete this trade from the record (for a mistake — closing keeps it)';
   rm.addEventListener('click', async () => {
     if (rm.dataset.armed !== '1') { rm.dataset.armed = '1'; rm.textContent = 'Remove for good?'; return; }
-    rm.disabled = true;
+    const free = deskBusy(rm, 'Removing…', [document.getElementById('simCloseBtn')]);
+    simDetailErr('');
     const out = await simRemoveTrade(t.id);
-    rm.disabled = false;
+    free();
     if (!out.ok) { simDetailErr(out.error || 'The trade was not removed.'); return; }
     closeModal(back); renderSim();
   });
@@ -731,7 +734,7 @@ function openSimDetail(id, opener) {
   body.appendChild(err);
   openModal(back, { restoreFocusTo: opener });
 }
-function simDetailErr(msg) { const e = document.getElementById('simDetailErr'); if (e) { e.textContent = msg; e.hidden = false; } }
+function simDetailErr(msg) { modalErr('simDetailErr', msg); }
 
 /* ── the open-a-trade dialog ── */
 const simForm = { kind: 'stock', side: 'buy', seq: 0, under: '', underPx: NaN };   /* under/underPx: the option's stock and its price, for the line */
@@ -831,7 +834,7 @@ function openSimTrade(sym, opener, note) {
 async function submitSimTrade(ev) {
   ev.preventDefault();
   const err = document.getElementById('simTradeErr'), btn = document.getElementById('simTradeSubmit');
-  const say = (m, f) => { err.textContent = m; err.hidden = false; if (f) document.getElementById(f).focus(); };
+  const say = (m, f) => { deskErr(err, m); if (f) document.getElementById(f).focus(); };
   const sym = simFormSym();
   if (!sym) return say(simForm.kind === 'stock' ? 'Type a ticker.' : 'Fill in the underlying, expiry, strike and call or put.', simForm.kind === 'stock' ? 'simSym' : 'simUnder');
   const p = simParseSym(sym);
@@ -842,16 +845,18 @@ async function submitSimTrade(ev) {
   const entry = Number(document.getElementById('simEntry').value);
   if (!(entry > 0)) return say('Enter the entry price.', 'simEntry');
   const note = document.getElementById('simNote').value.trim().slice(0, 200);
-  btn.disabled = true;
+  const free = deskBusy(btn, 'Opening…');
+  err.hidden = true;
   /* a bought call is opened with its line and its clock (owner ruling P), kept in the snapshot beside the readings; the
      stock's price is the one the form read with the contract (none read: the option's line and the clock alone) */
   const line = p.kind === 'option' && p.right === 'C' && simForm.side === 'buy' ? simLineFor(entry, simForm.under === p.under ? simForm.underPx : NaN, simNyDay(new Date())) : null;
   const readings = simSnapshot(sym), snap = line ? Object.assign({}, readings || {}, { line }) : readings;
   const out = await simSave({ sym, side: simForm.side, qty, mult: p.mult, entry, note, openedAt: new Date().toISOString(), snap, closedAt: null, exit: null, exitSnap: null });
-  btn.disabled = false;
+  free();
   if (!out.ok) return say(out.error || 'The trade was not saved.');
   closeModal(document.getElementById('simTradeBackdrop'));
   simTab = 'open';
+  renderSim();   /* the trade is on the list at once; its price now follows */
   await simRefreshQuotes(false);
   renderSim();
 }

@@ -63,7 +63,7 @@ M = [
  ('a held reading still makes the search wait a tick (a resolved promise instead of null)', 'app', [("  if (newsInterpFor(topic)) return null;\n  if (newsInterpFlight", "  if (newsInterpFor(topic)) return Promise.resolve(null);\n  if (newsInterpFlight")]),
  ('a retry during an outage asks the helper again', 'app', [("  if (newsInterpFor(topic)) return null;\n  if (newsInterpFlight", "  if (newsLive && newsInterpFor(topic)) return null;\n  if (newsInterpFlight")]),
  ('a corrupt storage value stops the news', 'app', [("  } catch { /* private mode, or a corrupt value */ }", "  } catch (e) { throw e; }")]),
- ('retyping leaves the old note up until the new rows land', 'app', [("    paint();\n    paintNewsNote();\n    /* force:true", "    paint();\n    /* force:true")]),
+ ('retyping leaves the old note up until the new rows land', 'app', [("    paint();\n    paintNewsNote();\n    searchNews();", "    paint();\n    searchNews();")]),
  ('an empty note keeps its margin', 'css', [(".news-topic-note:empty { margin: 0; }\n", "")]),
  ('no stopwatch: a slow helper still holds the search up', 'app', [("        const timer = setTimeout(() => resolve(NEWS_AI_SLOW), NEWS_AI_WAIT_MS);\n", "        const timer = 0;\n")]),
  ('the stopwatch is 10 s, not 3', 'app', [("const NEWS_AI_WAIT_MS = 3000;", "const NEWS_AI_WAIT_MS = 10000;")]),

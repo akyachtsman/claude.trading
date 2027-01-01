@@ -678,6 +678,7 @@ let heatExtraErr = false;
 async function refreshExtraMaps() {
   if (DESK.mode === 'demo' || !DESK_DB.url) return;
   if (heatExtra && Date.now() - heatExtraAt < 120000) return;
+  if (heatExtraErr) { heatExtraErr = false; applyMapView(); }   /* pressed again after a failure: it says it is loading, not that it failed */
   try {
     const out = await deskMaps();
     if (!out.ok || !out.cuts) throw new Error(out.error || 'no cuts');
@@ -694,6 +695,7 @@ async function refreshExtraMaps() {
 async function refreshR2kMap() {
   if (DESK.mode === 'demo' || !DESK_DB.url) return;
   if (heatR2k && Date.now() - heatR2kAt < 300000) return;
+  if (heatR2kErr) { heatR2kErr = false; applyMapView(); }
   try {
     const out = await deskFeed('desk-heatmap', { universe: 'r2k' });
     heatR2k = { hm: out, lamp: liveLampFor(out.generatedAt, out.asOf, true) };
@@ -710,6 +712,7 @@ async function refreshR2kMap() {
 async function refreshEtfMap() {
   if (DESK.mode === 'demo' || !DESK_DB.url) return;
   if (heatEtf && Date.now() - heatEtfAt < 300000) return;
+  if (heatEtfErr) { heatEtfErr = false; applyMapView(); }
   try {
     const out = await deskFeed('desk-heatmap', { universe: 'etf' });
     heatEtf = { hm: out, lamp: liveLampFor(out.generatedAt, out.asOf, true) };
@@ -761,6 +764,7 @@ function wireHeatToggle() {
 
 async function loadHeatmap(force) {
   if (!hmOpen) { if (force) hmForceOnOpen = true; return; }   /* collapsed → costs nothing, "Refresh now" included */
+  if (!heatBase) document.getElementById('heatSource').textContent = 'Loading the heatmap…';   /* the map below or the failure line replaces it */
   if (!mapView.filters) {
     try { mapView.filters = await fetchPublic('config/map-filters.json'); }
     catch { mapView.filters = {}; }

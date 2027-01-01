@@ -317,12 +317,16 @@ const wlDrag = { on: false, armed: 0, sym: null, from: null, ghost: null, tile: 
 /* Transient feedback for a drag that could not be committed. The staging row
    that used to carry this is gone (owner ruling 2026-07-31), so it borrows the
    panel's own sort note — the only always-present line in the header area. */
-function wlNote(msg) {
+/* `how`: 'error' draws it as one; 'hold' keeps it until the next note, for work that is still on the way. */
+function wlNote(msg, how) {
   const hint = document.getElementById('wlNote');
   if (!hint) return;
   hint.textContent = msg;
-  hint.hidden = false;
+  hint.hidden = !msg;
+  hint.classList.toggle('is-error', how === 'error');
+  hint.setAttribute('role', how === 'error' ? 'alert' : 'status');
   clearTimeout(wlNote.t);
+  if (how === 'hold') return;
   wlNote.t = setTimeout(() => { hint.textContent = ''; hint.hidden = true; }, 4000);
 }
 
@@ -517,12 +521,14 @@ function wlMoveRefused() {
    be an hour stale (the desk_009 / PR #188 hazard). Matched by TITLE as well as
    index so a roster that shifted under us aborts instead of moving the wrong
    row. */
-async function wlMoveBand(idx, delta) {
+async function wlMoveBand(idx, delta, btn) {
   if (wlLocked) { wlNote('Arrangement is locked'); return; }
   if (wlMoveRefused()) return;
   const cur = (wlState.payload && wlState.payload.lists) || [];
   const title = cur[idx] && cur[idx].title;
   if (title == null) return;
+  const free = deskBusy(btn, 'Moving ' + title + '…');
+  wlFail(null);
   const res = await wlMutate(lists => {
     const at = lists.findIndex(l => l.title === title);
     const to = at + delta;
@@ -531,7 +537,24 @@ async function wlMoveBand(idx, delta) {
     lists.splice(to, 0, moved);
     return true;
   });
-  if (!res.ok && res.err) wlNote(res.err);
+  free();
+  if (!res.ok) wlFail(title, res.err || WL_CHANGED);
+}
+
+/* A refused edit of a list says so IN that list's band, beside the control that was pressed: the panel is taller than the
+   screen and its header can be far above. It is drawn into the band rather than kept, so the next repaint of the panel
+   takes it away, and so does the next edit (`wlFail(null)`). */
+const WL_CHANGED = 'That list changed — try again';
+function wlFail(title, msg) {
+  for (const n of document.querySelectorAll('#wlStrip .wl-band-err')) n.remove();
+  if (title == null) return;
+  const group = [...document.querySelectorAll('#wlStrip .mkt-group')].find(g => g.getAttribute('aria-label') === title);
+  const box = group && group.querySelector('.mkt-group-tiles');
+  if (!box) { wlNote(msg, 'error'); return; }
+  const p = el('p', 'wl-band-err');
+  p.setAttribute('role', 'alert');
+  box.prepend(p);
+  deskErr(p, msg, group);   /* a long list: its top can be off the screen when a tile further down is moved */
 }
 
 async function wlCommitMove(from, to, sym) {
@@ -546,6 +569,12 @@ async function wlCommitMove(from, to, sym) {
   if (wlMoveRefused()) return;
   if (from.band === to.band && to.band !== 'trash' && from.idx === to.idx) return;   /* dropped where it started */
 
+  /* the tile itself says it is being saved, and so does the panel's note: a drop has no button to carry it */
+  const group = document.querySelectorAll('#wlStrip .mkt-group')[from.band];
+  const tile = group && [...group.querySelectorAll('.wl-tile')].find(t => t.dataset.sym === sym);
+  if (tile) tile.setAttribute('aria-busy', 'true');
+  wlFail(null);
+  wlNote('Saving…', 'hold');
   const res = await wlMutate(lists => {
     const src = wlPick(lists, from.band, from.title);
     if (!src) return false;
@@ -576,7 +605,9 @@ async function wlCommitMove(from, to, sym) {
     }
     return true;
   });
-  if (!res.ok && res.err) wlNote(res.err);
+  if (tile) tile.removeAttribute('aria-busy');
+  wlNote('');
+  if (!res.ok) wlFail(from.title, res.err || WL_CHANGED);
 }
 
 /* ── split the excess into a real list (owner request 2026-10-05) ──────────────
@@ -648,6 +679,7 @@ function wlSyncSplit() {
     const title = group.getAttribute('aria-label') || '';
     const next = wlSplitTitle(titles, title);
     btn.dataset.excess = String(excess);
+    if (btn.getAttribute('aria-busy') === 'true') return;   /* its own split is being saved: it keeps saying so */
     btn.textContent = 'Split off ' + excess;
     btn.disabled = wlLocked || wlSplitting;
     btn.setAttribute('aria-label', 'Move the ' + excess + ' stocks that do not fit on the first row of ' + title + ' into a new list, ' + next);
@@ -677,12 +709,13 @@ async function wlSplitBand(idx, title, btn) {
      version — the guard (desk_014) would then refuse whichever write finished second and a valid action would fail (Codex, PR #307).
      A drag-drop or a band move meanwhile is refused for the same reason (wlCommitMove, wlMoveBand). */
   wlSplitting = true; wlBusy = true;
-  if (btn) btn.disabled = true;
+  const free = deskBusy(btn, 'Splitting…');
+  wlFail(null);
   let made = '', moved = 0, why = '';
   try {
     const res = await wlMutate(lists => {
       const src = wlPick(lists, idx, title);
-      if (!src) { why = 'That list changed — try again'; return false; }
+      if (!src) { why = WL_CHANGED; return false; }
       if (lists.length >= WL_MAX_LISTS) { why = 'The desk keeps at most ' + WL_MAX_LISTS + ' lists — delete one first'; return false; }
       /* Counted on the AUTHORITATIVE roster this write is built from (never the rendered payload, which omits what drew nothing). */
       const saved = new Set(lists.flatMap(l => l.symbols)).size;
@@ -693,7 +726,7 @@ async function wlSplitBand(idx, title, btn) {
       }
       const held = new Set(src.symbols);
       const mv = syms.filter(sym => held.has(sym));
-      if (!mv.length) { why = 'That list changed — try again'; return false; }
+      if (!mv.length) { why = WL_CHANGED; return false; }
       const gone = new Set(mv);
       src.symbols = src.symbols.filter(sym => !gone.has(sym));
       made = wlSplitTitle(lists.map(l => l.title), src.title);
@@ -702,8 +735,9 @@ async function wlSplitBand(idx, title, btn) {
       return true;
     });
     if (res.ok) wlNote('Moved ' + moved + ' to “' + made + '”');
-    else if (res.err || why) wlNote(res.err || why);
+    else wlFail(title, res.err || why || WL_CHANGED);
   } finally {
+    free();
     /* The repaint inside wlMutate ran while this was still true, so every button
        it drew came up disabled; one more sync now that the write is over. */
     wlSplitting = false; wlBusy = false;
@@ -939,7 +973,7 @@ function wlBandHead(l, li, count) {
       b.type = 'button';
       b.setAttribute('aria-label', 'Move ' + l.title + (delta < 0 ? ' earlier' : ' later'));
       b.disabled = off || wlLocked;
-      b.addEventListener('click', () => wlMoveBand(li, delta));
+      b.addEventListener('click', () => wlMoveBand(li, delta, b));
       return b;
     };
     head.appendChild(mk('↑', -1, li === 0));

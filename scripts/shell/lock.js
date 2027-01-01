@@ -41,9 +41,7 @@ async function submitPinChange() {
   if (next.length < PIN_MIN) { pinChangeErr('The new passphrase must be at least ' + PIN_MIN + ' characters.'); newF.focus(); return; }
   if (next !== againF.value) { pinChangeErr('The two new passphrases do not match.'); againF.focus(); return; }
   pinChangeBusy = true;
-  for (const f of [oldF, newF, againF]) f.disabled = true;
-  if (save) { save.disabled = true; save.textContent = 'Changing…'; }
-  if (close) close.disabled = true;
+  const free = deskBusy(save, 'Changing…', [oldF, newF, againF, close]);
   let res = await deskChangePin(cur, next);
   if (res.unknown) {
     /* The answer was lost, not refused: the change may be in the database already. Ask the server ONCE with the new
@@ -55,17 +53,15 @@ async function submitPinChange() {
       : { ok: false, error: 'The connection dropped and the desk could not be asked whether the passphrase changed. This tab keeps the old one; if the desk later refuses it, unlock with the new passphrase.' };
   }
   pinChangeBusy = false;
-  if (close) close.disabled = false;
+  free();
   if (res.ok) {
     try { sessionStorage.setItem('desk_pin', next); } catch { /* storage blocked: this tab asks again on reload */ }
-    for (const f of [oldF, newF, againF]) f.value = '';
+    for (const f of [oldF, newF, againF]) { f.value = ''; f.disabled = true; }
     if (save) save.hidden = true;
     if (close) { close.textContent = 'Close'; close.focus(); }
     if (ok) ok.textContent = 'Passphrase changed. This tab stays unlocked with it; other tabs will ask for it.';
     return;
   }
-  for (const f of [oldF, newF, againF]) f.disabled = false;
-  if (save) { save.disabled = false; save.textContent = 'Change'; }
   pinChangeErr(res.error || 'The passphrase was not changed.');
   const next2 = res.locked ? close : oldF;   /* locked: nothing to retype for an hour */
   if (next2) next2.focus();
@@ -104,7 +100,7 @@ function renderLockedPanels(why) {
   input.placeholder = 'PIN or passphrase'; input.setAttribute('aria-label', 'Desk PIN or passphrase');
   const btn = el('button', 'legacy-btn', 'Unlock');
   btn.type = 'submit';
-  const err = el('p', 'lock-error', ''); err.hidden = true;
+  const err = el('p', 'lock-error', ''); err.setAttribute('role', 'alert'); err.hidden = true;
   form.appendChild(input); form.appendChild(btn);
   body.appendChild(form); body.appendChild(err);
   lockPanel.appendChild(body);
@@ -112,10 +108,9 @@ function renderLockedPanels(why) {
   form.addEventListener('submit', async e => {
     e.preventDefault();
     err.hidden = true;
-    btn.disabled = true; btn.textContent = 'Checking…';
+    const free = deskBusy(btn, 'Checking…');
     const res = await deskLogin(input.value).catch(() => ({ ok: false, error: 'Could not reach the data service — try again in a moment.' }));
-    btn.disabled = false; btn.textContent = 'Unlock';
-    if (res && res.ok) {
+    if (res && res.ok) {   /* the button stays busy: the accounts are still to be read, and loadPrivate replaces this form */
       deskPinKeep(input.value);   /* this tab only (owner 2026-11-11: never localStorage), with the unlock time (2026-11-15) */
       DESK.authed = true;
       await loadPrivate(input.value);
@@ -125,8 +120,8 @@ function renderLockedPanels(why) {
          reload (Codex review, PR #188) */
       renderWatchlist();
     } else {
-      err.textContent = (res && res.error) || 'PIN not recognized — try again.';
-      err.hidden = false;
+      free();
+      deskErr(err, (res && res.error) || 'PIN not recognized — try again.', btn);
     }
   });
 
@@ -153,12 +148,12 @@ const DESK_LOCK_WHY_KEY = 'desk_lock_why';
 function deskLockWhy() {
   try { const w = sessionStorage.getItem(DESK_LOCK_WHY_KEY) || ''; sessionStorage.removeItem(DESK_LOCK_WHY_KEY); return w; } catch { return ''; }
 }
-function deskLockNow(why) {
+function deskLockNow(why, btn) {
   clearTimeout(deskLockTimer);
   deskPinForget();
   DESK.authed = false;
   if (typeof why === 'string') { try { sessionStorage.setItem(DESK_LOCK_WHY_KEY, why); } catch { /* the lock screen then gives no reason */ } }
-  if (resolveMode() !== 'demo') { location.reload(); return; }
+  if (resolveMode() !== 'demo') { deskBusy(btn, 'Locking…'); location.reload(); return; }
   /* a ?demo=1 page a test forced live has no lock screen to reload into: it locks in place, as Lock did before */
   renderPrivate(); renderMasthead(); renderWatchlist();
 }
@@ -197,14 +192,15 @@ async function submitDeskUnlock() {
   const say = t => { if (note) note.textContent = t; };
   if (!pin) { say('Enter the desk PIN or passphrase.'); if (input) input.focus(); return; }
   deskUnlockBusy = true;
-  if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  const free = deskBusy(btn, 'Checking…');
   say('');
   const res = await deskLogin(pin).catch(() => null);
   deskUnlockBusy = false;
-  if (btn) { btn.disabled = false; btn.textContent = 'Unlock'; }
+  const kept = !!(res && res.ok) && deskPinKeep(pin);
+  if (!kept) free();   /* unlocked, it stays busy until the page has reloaded */
   if (!res) { say('Could not reach the data service — try again in a moment.'); return; }
   if (!res.ok) { say(res.error || 'PIN not recognized — try again.'); input.select(); return; }
-  if (!deskPinKeep(pin)) { say('This browser will not keep the PIN for the tab (storage is blocked), so the desk cannot stay unlocked.'); return; }
+  if (!kept) { say('This browser will not keep the PIN for the tab (storage is blocked), so the desk cannot stay unlocked.'); return; }
   input.value = '';
   location.reload();   /* boot checks it again and starts the whole desk, from a clean page */
 }
@@ -214,7 +210,7 @@ function wireDeskLock() {
   deskLockWired = true;
   const b = document.getElementById('deskLockBtn');
   /* locked, the button takes you to the PIN field on the lock screen; unlocked, it locks */
-  if (b) b.addEventListener('click', () => { if (DESK.authed) deskLockNow(); else { const f = document.getElementById('deskUnlockInput'); if (f) f.focus(); } });
+  if (b) b.addEventListener('click', () => { if (DESK.authed) deskLockNow('', b); else { const f = document.getElementById('deskUnlockInput'); if (f) f.focus(); } });
   const form = document.getElementById('deskUnlockForm');
   if (form) form.addEventListener('submit', ev => { ev.preventDefault(); submitDeskUnlock(); });
   /* a hidden tab's timers run late or not at all: coming back past the hour locks at once */

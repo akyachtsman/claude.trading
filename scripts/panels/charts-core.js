@@ -230,7 +230,22 @@ let wbLoadGen = 0;
 const WB_SUPERSEDED = 'superseded';
 /* The symbol whose quote lookup is IN FLIGHT right now ('' when none), so deleting that stock from the SYMBOL column can cancel exactly that lookup and no other
    (`wbCancelLoad`). Set when the request goes out; cleared when it lands unsuperseded and by `wbPick` (which invalidates every in-flight load anyway). */
-let wbLoadPending = '';
+let wbLoadPending = '', wbLoadPendingKeep = false;   /* …and whether it is one to remember (see `noStore`) */
+/* The controls that asked for it say so while it is out (the busy look, design.md → "Every press answers at once"): the
+   Load button while the box still names that symbol, and every name in the rail that charts it. A rail name is marked and
+   not switched off: the one pressed must still take a double-click, an arrow key or a Delete. */
+let wbLoadFree = null;
+function wbMarkPending(b) {
+  if (wbLoadPending && b.dataset.load === wbLoadPending) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy');
+}
+function wbPaintPending() {
+  for (const b of document.querySelectorAll('#wbSidebar [data-load]')) wbMarkPending(b);
+  const box = document.getElementById('wbSymInput'), btn = document.querySelector('#wbSymForm button[type="submit"]');
+  const on = !!wbLoadPending && !!box && box.value.trim().toUpperCase() === wbLoadPending;
+  if (on && !wbLoadFree) wbLoadFree = deskBusy(btn, 'Loading…');
+  else if (!on && wbLoadFree) { wbLoadFree(); wbLoadFree = null; }
+}
+function wbSetPending(sym) { wbLoadPending = sym; wbPaintPending(); }
 /* Deleting a stock must not leave its lookup running: a slot clicked a moment before has `wbLoadSymbol` awaiting `deskQuote`, and when it lands its success path
    calls `wbPick` — switching the chart to the stock the owner just removed (Codex P2, PR #320). Bumping `wbLoadGen` is what every other cancellation does. ONLY
    the lookup for THIS symbol is cancelled: another stock clicked just before, and still loading, is the newest request and must still win. The "Loading X…"
@@ -238,7 +253,7 @@ let wbLoadPending = '';
 function wbCancelLoad(sym) {
   if (!sym || wbLoadPending !== sym) return false;
   wbLoadGen++;
-  wbLoadPending = '';
+  wbSetPending('');
   const note = document.getElementById('wbInfo');
   if (note && note.textContent === 'Loading ' + sym + '…') note.textContent = '';
   return true;
@@ -247,6 +262,7 @@ function wbCancelLoad(sym) {
    restores while only the public feeds have loaded — before any PIN — so a held ticker would sit in the browser and come back on a locked visit (Codex P1, PR #325). */
 async function wbLoadSymbol(sym, noStore) {
   if (!wbState) return false;
+  if (sym === wbLoadPending && wbLoadPendingKeep === !noStore) return WB_SUPERSEDED;   /* pressed again: the request that is out answers both */
   const gen = ++wbLoadGen;
   const note = document.getElementById('wbInfo');
   const say = msg => { if (note) note.textContent = msg; };
@@ -264,7 +280,8 @@ async function wbLoadSymbol(sym, noStore) {
     return false;
   }
   say('Loading ' + sym + '…');
-  wbLoadPending = sym;
+  wbLoadPendingKeep = !noStore;
+  wbSetPending(sym);
   let out;
   try {
     out = await deskQuote(sym, 'daily');
@@ -274,7 +291,7 @@ async function wbLoadSymbol(sym, noStore) {
        the network would still have painted its connectivity error over a newer
        request's status (Codex P2, round 3). */
     if (gen !== wbLoadGen) return WB_SUPERSEDED;
-    wbLoadPending = '';
+    wbSetPending('');
     say('Quote service unreachable — try again');
     return false;
   }
@@ -284,7 +301,7 @@ async function wbLoadSymbol(sym, noStore) {
      newer one. Silent on purpose: this is not a failure the owner should read
      about, it is a request they replaced. */
   if (gen !== wbLoadGen) return WB_SUPERSEDED;
-  wbLoadPending = '';
+  wbSetPending('');
   if (!out.ok || !out.series || out.series.c.length < 30) {
     say(out.error || 'No data found for ' + sym);
     return false;
@@ -308,7 +325,7 @@ function wbPick(sym, noStore) {
      invisible, so a pending lookup could still pin itself and pull the chart
      back off what the owner had just selected (Codex P2, round 3). */
   wbLoadGen++;
-  wbLoadPending = '';
+  wbSetPending('');
   wbUserPicked = true;
   wbState.sym = sym;
   wbState.off = wbState.woff = wbState.off3 = wbState.off3d = 0;

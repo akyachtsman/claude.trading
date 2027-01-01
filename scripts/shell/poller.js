@@ -284,8 +284,7 @@ let refreshNowPending = false;
 async function refreshNowClicked() {
   if (refreshNowPending || DESK.mode === 'demo' || !DESK_DB.url) return;
   refreshNowPending = true;
-  const btn = document.getElementById('refreshNowBtn');
-  if (btn) { btn.disabled = true; btn.textContent = 'Refreshing…'; }
+  deskBusy(document.getElementById('refreshNowBtn'), 'Refreshing…');
   clearTimeout(feedPollTimer); clearTimeout(marketPollTimer);
   try {
     await Promise.all([feedPollTick(true), refreshEcon(true), econLiveFetch(true), econCrudeFetch(true)]);

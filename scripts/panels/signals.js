@@ -161,7 +161,7 @@ function sgWireOnce() {
       if (!b) return;
       const li = b.closest('.sig-row');
       if (!li) return;
-      wbLoadSymbol(li.dataset.sym);
+      wbLoadSymbol(li.dataset.sym);   /* the charts it scrolls to say "Loading …", and the rail marks the name */
       const charts = document.querySelector('.area-charts');
       if (charts) charts.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     });

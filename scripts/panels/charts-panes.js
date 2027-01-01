@@ -254,7 +254,7 @@ function wbChartsBegin(data, lamp) {
      submit handler); the roster is picked from the sidebar list. No datalist —
      it duplicated the current symbol in a native popup (owner ruling 2026-07-16). */
   const symBox = document.getElementById('wbSymInput');
-  if (document.activeElement !== symBox) symBox.value = wbState.sym;
+  if (document.activeElement !== symBox) { symBox.value = wbState.sym; wbPaintPending(); }   /* Load is busy only for the symbol the box names */
   renderWbSidebar(data);
   renderWbInfo();
   maybeFetchWbInfo(wbState.sym);

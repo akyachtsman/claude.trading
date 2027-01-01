@@ -278,11 +278,7 @@ function openAskSched(pin, opener) {
     noteEl.textContent = msg || '';
     noteEl.classList.toggle('ask-sched-note--warn', !!warn);
   };
-  const fail = (msg) => {
-    if (!errEl) return;
-    errEl.textContent = msg || '';
-    errEl.hidden = !msg;
-  };
+  const fail = (msg) => deskErr(errEl, msg);
   const touch = () => { dirty = true; closeArmed = false; note('Unsaved changes', true); };
 
   const draw = () => {
@@ -319,7 +315,7 @@ function openAskSched(pin, opener) {
      reflected the real one, and Save (or Add, then Save) would wipe every
      scheduled question — the same rule the watchlist editor follows (PR #188). */
   let loaded = false;
-  let saving = false;
+  let saving = false, freeSave = () => {};
   const syncButtons = () => {
     if (saveBtn) saveBtn.disabled = saving || !loaded;
     if (add) add.disabled = !loaded;
@@ -347,6 +343,7 @@ function openAskSched(pin, opener) {
   const save = async () => {
     if (saving || !loaded) return;
     saving = true;
+    freeSave = deskBusy(saveBtn, 'Saving…');
     syncButtons();
     try {
       fail(''); note('Saving…');
@@ -372,6 +369,7 @@ function openAskSched(pin, opener) {
       note('Saved');
     } finally {
       saving = false;
+      freeSave();
       syncButtons();
     }
   };
@@ -631,10 +629,15 @@ async function askTierWrite(pin, id) {
 function renderAsk() {
   const body = document.getElementById('askBody');
   const lampEl = document.getElementById('askLamp');
+  /* The panel keeps its height until it is filled again (an unlocked one: until the conversation is back). Emptied, it moved
+     everything under it, and Safari does not hold the view: the accounts' Retry, which draws this panel again, was pushed off
+     the screen. */
+  body.style.minHeight = body.offsetHeight + 'px';
   while (body.firstChild) body.removeChild(body.firstChild);
   askTierReset();   /* an unlocked render re-reads below; a demo, open or locked one leaves nothing behind */
 
   if (DESK.mode === 'demo') {
+    body.style.minHeight = '';
     lampEl.className = 'lamp lamp--demo'; lampEl.textContent = 'Demo';
     body.appendChild(el('p', 'lock-explain',
       'Ask Claude about anything on this page — positions, moves, headlines. In live mode anyone can ask, and the desk PIN adds saved history, your positions and scheduled questions; demo data has nothing private to discuss.'));
@@ -663,7 +666,7 @@ function renderAsk() {
      replay settles: a question submitted mid-hydration would append above the
      replayed history and land the transcript out of chronological order. */
   /* An open visitor has no saved conversation to replay (a PIN RPC), so nothing is held back. */
-  if (authed) askReplay(ui, write, pinNow);
+  if (authed) askReplay(ui, write, pinNow); else body.style.minHeight = '';
 
   askWireClear(ui, pinNow);
 
@@ -735,7 +738,7 @@ function askComposer(pinNow) {
   const sysBtn = el('button', 'legacy-btn legacy-btn-secondary', '⚙'); sysBtn.type = 'button';
   sysBtn.setAttribute('aria-label', 'Edit the Ask-the-desk system prompt');
   sysBtn.addEventListener('click', () => openSysPromptModal(pinNow(), sysBtn));
-  const err = el('p', 'lock-error', ''); err.hidden = true;
+  const err = el('p', 'lock-error', ''); err.setAttribute('role', 'alert'); err.hidden = true;
   return { toolbar, clearBtn, thread, form, input, btn, stopBtn, verifyBtn, schedBtn, sysBtn, err, setVerify, verifyArmed: () => askVerify };
 }
 
@@ -886,6 +889,7 @@ function askThreadWriters(thread, authed) {
 function askReplay(ui, write, pinNow) {
   const { thread, input, btn, clearBtn, err } = ui;
   const { appendSources, appendModelProof, appendWhen } = write;
+  ui.loading = true;
   input.disabled = true; btn.disabled = true;
   deskChatHistory(pinNow()).then(rows => {
     /* A failed read is not an empty history — an empty thread would tell the
@@ -916,7 +920,10 @@ function askReplay(ui, write, pinNow) {
     clearBtn.hidden = !(rows && rows.length);
     thread.scrollTop = thread.scrollHeight;
   }).catch(() => {}).finally(() => {
-    input.disabled = false; btn.disabled = false;
+    ui.loading = false;
+    if (btn.isConnected) document.getElementById('askBody').style.minHeight = '';   /* drawn again meanwhile: that drawing lets go of it */
+    input.disabled = false;
+    if (btn.getAttribute('aria-busy') !== 'true') btn.disabled = false;   /* a scheduled question run meanwhile gives it back itself */
   });
 }
 
@@ -924,16 +931,16 @@ function askWireClear(ui, pinNow) {
   const { thread, clearBtn, err } = ui;
   clearBtn.addEventListener('click', async () => {
     if (!confirm('Clear the entire saved conversation? This permanently deletes all stored history.')) return;
-    clearBtn.disabled = true;
+    const free = deskBusy(clearBtn, 'Clearing…');
+    err.hidden = true;
     const out = await deskChatClear(pinNow()).catch(() => ({ ok: false }));
-    clearBtn.disabled = false;
+    free();
     if (out && out.ok) {
       err.hidden = true;
       while (thread.firstChild) thread.removeChild(thread.firstChild); clearBtn.hidden = true;
     } else {
       /* Say so: nothing was deleted, and a silent no-op reads as a dead button. */
-      err.textContent = 'Could not clear the saved conversation — nothing was deleted. Try again.';
-      err.hidden = false;
+      deskErr(err, 'Could not clear the saved conversation — nothing was deleted. Try again.', clearBtn);
     }
   });
 }
@@ -946,6 +953,7 @@ function askSender(ui, write, authed, pinNow) {
   const { thread, input, btn, stopBtn, clearBtn, err, setVerify } = ui;
   const { appendSources, appendModelProof, appendWhen, askedModelTag } = write;
   async function runAsk(q, { scheduled = false } = {}) {
+    if (askBusy && btn.getAttribute('aria-busy') !== 'true') deskErr(err, 'Your last question is still being answered. Ask this one when it is done.', btn);   /* the panel was drawn again meanwhile: its button does not say "Asking…" */
     if (!q || askBusy) return;
     askBusy = true;
     err.hidden = true;
@@ -953,7 +961,7 @@ function askSender(ui, write, authed, pinNow) {
        2026-08-01). Disabling it was the old way of saying "busy", but it also
        took away the one thing someone reaching for Stop wants next: typing the
        question they meant. askBusy still guards against a second send. */
-    btn.disabled = true; btn.textContent = 'Asking…';
+    const free = deskBusy(btn, 'Asking…');
     askAbort = new AbortController();
     stopBtn.hidden = false;
     const qEl = el('p', 'ask-q' + (scheduled ? ' ask-q--sched' : ''), q);
@@ -972,7 +980,7 @@ function askSender(ui, write, authed, pinNow) {
         ? { ok: false, stopped: true }
         : { ok: false, error: 'Could not reach the ask service — try again in a moment.' });
     const arrivedAt = new Date().toISOString();   // when the reply landed, read before anything is drawn
-    btn.disabled = false; btn.textContent = 'Ask'; input.disabled = false;
+    free(); input.disabled = btn.disabled = !!ui.loading;   /* the history's load gives them back if it is still out */
     stopBtn.hidden = true;
     askAbort = null;
     askBusy = false;
@@ -998,8 +1006,7 @@ function askSender(ui, write, authed, pinNow) {
       thread.appendChild(note);
       clearBtn.hidden = false;
     } else {
-      err.textContent = ((res && res.error) || 'Something went wrong — try again.') + askedModelTag(res);
-      err.hidden = false;
+      deskErr(err, ((res && res.error) || 'Something went wrong — try again.') + askedModelTag(res), btn);
     }
     thread.scrollTop = thread.scrollHeight;
     return res;
@@ -1046,12 +1053,12 @@ async function openSysPromptModal(pin, opener) {
   if (!out.ok) {
     textEl.value = '';
     stamp.textContent = '—';
-    err.textContent = 'Could not load the system prompt, so Save is off. Close this and reopen it to try again.'; err.hidden = false;
+    deskErr(err, 'Could not load the system prompt, so Save is off. Close this and reopen it to try again.');
     updateSysPromptCounter();
     return;
   }
   textEl.disabled = false;
-  submitBtn.disabled = false;
+  submitBtn.disabled = submitBtn.getAttribute('aria-busy') === 'true';   /* a save from the last opening may still be out */
   textEl.value = out.content;
   stamp.textContent = out.updatedAt ? 'Saved ' + fmtClock(out.updatedAt) : '—';
   updateSysPromptCounter();
@@ -1068,13 +1075,19 @@ function wireSysPromptModal() {
 
   submitBtn.addEventListener('click', async () => {
     const content = textEl.value.trim();
-    if (!content) { err.textContent = 'System prompt can’t be empty.'; err.hidden = false; return; }
+    if (!content) { deskErr(err, 'System prompt can’t be empty.'); return; }
     if (!confirm('This changes how Ask-the-desk behaves for every future question. Save?')) return;
     const pin = sessionStorage.getItem('desk_pin');
-    submitBtn.disabled = true;
+    const free = deskBusy(submitBtn, 'Saving…'), gen = sysPromptGen;
+    err.hidden = true;
     const out = await deskSetSystemPrompt(pin, content);
-    submitBtn.disabled = false;
-    if (!out.ok) { err.textContent = 'Could not save — try again.'; err.hidden = false; return; }
+    free();
+    if (!out.ok && gen !== sysPromptGen) {   /* its window was closed: said on the panel it was opened from */
+      deskErr(document.querySelector('#askBody .lock-error'), 'The system prompt was not saved. Open it and save it again.', document.getElementById('askBody'));
+    }
+    submitBtn.disabled = textEl.disabled;   /* opened again while the save was out: Save stays off until that read is in */
+    if (gen !== sysPromptGen) return;   /* closed, or opened again, while the save was out: that window is left alone */
+    if (!out.ok) { deskErr(err, 'Could not save — try again.'); return; }
     if (out.updatedAt) stamp.textContent = 'Saved ' + fmtClock(out.updatedAt);
     closeSysPromptModal();
   });

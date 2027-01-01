@@ -1806,7 +1806,7 @@ test('S61: a wrapped watchlist can split its excess into a real second list', as
   await seed(many);
   await expect.poll(async () => (await bands())[0].split).not.toBeNull();
   await page.locator('#wlStrip .mkt-group').first().locator('.wl-split').click();
-  await expect(page.locator('#wlNote')).toContainText('at most 50 lists');
+  await expect(page.locator('#wlStrip .wl-band-err')).toContainText('at most 50 lists');
   expect(await rosterWrites(page), 'a full roster is not written').toBe(0);
   expect((await rosterOf()).length).toBe(50);
 
@@ -1825,9 +1825,9 @@ test('S61: a wrapped watchlist can split its excess into a real second list', as
   };
   await seed([{ title: 'Radar', symbols: SYMS }, { title: 'Big', symbols: big(881) }]);   // 120 + 881 = 1,001 unique
   await splitFirst();
-  await expect(page.locator('#wlNote')).toContainText('1,001 symbols');
-  await expect(page.locator('#wlNote')).toContainText('first 1,000');
-  await expect(page.locator('#wlNote')).toContainText('remove 1 before splitting');
+  await expect(page.locator('#wlStrip .wl-band-err')).toContainText('1,001 symbols');
+  await expect(page.locator('#wlStrip .wl-band-err')).toContainText('first 1,000');
+  await expect(page.locator('#wlStrip .wl-band-err')).toContainText('remove 1 before splitting');
   expect(await rosterWrites(page), 'a roster past the feed cap is not written').toBe(0);
   expect((await rosterOf()).map(r => r[0]), 'and no list was added').toEqual(['Radar', 'Big']);
   expect(await page.evaluate(() => [wlBusy, wlSplitting, wlInFlight]), 'the guard is released after a refusal').toEqual([false, false, 0]);
